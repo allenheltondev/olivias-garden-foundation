@@ -334,9 +334,6 @@ Resources:
         - arm64
       Timeout: 30
       MemorySize: 256
-      # Bounds Geocode calls in a surge: throttled async invocations wait in
-      # Lambda's queue and are retried, they aren't dropped.
-      ReservedConcurrentExecutions: 2
       Environment:
         Variables:
           SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
