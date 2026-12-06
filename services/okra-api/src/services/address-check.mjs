@@ -5,25 +5,47 @@
  * Nothing transactional reads it; it is there for the operator's review (admin
  * app, operator MCP server). Re-running a check overwrites the verdict.
  *
- * Verdicts (`status`):
- * - verified          the street address was found, and its postal code and
+ * Verdicts (`status`), strictest first:
+ * - verified          the lookup found this exact address: the same house
+ *                     number and street, and its postal code and
  *                     state/province agree with what was entered
- * - mismatch          an address was found, but its postal code or
- *                     state/province disagree with what was entered
+ * - uncertain         nothing disagrees, but the match is not exact enough
+ *                     to call verified: the house number's position was
+ *                     estimated along the street (interpolated), the match
+ *                     score is low, or the result lacked a field to compare
+ * - mismatch          an address was found, but its house number, street,
+ *                     postal code or state/province disagree with what was
+ *                     entered
  * - street_not_found  only the street, town or postal code was found, not
- *                     the house itself
+ *                     an address on it
  * - not_found         nothing matched
  *
- * `issues` lists what disagreed: postal_code, region, city, street. A city
- * difference alone doesn't make a mismatch: the geocoder often names a
- * neighbourhood or the incorporated town where people write a mailing city.
+ * `issues` lists every reason: house_number, street_name, postal_code,
+ * region (disagree: make a mismatch), not_address_level, interpolated,
+ * low_score, unconfirmed (lower the verdict), and city (noted only: the
+ * geocoder often names a neighbourhood or the incorporated town where people
+ * write a mailing city).
  */
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
 
-const STREET_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
+const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
+const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
+const UNCERTAINTIES = ['interpolated', 'low_score', 'unconfirmed'];
+/** Below this overall match score a match isn't called verified. */
+export const MIN_VERIFIED_SCORE = 0.9;
+
+// USPS / Canada Post style abbreviations, so "Garden Lane" equals "Garden Ln".
+const STREET_WORDS = {
+  street: 'st', avenue: 'ave', av: 'ave', road: 'rd', drive: 'dr', lane: 'ln', boulevard: 'blvd',
+  court: 'ct', place: 'pl', circle: 'cir', highway: 'hwy', parkway: 'pkwy', terrace: 'ter',
+  trail: 'trl', square: 'sq', crescent: 'cres', expressway: 'expy', freeway: 'fwy', route: 'rte',
+  north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw',
+  first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th'
+};
+const UNIT_MARKER = /\s*(?:,|\b(?:apt|apartment|unit|suite|ste|bldg|building|fl|floor|rm|room|lot|spc|space)\b|#).*$/i;
 
 function clean(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -79,6 +101,42 @@ function citiesAgree(entered, address) {
   return candidates.length === 0 || candidates.includes(a);
 }
 
+/** Split line 1 into house number and street: "100B Garden Lane, Apt 2" -> { number: '100B', street: 'Garden Lane' }. */
+export function parseStreetLine(line1) {
+  const text = clean(line1)?.replace(UNIT_MARKER, '').trim();
+  if (!text) return { number: null, street: null };
+  const match = text.match(/^(\d+[a-z]?(?:[-/]\d+[a-z]?)?)\s+(.+)$/i);
+  return match ? { number: match[1], street: match[2] } : { number: null, street: text };
+}
+
+export function normalizeHouseNumber(value) {
+  const text = clean(value);
+  return text ? text.toUpperCase().replace(/[^0-9A-Z]/g, '') : null;
+}
+
+/** Street name as comparable tokens, abbreviated: "North Garden Lane" -> ['n', 'garden', 'ln']. */
+export function streetTokens(value) {
+  const text = clean(value);
+  if (!text) return [];
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => STREET_WORDS[word] ?? word);
+}
+
+/** Same street when the tokens match, or one omits words the other has ("Main" vs "Main St"). */
+function streetsAgree(entered, found) {
+  const a = streetTokens(entered);
+  const b = streetTokens(found);
+  if (a.length === 0 || b.length === 0) return null; // nothing to compare
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  return shorter.every((token) => longer.includes(token));
+}
+
 /** Whether a stored request has an address this check applies to. */
 export function isCheckableRequest(item) {
   if (item?.fulfillmentMethod !== 'mail') return false;
@@ -104,19 +162,38 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
 
   const found = best.Address ?? {};
   const country = clean(address.country)?.toUpperCase();
+  const entered = parseStreetLine(address.line1);
+  const addressLevel = ADDRESS_LEVEL.has(best.PlaceType);
   const issues = [];
-  const streetLevel = STREET_LEVEL.has(best.PlaceType);
-  if (!streetLevel) issues.push('street');
+  let unconfirmed = false;
+
+  if (addressLevel && entered.number) {
+    const foundNumber = normalizeHouseNumber(found.AddressNumber);
+    if (!foundNumber) unconfirmed = true;
+    else if (foundNumber !== normalizeHouseNumber(entered.number)) issues.push('house_number');
+  }
+  const streetMatch = streetsAgree(entered.street, found.Street);
+  if (streetMatch === false) issues.push('street_name');
+  else if (streetMatch === null && addressLevel) unconfirmed = true;
+
   if (!postalCodesAgree(address.postalCode, found.PostalCode, country)) issues.push('postal_code');
+  else if (!clean(found.PostalCode) && clean(address.postalCode)) unconfirmed = true;
   if (!regionsAgree(address.region, found.Region)) issues.push('region');
+  else if (!found.Region?.Code && !found.Region?.Name && clean(address.region)) unconfirmed = true;
   if (!citiesAgree(address.city, found)) issues.push('city');
 
+  if (!addressLevel) issues.push('not_address_level');
+  if (best.PlaceType === 'InterpolatedAddress') issues.push('interpolated');
+  const score = Number(best.MatchScores?.Overall);
+  if (Number.isFinite(score) && score < MIN_VERIFIED_SCORE) issues.push('low_score');
+  if (unconfirmed) issues.push('unconfirmed');
+
   let status;
-  if (issues.includes('postal_code') || issues.includes('region')) status = 'mismatch';
-  else if (!streetLevel) status = 'street_not_found';
+  if (issues.some((issue) => DISAGREEMENTS.includes(issue))) status = 'mismatch';
+  else if (!addressLevel) status = 'street_not_found';
+  else if (issues.some((issue) => UNCERTAINTIES.includes(issue))) status = 'uncertain';
   else status = 'verified';
 
-  const score = Number(best.MatchScores?.Overall);
   return {
     status,
     issues,
@@ -156,7 +233,7 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
   const tableName = deps.tableName ?? process.env.SEED_REQUESTS_TABLE_NAME;
   if (!tableName) throw new Error('SEED_REQUESTS_TABLE_NAME is not configured');
 
-  const { Item: item } = await docClient.send(new GetCommand({ TableName: tableName, Key: { requestId } }));
+  const { Item: item } = await docClient.send(new GetCommand({ TableName: tableName, Key: { requestId }, ConsistentRead: true }));
   if (!item || !item.createdAt || !isCheckableRequest(item)) return null;
 
   const verdict = evaluateAddressCheck(item.shippingAddress, await geocode(buildAddressQuery(item.shippingAddress)), deps.now?.());

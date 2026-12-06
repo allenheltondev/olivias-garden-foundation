@@ -127,8 +127,18 @@ export interface SeedRequestQueueItem {
 }
 
 export interface SeedRequestAddressCheck {
-  status: 'verified' | 'mismatch' | 'street_not_found' | 'not_found';
-  issues: Array<'street' | 'postal_code' | 'region' | 'city'>;
+  status: 'verified' | 'uncertain' | 'mismatch' | 'street_not_found' | 'not_found';
+  issues: Array<
+    | 'house_number'
+    | 'street_name'
+    | 'postal_code'
+    | 'region'
+    | 'city'
+    | 'not_address_level'
+    | 'interpolated'
+    | 'low_score'
+    | 'unconfirmed'
+  >;
   placeType?: string | null;
   matchedAddress?: string | null;
   matchedPostalCode?: string | null;

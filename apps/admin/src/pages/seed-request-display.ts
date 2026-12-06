@@ -63,12 +63,23 @@ export function formatPinAddress(address: SeedRequestAddress): string {
   return [street, locality, address.country].filter(Boolean).join(' · ');
 }
 
-const ISSUE_LABELS: Record<string, string> = {
+const DISAGREEMENT_LABELS: Record<string, string> = {
+  house_number: 'house number',
+  street_name: 'street',
   postal_code: 'postal code',
   region: 'state or province',
-  city: 'city',
-  street: 'street',
 };
+
+const UNCERTAINTY_LABELS: Record<string, string> = {
+  interpolated: 'the house number\u2019s place on the street was estimated',
+  low_score: 'the match is a weak one',
+  unconfirmed: 'the lookup didn\u2019t return every detail to compare',
+};
+
+function listInWords(items: string[]): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
 
 /** Plain-language result of the address lookup, or null when it doesn't apply (in-person). */
 export function describeAddressCheck(request: SeedRequestQueueItem): string | null {
@@ -79,14 +90,16 @@ export function describeAddressCheck(request: SeedRequestQueueItem): string | nu
   switch (check.status) {
     case 'verified':
       return check.issues.includes('city')
-        ? `Found. The lookup lists it under a different city.${found}`
-        : 'Found: this address exists.';
+        ? `Matches a known address (same house number and street), listed under a different city.${found}`
+        : 'Matches a known address: same house number and street.';
+    case 'uncertain': {
+      const why = check.issues.filter((issue) => issue in UNCERTAINTY_LABELS).map((issue) => UNCERTAINTY_LABELS[issue]);
+      return `Probably real, but not confirmed: ${listInWords(why) || 'the match wasn\u2019t exact'}.${found}`;
+    }
     case 'mismatch': {
-      const wrong = check.issues
-        .filter((issue) => issue === 'postal_code' || issue === 'region')
-        .map((issue) => ISSUE_LABELS[issue]);
+      const wrong = check.issues.filter((issue) => issue in DISAGREEMENT_LABELS).map((issue) => DISAGREEMENT_LABELS[issue]);
       const verb = wrong.length === 1 ? 'doesn\u2019t' : 'don\u2019t';
-      return `Found, but the ${wrong.join(' and ') || 'details'} ${verb} match what they entered.${found}`;
+      return `Found a nearby address, but the ${listInWords(wrong) || 'details'} ${verb} match what they entered.${found}`;
     }
     case 'street_not_found':
       return `Couldn\u2019t find the house itself, only the street, town or postal code.${found}`;
@@ -97,10 +110,16 @@ export function describeAddressCheck(request: SeedRequestQueueItem): string | nu
   }
 }
 
-/** Whether the address check calls for a closer look before mailing. */
+/**
+ * Whether the address check calls for a closer look before mailing. An
+ * uncertain match only does when it is weak or incomplete: an interpolated
+ * position alone is common for real addresses.
+ */
 export function addressNeedsAttention(request: SeedRequestQueueItem): boolean {
-  const status = request.addressCheck?.status;
-  return status === 'mismatch' || status === 'not_found' || status === 'street_not_found';
+  const check = request.addressCheck;
+  if (!check) return false;
+  if (check.status === 'uncertain') return check.issues.some((issue) => issue === 'low_score' || issue === 'unconfirmed');
+  return check.status === 'mismatch' || check.status === 'not_found' || check.status === 'street_not_found';
 }
 
 function hostOf(url: string): string {

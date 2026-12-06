@@ -140,11 +140,21 @@ two things recorded for review:
 - **`addressCheck`**: whether the mailing address exists. After a mailed
   request is stored, the okra API's `SeedRequestAddressCheckFunction` looks the
   address up with Amazon Location (`services/okra-api/src/services/address-check.mjs`)
-  and records `verified`, `mismatch` (found, but the postal code or state
-  disagree), `street_not_found` (only the street, town or postal code matched)
-  or `not_found`, with `issues` naming what disagreed. A different city alone
-  is listed in `issues` but isn't a mismatch: the lookup often names the
-  incorporated town or neighbourhood where people write their mailing city.
+  and records one of:
+  - `verified`: this exact house number and street, with agreeing postal
+    code and state.
+  - `uncertain`: nothing disagrees, but the match isn't exact enough to call
+    verified. The house number's place on the street was estimated
+    (`interpolated`, common for real addresses), the match scored low
+    (`low_score`), or the result lacked a field to compare (`unconfirmed`).
+  - `mismatch`: an address was found, but its house number, street, postal
+    code or state disagree.
+  - `street_not_found`: only the street, town or postal code matched.
+  - `not_found`: nothing matched.
+
+  `issues` names every reason. A different city alone is listed there but
+  isn't a mismatch: the lookup often names the incorporated town or
+  neighbourhood where people write their mailing city.
   Null until checked and for in-person requests. Requests from before the
   check existed are checked with
   `npm run seed-requests:check-addresses -w services/okra-api -- --table <SeedRequestsTableName>`
@@ -154,12 +164,13 @@ two things recorded for review:
   (origin and path only), the landing page, UTM tags and the page the form was
   sent from; the server adds `ipHash` (a keyed hash: equal for the same IP, not
   reversible), `ipNetwork` (the /24 or /48), the user agent and, when the edge
-  supplies it, `ipCountry`. The raw IP is never stored. Null for requests made
-  before this was recorded.
+  supplies it, `ipCountry`. The request record never holds the raw IP. (The
+  existing per-IP rate limiter, separately, keys a counter row by the raw IP
+  for its one-hour window.) Null for requests made before this was recorded.
 
 `review_seed_requests` (default: open requests from the last 7 days) turns
 these into counts, duplicate groups (`email`, `address`, `ip`), busy networks
-(3+ requests from one /24), a source breakdown (referrers, UTM sources, landing
+(3+ requests from one /24), failed or weak address checks, a source breakdown (referrers, UTM sources, landing
 pages, IP countries, "heard about us"), requests by state, day and UTC hour,
 and a `flagged` list with reasons. A flag is a reason to look, not proof. Ask,
 for example: *"Review this week's seed requests. Which look fake, and where is

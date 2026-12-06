@@ -5,7 +5,8 @@
  * Pure: takes the okra admin API's queue rows, returns counts, groupings and a
  * flagged list with reasons. It decides nothing; the operator does. Signals:
  *  - address check (okra-api address-check.mjs): not_found, mismatch,
- *    street_not_found
+ *    street_not_found, and uncertain matches that are weak or incomplete
+ *    (an interpolated position alone is common for real addresses)
  *  - the same email, street address or IP (ipHash) on more than one request
  *  - many requests from one network (ipNetwork)
  *  - a disposable email domain
@@ -112,7 +113,7 @@ export function reviewSeedRequests(rows) {
     for (const row of group) flag(row, `busy_network (${group.length} from ${network})`);
   }
 
-  const addressCheck = { verified: 0, mismatch: 0, street_not_found: 0, not_found: 0, unchecked: 0, not_mailed: 0 };
+  const addressCheck = { verified: 0, uncertain: 0, mismatch: 0, street_not_found: 0, not_found: 0, unchecked: 0, not_mailed: 0 };
   for (const row of rows) {
     if (row.fulfillmentMethod !== 'mail') {
       addressCheck.not_mailed += 1;
@@ -127,6 +128,10 @@ export function reviewSeedRequests(rows) {
     if (status === 'not_found') flag(row, 'address_not_found');
     if (status === 'street_not_found') flag(row, 'street_not_found');
     if (status === 'mismatch') flag(row, `address_mismatch (${row.addressCheck.issues?.join(', ') || 'details unknown'})`);
+    if (status === 'uncertain') {
+      const weak = (row.addressCheck.issues ?? []).filter((issue) => issue === 'low_score' || issue === 'unconfirmed');
+      if (weak.length > 0) flag(row, `address_uncertain (${weak.join(', ')})`);
+    }
   }
 
   for (const row of rows) {

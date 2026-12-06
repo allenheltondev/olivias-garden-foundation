@@ -77,20 +77,36 @@ async function findSeedRequest(backends, id, statuses) {
   return null;
 }
 
-/** Seed requests in a status created since `since` (ISO), newest first, read a hundred at a time, at most `cap`. */
+/** At most this many pages (of OKRA_MAX_LIMIT) are read for one review. */
+export const REVIEW_MAX_PAGES = 50;
+
+/**
+ * Seed requests in `status` created since `since` (ISO), newest created first,
+ * at most `cap`. The okra admin API lists open requests by createdAt but done
+ * and cancelled ones by handledAt / cancelledAt (seed-request-admin.mjs,
+ * sortKeyFor), so only the open list can stop at the first older request; the
+ * others are read through (up to REVIEW_MAX_PAGES) and filtered.
+ */
 export async function seedRequestsSince(backends, status, since, cap) {
+  const sortedByCreation = status === 'open';
   const rows = [];
-  for (let page = 1; rows.length < cap; page += 1) {
+  let scanLimited = false;
+  read: for (let page = 1; ; page += 1) {
     const out = await fetchSeedRequestPage(backends, status, page, OKRA_MAX_LIMIT);
     const data = out.data ?? [];
     for (const row of data) {
-      if ((row.createdAt ?? '') < since) return { rows, truncated: false };
-      rows.push(row);
-      if (rows.length >= cap) return { rows, truncated: true };
+      if ((row.createdAt ?? '') >= since) rows.push(row);
+      else if (sortedByCreation) break read;
+      if (sortedByCreation && rows.length > cap) break read;
     }
     if (data.length === 0 || page * OKRA_MAX_LIMIT >= (out.total ?? 0)) break;
+    if (page >= REVIEW_MAX_PAGES) {
+      scanLimited = true;
+      break;
+    }
   }
-  return { rows, truncated: false };
+  rows.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+  return { rows: rows.slice(0, cap), truncated: rows.length > cap, scanLimited };
 }
 
 /** What happened to a request's public pin, in words an agent can pass on. */
@@ -164,7 +180,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       description:
         'Okra seed requests by status (open = waiting to be sent), with name, how they want them (mail or in person), ' +
         'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first. ' +
-        'Each row also has addressCheck (whether the mailing address was found: verified, mismatch, street_not_found, ' +
+        'Each row also has addressCheck (whether the mailing address was found: verified, uncertain, mismatch, street_not_found, ' +
         'not_found; null until checked), source (where it came from: referrer, landing page, UTM tags, a hash and network ' +
         'of the IP, user agent; null for older requests) and heardAboutUs. For a fake/duplicate check use review_seed_requests.',
       inputSchema: z.object({
@@ -200,11 +216,14 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
     },
     guarded(async ({ status, days, max_requests: cap }) => {
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-      const { rows, truncated } = await seedRequestsSince(backends, status, since, cap);
+      const { rows, truncated, scanLimited } = await seedRequestsSince(backends, status, since, cap);
       return {
         status,
         since,
         ...(truncated ? { truncated: `Only the newest ${cap} requests were reviewed; raise max_requests or lower days.` } : {}),
+        ...(scanLimited
+          ? { scanLimited: `Only the ${REVIEW_MAX_PAGES * OKRA_MAX_LIMIT} most recently ${status} requests were read; older ones made in the window may be missing.` }
+          : {}),
         ...reviewSeedRequests(rows)
       };
     }, logger),

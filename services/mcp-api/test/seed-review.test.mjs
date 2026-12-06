@@ -46,9 +46,18 @@ describe('reviewSeedRequests', () => {
       req('c', { addressCheck: null, email: 'x@mailinator.com', createdAt: at(40) }),
       req('d', { fulfillmentMethod: 'in_person', shippingAddress: null, addressCheck: null, createdAt: at(59) })
     ]);
-    assert.deepEqual(out.addressCheck, { verified: 0, mismatch: 1, street_not_found: 0, not_found: 1, unchecked: 1, not_mailed: 1 });
+    assert.deepEqual(out.addressCheck, { verified: 0, uncertain: 0, mismatch: 1, street_not_found: 0, not_found: 1, unchecked: 1, not_mailed: 1 });
     const reasons = Object.fromEntries(out.flagged.map((f) => [f.id, f.reasons]));
     assert.deepEqual(reasons, { a: ['address_not_found'], b: ['address_mismatch (postal_code)'], c: ['disposable_email'] });
+  });
+
+  it('flags uncertain matches only when weak or incomplete', () => {
+    const out = reviewSeedRequests([
+      req('a', { addressCheck: { status: 'uncertain', issues: ['interpolated'] }, createdAt: at(0) }),
+      req('b', { addressCheck: { status: 'uncertain', issues: ['interpolated', 'low_score'] }, createdAt: at(30) })
+    ]);
+    assert.equal(out.addressCheck.uncertain, 2);
+    assert.deepEqual(out.flagged.map((f) => [f.id, f.reasons]), [['b', ['address_uncertain (low_score)']]]);
   });
 
   it('flags busy networks and summarizes sources', () => {

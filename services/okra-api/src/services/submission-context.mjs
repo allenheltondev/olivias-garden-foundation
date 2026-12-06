@@ -6,7 +6,9 @@
  * - What the browser reports (`source` in the request body): the external page
  *   that sent the visitor, the page they landed on, UTM tags and the page they
  *   submitted from. Self-reported and unverified, like any client field.
- * - What the server sees: the client IP, never stored as-is. It is kept as a
+ * - What the server sees: the client IP, never stored as-is in this record
+ *   (the rate limiter in seed-requests.mjs separately keys a counter row by
+ *   the raw IP for its window). It is kept as a
  *   keyed hash (equal IPs give equal hashes, but the hash cannot be reversed
  *   without the key) and as its network prefix (/24 for IPv4, /48 for IPv6),
  *   plus the user agent and, when API Gateway's CloudFront edge supplies it,

@@ -196,7 +196,7 @@ describe('reviewing an open request', () => {
 
     render(<SeedRequestsPage session={session} />);
 
-    const check = await screen.findByText(/postal code doesn.t match what they entered/);
+    const check = await screen.findByText(/the postal code doesn.t match what they entered/);
     expect(check.className).toContain('admin-request-card__warning');
     expect(screen.getByText('From chatgpt.com · landed on /okra/free-okra-seeds')).toBeTruthy();
     expect(screen.getByText('Search')).toBeTruthy();
