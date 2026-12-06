@@ -54,10 +54,14 @@ describe('reviewSeedRequests', () => {
   it('flags uncertain matches only when weak or incomplete', () => {
     const out = reviewSeedRequests([
       req('a', { addressCheck: { status: 'uncertain', issues: ['interpolated'] }, createdAt: at(0) }),
-      req('b', { addressCheck: { status: 'uncertain', issues: ['interpolated', 'low_score'] }, createdAt: at(30) })
+      req('b', { addressCheck: { status: 'uncertain', issues: ['interpolated', 'low_score'] }, createdAt: at(30) }),
+      req('c', { addressCheck: { status: 'uncertain', issues: ['street_partial'] }, createdAt: at(59) })
     ]);
-    assert.equal(out.addressCheck.uncertain, 2);
-    assert.deepEqual(out.flagged.map((f) => [f.id, f.reasons]), [['b', ['address_uncertain (low_score)']]]);
+    assert.equal(out.addressCheck.uncertain, 3);
+    assert.deepEqual(out.flagged.map((f) => [f.id, f.reasons]), [
+      ['b', ['address_uncertain (low_score)']],
+      ['c', ['address_uncertain (street_partial)']]
+    ]);
   });
 
   it('flags busy networks and summarizes sources', () => {

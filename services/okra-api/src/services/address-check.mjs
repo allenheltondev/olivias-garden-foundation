@@ -7,12 +7,16 @@
  *
  * Verdicts (`status`), strictest first:
  * - verified          the lookup found this exact address: the same house
- *                     number and street, and its postal code and
+ *                     number, the same street words in the same order, a
+ *                     reported match score of at least 0.9, and its postal code and
  *                     state/province agree with what was entered
  * - uncertain         nothing disagrees, but the match is not exact enough
- *                     to call verified: the house number's position was
- *                     estimated along the street (interpolated), the match
- *                     score is low, or the result lacked a field to compare
+ *                     to call verified: the street only partly matches
+ *                     (words reordered, added or left out), the house
+ *                     number's position was estimated along the street
+ *                     (interpolated), the match score is low or missing, or
+ *                     either side lacks a field to compare (house number
+ *                     included)
  * - mismatch          an address was found, but its house number, street,
  *                     postal code or state/province disagree with what was
  *                     entered
@@ -21,8 +25,8 @@
  * - not_found         nothing matched
  *
  * `issues` lists every reason: house_number, street_name, postal_code,
- * region (disagree: make a mismatch), not_address_level, interpolated,
- * low_score, unconfirmed (lower the verdict), and city (noted only: the
+ * region (disagree: make a mismatch), not_address_level, street_partial,
+ * interpolated, low_score, unconfirmed (lower the verdict), and city (noted only: the
  * geocoder often names a neighbourhood or the incorporated town where people
  * write a mailing city).
  */
@@ -33,7 +37,7 @@ import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
 
 const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
-const UNCERTAINTIES = ['interpolated', 'low_score', 'unconfirmed'];
+const UNCERTAINTIES = ['street_partial', 'interpolated', 'low_score', 'unconfirmed'];
 /** Below this overall match score a match isn't called verified. */
 export const MIN_VERIFIED_SCORE = 0.9;
 
@@ -128,13 +132,22 @@ export function streetTokens(value) {
     .map((word) => STREET_WORDS[word] ?? word);
 }
 
-/** Same street when the tokens match, or one omits words the other has ("Main" vs "Main St"). */
-function streetsAgree(entered, found) {
+/**
+ * How two street names compare, after normalizing:
+ * - 'exact'     the same words in the same order
+ * - 'partial'   the same words reordered, or one adds words the other lacks
+ *               ("Garden Ln" vs "N Garden Ln"): possibly the same street,
+ *               never enough to verify
+ * - 'different' anything else ("Main St" vs "Main Ave")
+ * - null        nothing to compare
+ */
+export function compareStreets(entered, found) {
   const a = streetTokens(entered);
   const b = streetTokens(found);
-  if (a.length === 0 || b.length === 0) return null; // nothing to compare
+  if (a.length === 0 || b.length === 0) return null;
+  if (a.join(' ') === b.join(' ')) return 'exact';
   const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
-  return shorter.every((token) => longer.includes(token));
+  return shorter.every((token) => longer.includes(token)) ? 'partial' : 'different';
 }
 
 /** Whether a stored request has an address this check applies to. */
@@ -167,14 +180,17 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
   const issues = [];
   let unconfirmed = false;
 
-  if (addressLevel && entered.number) {
+  if (addressLevel) {
+    // Verified needs both numbers: if either side has none, the house is unconfirmed.
     const foundNumber = normalizeHouseNumber(found.AddressNumber);
-    if (!foundNumber) unconfirmed = true;
-    else if (foundNumber !== normalizeHouseNumber(entered.number)) issues.push('house_number');
+    const enteredNumber = normalizeHouseNumber(entered.number);
+    if (!foundNumber || !enteredNumber) unconfirmed = true;
+    else if (foundNumber !== enteredNumber) issues.push('house_number');
   }
-  const streetMatch = streetsAgree(entered.street, found.Street);
-  if (streetMatch === false) issues.push('street_name');
-  else if (streetMatch === null && addressLevel) unconfirmed = true;
+  const street = compareStreets(entered.street, found.Street);
+  if (street === 'different') issues.push('street_name');
+  else if (street === 'partial') issues.push('street_partial');
+  else if (street === null && addressLevel) unconfirmed = true;
 
   if (!postalCodesAgree(address.postalCode, found.PostalCode, country)) issues.push('postal_code');
   else if (!clean(found.PostalCode) && clean(address.postalCode)) unconfirmed = true;
@@ -185,7 +201,8 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
   if (!addressLevel) issues.push('not_address_level');
   if (best.PlaceType === 'InterpolatedAddress') issues.push('interpolated');
   const score = Number(best.MatchScores?.Overall);
-  if (Number.isFinite(score) && score < MIN_VERIFIED_SCORE) issues.push('low_score');
+  if (!Number.isFinite(score)) unconfirmed = true; // no confidence reported
+  else if (score < MIN_VERIFIED_SCORE) issues.push('low_score');
   if (unconfirmed) issues.push('unconfirmed');
 
   let status;

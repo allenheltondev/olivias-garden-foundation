@@ -71,6 +71,7 @@ const DISAGREEMENT_LABELS: Record<string, string> = {
 };
 
 const UNCERTAINTY_LABELS: Record<string, string> = {
+  street_partial: 'the street name only partly matches',
   interpolated: 'the house number\u2019s place on the street was estimated',
   low_score: 'the match is a weak one',
   unconfirmed: 'the lookup didn\u2019t return every detail to compare',
@@ -110,6 +111,8 @@ export function describeAddressCheck(request: SeedRequestQueueItem): string | nu
   }
 }
 
+const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed']);
+
 /**
  * Whether the address check calls for a closer look before mailing. An
  * uncertain match only does when it is weak or incomplete: an interpolated
@@ -118,7 +121,7 @@ export function describeAddressCheck(request: SeedRequestQueueItem): string | nu
 export function addressNeedsAttention(request: SeedRequestQueueItem): boolean {
   const check = request.addressCheck;
   if (!check) return false;
-  if (check.status === 'uncertain') return check.issues.some((issue) => issue === 'low_score' || issue === 'unconfirmed');
+  if (check.status === 'uncertain') return check.issues.some((issue) => WEAK_MATCH_ISSUES.has(issue));
   return check.status === 'mismatch' || check.status === 'not_found' || check.status === 'street_not_found';
 }
 

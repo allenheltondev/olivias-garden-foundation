@@ -21,6 +21,9 @@ const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'yopmail.com'
 ]);
 
+/** Uncertain address matches worth a look; an interpolated position alone is common for real addresses. */
+const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed']);
+
 export const BURST_WINDOW_MS = 5 * 60 * 1000;
 export const BURST_SIZE = 3;
 export const BUSY_NETWORK_SIZE = 3;
@@ -129,7 +132,7 @@ export function reviewSeedRequests(rows) {
     if (status === 'street_not_found') flag(row, 'street_not_found');
     if (status === 'mismatch') flag(row, `address_mismatch (${row.addressCheck.issues?.join(', ') || 'details unknown'})`);
     if (status === 'uncertain') {
-      const weak = (row.addressCheck.issues ?? []).filter((issue) => issue === 'low_score' || issue === 'unconfirmed');
+      const weak = (row.addressCheck.issues ?? []).filter((issue) => WEAK_MATCH_ISSUES.has(issue));
       if (weak.length > 0) flag(row, `address_uncertain (${weak.join(', ')})`);
     }
   }

@@ -190,6 +190,10 @@ describe('describeAddressCheck', () => {
     expect(addressNeedsAttention(check('uncertain', ['interpolated']))).toBe(false);
     expect(addressNeedsAttention(check('uncertain', ['low_score']))).toBe(true);
     expect(addressNeedsAttention(check('uncertain', ['interpolated', 'unconfirmed']))).toBe(true);
+    expect(describeAddressCheck(check('uncertain', ['street_partial']))).toBe(
+      'Probably real, but not confirmed: the street name only partly matches.'
+    );
+    expect(addressNeedsAttention(check('uncertain', ['street_partial']))).toBe(true);
   });
 
   it('describes addresses that could not be found', () => {

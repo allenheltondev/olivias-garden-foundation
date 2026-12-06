@@ -135,6 +135,7 @@ export interface SeedRequestAddressCheck {
     | 'region'
     | 'city'
     | 'not_address_level'
+    | 'street_partial'
     | 'interpolated'
     | 'low_score'
     | 'unconfirmed'

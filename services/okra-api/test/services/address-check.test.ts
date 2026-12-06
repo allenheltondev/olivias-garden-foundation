@@ -102,6 +102,35 @@ describe('evaluateAddressCheck', () => {
     expect(evaluateAddressCheck({ ...austin, line1: '100 Main St' }, out, NOW).issues).toContain('street_name');
   });
 
+  it('does not verify a street with a directional added or left out', () => {
+    const north = geocodeResult({}, { Street: 'N Garden Ln' });
+    for (const [line1, out] of [['100 Garden Lane', north], ['100 North Garden Lane', geocodeResult()]] as const) {
+      const result = evaluateAddressCheck({ ...austin, line1 }, out, NOW);
+      expect(result.status).toBe('uncertain');
+      expect(result.issues).toEqual(['street_partial']);
+    }
+  });
+
+  it('does not verify a street with its words reordered', () => {
+    const out = geocodeResult({}, { Street: 'View Lake Rd' });
+    const result = evaluateAddressCheck({ ...austin, line1: '100 Lake View Rd' }, out, NOW);
+    expect(result.status).toBe('uncertain');
+    expect(result.issues).toEqual(['street_partial']);
+  });
+
+  it('does not verify when the entered address has no house number', () => {
+    const result = evaluateAddressCheck({ ...austin, line1: 'Garden Lane' }, geocodeResult(), NOW);
+    expect(result.status).toBe('uncertain');
+    expect(result.issues).toEqual(['unconfirmed']);
+  });
+
+  it('does not verify when the lookup reports no match score', () => {
+    const result = evaluateAddressCheck(austin, geocodeResult({ MatchScores: undefined }), NOW);
+    expect(result.status).toBe('uncertain');
+    expect(result.issues).toEqual(['unconfirmed']);
+    expect(result).not.toHaveProperty('matchScore');
+  });
+
   it('flags a postal code or state that does not match', () => {
     expect(evaluateAddressCheck({ ...austin, postalCode: '10001' }, geocodeResult(), NOW)).toMatchObject({
       status: 'mismatch',

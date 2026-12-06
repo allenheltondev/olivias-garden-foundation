@@ -141,12 +141,16 @@ two things recorded for review:
   request is stored, the okra API's `SeedRequestAddressCheckFunction` looks the
   address up with Amazon Location (`services/okra-api/src/services/address-check.mjs`)
   and records one of:
-  - `verified`: this exact house number and street, with agreeing postal
-    code and state.
+  - `verified`: this exact house number and street (the same words in the
+    same order), a match score of at least 0.9, and agreeing postal code and
+    state.
   - `uncertain`: nothing disagrees, but the match isn't exact enough to call
-    verified. The house number's place on the street was estimated
-    (`interpolated`, common for real addresses), the match scored low
-    (`low_score`), or the result lacked a field to compare (`unconfirmed`).
+    verified. The street only partly matches (`street_partial`: words
+    reordered, added or left out, like a missing "North"), the house
+    number's place on the street was estimated (`interpolated`, common for
+    real addresses), the match scored low (`low_score`), or a field to
+    compare was missing on either side, the score and house number included
+    (`unconfirmed`).
   - `mismatch`: an address was found, but its house number, street, postal
     code or state disagree.
   - `street_not_found`: only the street, town or postal code matched.

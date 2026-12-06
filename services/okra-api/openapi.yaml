@@ -1175,17 +1175,18 @@ components:
               type: string
               enum: [verified, uncertain, mismatch, street_not_found, not_found]
               description: >-
-                verified: this exact house number and street, with agreeing
-                postal code and state. uncertain: nothing disagrees, but the
-                match was interpolated, scored low or lacked a field to
-                compare. mismatch: the house number, street, postal code or
+                verified: this exact house number and street (same words, same
+                order), a match score of at least 0.9, and agreeing postal
+                code and state. uncertain: nothing disagrees, but the street
+                only partly matched, the match was interpolated, the score was
+                low or missing, or either side lacked a field to compare. mismatch: the house number, street, postal code or
                 state disagree. street_not_found: only the street, town or
                 postal code matched. not_found: nothing matched.
             issues:
               type: array
               items:
                 type: string
-                enum: [house_number, street_name, postal_code, region, city, not_address_level, interpolated, low_score, unconfirmed]
+                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed]
             placeType:
               type: string
               nullable: true
