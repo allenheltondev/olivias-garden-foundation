@@ -4,7 +4,9 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.tsx';
 import './index.css';
 import { initializeCloudWatchRum } from './observability/cloudwatchRum.ts';
+import { captureVisitSource } from './observability/visit-source.ts';
 
+captureVisitSource();
 initializeCloudWatchRum();
 
 createRoot(document.getElementById('root')!).render(

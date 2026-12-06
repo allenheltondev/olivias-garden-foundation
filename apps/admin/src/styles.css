@@ -570,6 +570,14 @@ body {
   line-height: 1.5;
 }
 
+/* An address check that needs a look before mailing. */
+.admin-request-card__details dd.admin-request-card__warning {
+  color: var(--og-color-ink);
+  font-weight: 600;
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--og-color-sunflower);
+}
+
 .admin-request-card__actions,
 .admin-submission-card__actions {
   display: flex;

@@ -172,3 +172,33 @@ describe('growing conditions', () => {
     expect(screen.queryByText('Hardiness zone')).toBeNull();
   });
 });
+
+describe('reviewing an open request', () => {
+  it('shows the address check, where it came from and how they heard about us', async () => {
+    api.listSeedRequestQueue.mockResolvedValue({
+      data: [{
+        ...doneInPerson(),
+        fulfillmentMethod: 'mail',
+        shippingAddress: { line1: '1 Okra Ln', city: 'Austin', region: 'TX', postalCode: '10001', country: 'US' },
+        pinAddress: null,
+        requestStatus: 'open',
+        handledAt: null,
+        mapPin: null,
+        heardAboutUs: 'search',
+        addressCheck: { status: 'mismatch', issues: ['postal_code'], checkedAt: '2026-12-06T00:00:00.000Z' },
+        source: { referrer: 'https://chatgpt.com/', landingPage: '/okra/free-okra-seeds' },
+      }],
+      total: 1,
+      page: 1,
+      limit: 10,
+    });
+    planting.lookupHardinessZone.mockResolvedValue(null);
+
+    render(<SeedRequestsPage session={session} />);
+
+    const check = await screen.findByText(/the postal code doesn.t match what they entered/);
+    expect(check.className).toContain('admin-request-card__warning');
+    expect(screen.getByText('From chatgpt.com · landed on /okra/free-okra-seeds')).toBeTruthy();
+    expect(screen.getByText('Search')).toBeTruthy();
+  });
+});

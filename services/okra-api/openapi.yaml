@@ -133,6 +133,26 @@ paths:
                     mail fulfillment; omitted means no. New mailed requests
                     also record which map notice they were made under, so the
                     meaning of an unchecked box can't change after the fact.
+                source:
+                  type: object
+                  additionalProperties: false
+                  description: >-
+                    Optional. Where the visitor came from, as the browser saw
+                    it: the external referring page (origin and path only),
+                    the landing page, UTM tags and the page the form was
+                    submitted from. Stored with the server-seen context (a
+                    keyed hash and network prefix of the IP, the user agent
+                    and the IP's country) for operator review.
+                  properties:
+                    referrer: { type: string, maxLength: 500 }
+                    landingPage: { type: string, maxLength: 500 }
+                    submittedFrom: { type: string, maxLength: 500 }
+                    utmSource: { type: string, maxLength: 200 }
+                    utmMedium: { type: string, maxLength: 200 }
+                    utmCampaign: { type: string, maxLength: 200 }
+                    utmTerm: { type: string, maxLength: 200 }
+                    utmContent: { type: string, maxLength: 200 }
+                    firstSeenAt: { type: string, maxLength: 40 }
       responses:
         '201':
           description: Seed request recorded
@@ -1135,10 +1155,87 @@ components:
         message:
           type: string
           nullable: true
+        heardAboutUs:
+          type: string
+          nullable: true
+          description: How the requester said they heard about the project.
         createdAt:
           type: string
           format: date-time
           nullable: true
+        addressCheck:
+          type: object
+          nullable: true
+          description: >-
+            Derived, for review: whether the mailing address exists, looked up
+            with Amazon Location after the request is stored. Null until
+            checked, and for in-person requests.
+          properties:
+            status:
+              type: string
+              enum: [verified, uncertain, mismatch, street_not_found, not_found]
+              description: >-
+                verified: this exact house number and street (same words, same
+                order), a match score of at least 0.9, and agreeing postal
+                code and state. uncertain: nothing disagrees, but the street
+                only partly matched, the match was interpolated, the score was
+                low or missing, or either side lacked a field to compare. mismatch: the house number, street, postal code or
+                state disagree. street_not_found: only the street, town or
+                postal code matched. not_found: nothing matched.
+            issues:
+              type: array
+              items:
+                type: string
+                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed]
+            placeType:
+              type: string
+              nullable: true
+            matchedAddress:
+              type: string
+              nullable: true
+            matchedPostalCode:
+              type: string
+              nullable: true
+            matchScore:
+              type: number
+            checkedAt:
+              type: string
+              format: date-time
+        source:
+          type: object
+          nullable: true
+          description: >-
+            Where the request came from. Null for requests made before this
+            was recorded. Browser-reported fields are unverified.
+          properties:
+            ipHash:
+              type: string
+              description: Keyed hash of the client IP; equal for requests from the same IP.
+            ipNetwork:
+              type: string
+              description: The IP's /24 (IPv4) or /48 (IPv6) network.
+            ipCountry:
+              type: string
+            userAgent:
+              type: string
+            referrer:
+              type: string
+            landingPage:
+              type: string
+            submittedFrom:
+              type: string
+            utmSource:
+              type: string
+            utmMedium:
+              type: string
+            utmCampaign:
+              type: string
+            utmTerm:
+              type: string
+            utmContent:
+              type: string
+            firstSeenAt:
+              type: string
         requestStatus:
           type: string
           enum: [open, handled, cancelled]

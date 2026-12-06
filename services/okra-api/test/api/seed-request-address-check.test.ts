@@ -1,0 +1,56 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mockCheck } = vi.hoisted(() => ({ mockCheck: vi.fn() }));
+vi.mock('../../src/services/address-check.mjs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/services/address-check.mjs')>()),
+  checkSeedRequestAddress: mockCheck
+}));
+
+import { handler } from '../../src/handlers/seed-request-address-check.mjs';
+import { selectRequests } from '../../scripts/backfill-seed-address-checks.mjs';
+
+beforeEach(() => {
+  mockCheck.mockReset();
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('seed request address check handler', () => {
+  it('checks the request named in the event', async () => {
+    mockCheck.mockResolvedValue({ status: 'verified', issues: [] });
+    await handler({ id: 'evt', detail: { requestId: 'r1', correlationId: 'c1' } });
+    expect(mockCheck).toHaveBeenCalledWith('r1');
+  });
+
+  it('ignores an event without a requestId', async () => {
+    await handler({ detail: {} });
+    expect(mockCheck).not.toHaveBeenCalled();
+  });
+
+  it('rethrows a failed check so Lambda retries it', async () => {
+    mockCheck.mockRejectedValue(new Error('throttled'));
+    await expect(handler({ detail: { requestId: 'r1' } })).rejects.toThrow('throttled');
+  });
+});
+
+describe('backfill selectRequests', () => {
+  const mail = { fulfillmentMethod: 'mail', shippingAddress: { line1: '1 A St', country: 'US' }, createdAt: 'x' };
+  const items = [
+    { requestId: 'open-unchecked', ...mail },
+    { requestId: 'open-checked', ...mail, addressCheck: { status: 'verified' } },
+    { requestId: 'done', ...mail, requestStatus: 'handled' },
+    { requestId: 'in-person', fulfillmentMethod: 'in_person', createdAt: 'x' },
+    { requestId: 'stats#seed-requests', count: 3 },
+    { requestId: 'ratelimit#1.2.3.4', count: 1 }
+  ];
+
+  it('picks unchecked open mailed requests by default', () => {
+    expect(selectRequests(items).map((i) => i.requestId)).toEqual(['open-unchecked']);
+  });
+
+  it('re-checks with force and widens with status all', () => {
+    expect(selectRequests(items, { force: true }).map((i) => i.requestId)).toEqual(['open-unchecked', 'open-checked']);
+    expect(selectRequests(items, { status: 'all' }).map((i) => i.requestId)).toEqual(['open-unchecked', 'done']);
+  });
+});

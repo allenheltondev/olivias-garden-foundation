@@ -4,7 +4,7 @@ import { MemoryKeyStore, mintKey } from '../src/mcp/keys.mjs';
 import { FakeBackends } from '../src/mcp/backends.mjs';
 import { StaticOperatorDirectory } from '../src/mcp/operator.mjs';
 import { mcpEndpoint } from '../src/mcp/handler.mjs';
-import { seedRequestPage } from '../src/mcp/tools/queues.mjs';
+import { seedRequestPage, seedRequestsSince } from '../src/mcp/tools/queues.mjs';
 import { buildSeedPinQueries, createSeedPinLocator, wantsMapPin } from '../src/mcp/seed-pins.mjs';
 
 const VERSION = '2026-07-28';
@@ -64,6 +64,48 @@ describe('seed request ordering', () => {
   it('keeps newest first as the default', async () => {
     const out = await seedRequestPage(backends, { status: 'open', page: 1, limit: 4 });
     assert.deepEqual(out.data.map((r) => r.id), [...byAge].reverse().slice(0, 4));
+  });
+});
+
+describe('seedRequestsSince', () => {
+  const since = '2026-12-01T00:00:00.000Z';
+  const at = (day) => new Date(Date.UTC(2026, 11, day)).toISOString();
+  // The okra admin API lists handled requests by handledAt, newest first.
+  function handledRoute(requests, event) {
+    const q = event.queryStringParameters ?? {};
+    const limit = Number(q.limit);
+    const page = Number(q.page);
+    const all = requests.filter((r) => r.requestStatus === q.status).sort((a, b) => b.handledAt.localeCompare(a.handledAt));
+    return { statusCode: 200, body: JSON.stringify({ data: all.slice((page - 1) * limit, page * limit), total: all.length }) };
+  }
+
+  it('reads done requests past an old one handled recently, and keeps the newest created', async () => {
+    const requests = [
+      // Created long ago, handled today: first in the handled list.
+      seedRequest(1, 10, { requestStatus: 'handled', createdAt: '2025-06-01T00:00:00.000Z', handledAt: at(6) }),
+      seedRequest(2, 10, { requestStatus: 'handled', createdAt: at(3), handledAt: at(5) }),
+      seedRequest(3, 10, { requestStatus: 'handled', createdAt: at(4), handledAt: at(4) }),
+      seedRequest(4, 10, { requestStatus: 'handled', createdAt: at(2), handledAt: at(3) })
+    ];
+    const backends = new FakeBackends((_s, event) => handledRoute(requests, event), { operator: OPERATOR });
+
+    const all = await seedRequestsSince(backends, 'handled', since, 10);
+    assert.deepEqual(all.rows.map((r) => r.id), [uuidFor(3), uuidFor(2), uuidFor(4)]);
+    assert.equal(all.truncated, false);
+
+    const capped = await seedRequestsSince(backends, 'handled', since, 2);
+    assert.deepEqual(capped.rows.map((r) => r.id), [uuidFor(3), uuidFor(2)]);
+    assert.equal(capped.truncated, true);
+  });
+
+  it('stops the open list at the first request created before the window', async () => {
+    const requests = Array.from({ length: 150 }, (_, i) => seedRequest(i + 1, 1, {
+      createdAt: new Date(Date.UTC(2026, 11, 6) - i * 3600 * 1000).toISOString()
+    }));
+    const backends = new FakeBackends((_s, event) => okraRequestsRoute(requests, event), { operator: OPERATOR });
+    const out = await seedRequestsSince(backends, 'open', '2026-12-05T12:00:00.000Z', 500);
+    assert.equal(out.rows.length, 13);
+    assert.equal(backends.calls.length, 1, 'no second page once older requests start');
   });
 });
 
@@ -233,6 +275,23 @@ describe('queue tools', () => {
   }
 
   const posts = () => fake.calls.filter((c) => c.event.httpMethod === 'POST').map((c) => ({ path: c.event.path, body: JSON.parse(c.event.body) }));
+
+  it('review_seed_requests reviews only the recent requests and flags shared IPs', async () => {
+    const recent = (minutesAgo) => new Date(Date.now() - minutesAgo * 60 * 1000).toISOString();
+    requests[0].createdAt = recent(10);
+    requests[0].source = { ipHash: 'same', ipNetwork: '203.0.113.0/24' };
+    requests[1].createdAt = recent(600);
+    requests[1].source = { ipHash: 'same', ipNetwork: '203.0.113.0/24' };
+    requests[2].createdAt = recent(60 * 24 * 3);
+
+    const out = (await call('review_seed_requests', { days: 7 })).structuredContent;
+
+    assert.equal(out.total, 3);
+    assert.equal(out.duplicates.ip.length, 1);
+    assert.deepEqual(new Set(out.duplicates.ip[0].ids), new Set([requests[0].id, requests[1].id]));
+    assert.ok(out.flagged.find((f) => f.id === requests[0].id).reasons.includes('same_ip (2)'));
+    assert.equal(posts().length, 0, 'review never changes anything');
+  });
 
   it('whats_pending previews the open requests waiting longest', async () => {
     const out = (await call('whats_pending', { preview: 3 })).structuredContent;

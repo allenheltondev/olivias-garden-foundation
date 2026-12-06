@@ -43,6 +43,7 @@ import {
 } from '../services/submission-notifications.mjs';
 import { getUserActivity } from '../services/user-activity.mjs';
 import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
+import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
 
 const seedRequestIdempotencyPersistence = new DynamoDBPersistenceLayer({
   tableName: process.env.SEED_REQUESTS_TABLE_NAME ?? '',
@@ -62,7 +63,8 @@ const processSeedRequestIdempotent = makeIdempotent(
   async (event, payload, contributor, correlationId) => {
     const sourceIp = event?.requestContext?.identity?.sourceIp ?? 'unknown';
     await enforceSeedRequestRateLimit(sourceIp);
-    const created = await createSeedRequest(payload, contributor);
+    const submissionContext = buildSubmissionContext(event, payload.source, await getIpHashKey());
+    const created = await createSeedRequest(payload, contributor, submissionContext);
     await publishSeedRequestCreatedEvent(created, correlationId);
     return {
       requestId: created.requestId,

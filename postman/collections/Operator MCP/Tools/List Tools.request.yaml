@@ -44,6 +44,13 @@ scripts:
           });
       });
 
+      pm.test("A key that can list seed requests can also review them", function () {
+          const names = pm.response.json().result.tools.map((t) => t.name);
+          if (names.includes("list_seed_requests")) {
+              pm.expect(names).to.include("review_seed_requests");
+          }
+      });
+
       pm.test("Carries a correlation id", function () {
           pm.expect(pm.response.headers.get("x-correlation-id")).to.be.a("string").and.not.empty;
       });

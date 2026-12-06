@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthSession } from '../../auth/session';
 import { trackEvent } from '../../observability/analytics';
+import { getVisitSource } from '../../observability/visit-source';
 import { createCorrelationId, createOkraHeaders, okraApiUrl } from '../api';
 import '../buttons.css';
 import './SubmissionModal.css';
@@ -196,6 +197,10 @@ export function SeedRequestModal({
     }
     if (form.message.trim()) body.message = form.message.trim();
     if (form.heardAboutUs) body.heardAboutUs = form.heardAboutUs;
+    body.source = {
+      ...(getVisitSource() ?? {}),
+      submittedFrom: window.location.pathname.slice(0, 500) || '/',
+    };
 
     try {
       const headers = createOkraHeaders({

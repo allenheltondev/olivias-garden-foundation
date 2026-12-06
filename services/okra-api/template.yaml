@@ -135,6 +135,14 @@ Resources:
               detail-type:
                 - photo.claimed
 
+  SeedRequestIpHashKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: HMAC key for hashing seed requesters' IP addresses, so repeats can be spotted without storing the IP.
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+
   SeedRequestsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -181,6 +189,10 @@ Resources:
           SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
           SEED_REQUEST_RATE_LIMIT_MAX: '5'
           SEED_REQUEST_RATE_LIMIT_WINDOW_SECONDS: '3600'
+          # Key for the seed request IP hash (submission-context.mjs), read by
+          # the function at runtime. Rotating it only stops new hashes
+          # matching old ones.
+          SEED_REQUEST_IP_HASH_SECRET_ARN: !Ref SeedRequestIpHashKey
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -204,6 +216,10 @@ Resources:
               Action:
                 - cognito-idp:GetUser
               Resource: '*'
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Ref SeedRequestIpHashKey
             - Effect: Allow
               Action:
                 - dynamodb:PutItem
@@ -302,6 +318,46 @@ Resources:
             Path: /
             Method: ANY
 
+  SeedRequestAddressCheckFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        <<: *esbuild-properties
+        EntryPoints:
+          - ././src/handlers/seed-request-address-check.mjs
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/seed-request-address-check.handler
+      Description: Looks up each new mailed seed request's address and records whether it exists (derived, for review).
+      Architectures:
+        - arm64
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt SeedRequestsTable.Arn
+            - Effect: Allow
+              Action: geo-places:Geocode
+              Resource: !Sub 'arn:${AWS::Partition}:geo-places:${AWS::Region}::provider/default'
+      Events:
+        SeedRequestCreated:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source:
+                - okra.seed-requests
+              detail-type:
+                - seed-request.created
+
   DeniedPhotoCleanupFunction:
     Type: AWS::Serverless::Function
     Metadata:
@@ -390,6 +446,9 @@ Resources:
                 - UserPoolId: !ImportValue OGF-UserPoolId
 
 Outputs:
+  SeedRequestsTableName:
+    Description: Seed requests table; scripts/backfill-seed-address-checks.mjs reads it
+    Value: !Ref SeedRequestsTable
   AdminApiFunctionArn:
     Description: ARN of the okra admin API function; the operator MCP server (services/mcp-api) invokes it directly
     Value: !GetAtt AdminApiFunction.Arn

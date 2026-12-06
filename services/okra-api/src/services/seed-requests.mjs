@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MAP_DISCLOSURE_VERSION } from './seed-shipment-pins.mjs';
 import { normalizeAddress, normalizeName } from './normalize-text.mjs';
+import { submissionSourceSchema } from './submission-context.mjs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
@@ -51,7 +52,10 @@ export const seedRequestSchema = {
     // Explicit opt-in to showing the requester's first name on their public
     // "seeds sent" map pin. Without it the pin is anonymous (city and month
     // only). Absent means no, so earlier requests never show a name.
-    showOnMap: { type: 'boolean' }
+    showOnMap: { type: 'boolean' },
+    // Where the visitor came from, as the browser saw it (submission-context.mjs).
+    // Optional: older clients and direct API callers send none.
+    source: submissionSourceSchema
   },
   additionalProperties: false
 };
@@ -150,7 +154,12 @@ export function validateSeedRequest(payload) {
   return validateFulfillment(payload);
 }
 
-export async function createSeedRequest(payload, contributor) {
+/**
+ * @param {object} payload validated request body
+ * @param {object|null} contributor signed-in user, if any
+ * @param {object|undefined} submissionContext from buildSubmissionContext: where the request came from
+ */
+export async function createSeedRequest(payload, contributor, submissionContext) {
   const now = new Date();
   const requestId = randomUUID();
   const createdAt = now.toISOString();
@@ -172,6 +181,7 @@ export async function createSeedRequest(payload, contributor) {
     ...(payload.fulfillmentMethod === 'mail' ? { mapDisclosure: MAP_DISCLOSURE_VERSION } : {}),
     statusVersion: 0,
     ...(contributor?.sub ? { contributorCognitoSub: contributor.sub } : {}),
+    ...(submissionContext ? { submissionContext } : {}),
     expiresAt: Math.floor(now.getTime() / 1000) + 60 * 60 * 24 * 365 * 5
   };
 

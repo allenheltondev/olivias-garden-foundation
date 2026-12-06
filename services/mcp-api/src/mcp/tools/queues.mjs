@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { READ, WRITE, ToolError, guarded, uuid } from '../shared.mjs';
 import { wantsMapPin } from '../seed-pins.mjs';
+import { reviewSeedRequests } from '../seed-review.mjs';
 
 const mapLocation = z.object({
   lat: z.number().min(-90).max(90),
@@ -74,6 +75,38 @@ async function findSeedRequest(backends, id, statuses) {
     }
   }
   return null;
+}
+
+/** At most this many pages (of OKRA_MAX_LIMIT) are read for one review. */
+export const REVIEW_MAX_PAGES = 50;
+
+/**
+ * Seed requests in `status` created since `since` (ISO), newest created first,
+ * at most `cap`. The okra admin API lists open requests by createdAt but done
+ * and cancelled ones by handledAt / cancelledAt (seed-request-admin.mjs,
+ * sortKeyFor), so only the open list can stop at the first older request; the
+ * others are read through (up to REVIEW_MAX_PAGES) and filtered.
+ */
+export async function seedRequestsSince(backends, status, since, cap) {
+  const sortedByCreation = status === 'open';
+  const rows = [];
+  let scanLimited = false;
+  read: for (let page = 1; ; page += 1) {
+    const out = await fetchSeedRequestPage(backends, status, page, OKRA_MAX_LIMIT);
+    const data = out.data ?? [];
+    for (const row of data) {
+      if ((row.createdAt ?? '') >= since) rows.push(row);
+      else if (sortedByCreation) break read;
+      if (sortedByCreation && rows.length > cap) break read;
+    }
+    if (data.length === 0 || page * OKRA_MAX_LIMIT >= (out.total ?? 0)) break;
+    if (page >= REVIEW_MAX_PAGES) {
+      scanLimited = true;
+      break;
+    }
+  }
+  rows.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+  return { rows: rows.slice(0, cap), truncated: rows.length > cap, scanLimited };
 }
 
 /** What happened to a request's public pin, in words an agent can pass on. */
@@ -146,7 +179,10 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       title: 'List seed requests',
       description:
         'Okra seed requests by status (open = waiting to be sent), with name, how they want them (mail or in person), ' +
-        'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first.',
+        'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first. ' +
+        'Each row also has addressCheck (whether the mailing address was found: verified, uncertain, mismatch, street_not_found, ' +
+        'not_found; null until checked), source (where it came from: referrer, landing page, UTM tags, a hash and network ' +
+        'of the IP, user agent; null for older requests) and heardAboutUs. For a fake/duplicate check use review_seed_requests.',
       inputSchema: z.object({
         status: z.enum(['open', 'handled', 'cancelled']).default('open'),
         order: z.enum(['newest', 'oldest']).default('newest'),
@@ -156,6 +192,41 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       annotations: READ
     },
     guarded(async ({ status, order, page, limit }) => seedRequestPage(backends, { status, order, page, limit }), logger),
+    okra
+  );
+
+  r.register(
+    'review_seed_requests',
+    {
+      title: 'Review seed requests for fakes',
+      description:
+        'Check a batch of seed requests for signs they are not from real people, and see where they came from. ' +
+        'Looks at the requests created in the last `days` days: whether each mailing address was found (address check), ' +
+        'the same email, street address or IP on several requests, many requests from one network, disposable email domains, ' +
+        'and bursts of requests minutes apart. Returns counts, duplicate groups, a breakdown by referrer, UTM source, landing page, ' +
+        'IP country, "heard about us", state, day and hour (UTC), and the flagged requests with their reasons. ' +
+        'A flag is a reason to look, not proof: a household may ask twice, and a real address can fail the lookup. ' +
+        'Requests made before source tracking have no IP or referrer data.',
+      inputSchema: z.object({
+        status: z.enum(['open', 'handled', 'cancelled']).default('open'),
+        days: z.number().int().min(1).max(90).default(7),
+        max_requests: z.number().int().min(1).max(2000).default(500)
+      }),
+      annotations: READ
+    },
+    guarded(async ({ status, days, max_requests: cap }) => {
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+      const { rows, truncated, scanLimited } = await seedRequestsSince(backends, status, since, cap);
+      return {
+        status,
+        since,
+        ...(truncated ? { truncated: `Only the newest ${cap} requests were reviewed; raise max_requests or lower days.` } : {}),
+        ...(scanLimited
+          ? { scanLimited: `Only the ${REVIEW_MAX_PAGES * OKRA_MAX_LIMIT} most recently ${status} requests were read; older ones made in the window may be missing.` }
+          : {}),
+        ...reviewSeedRequests(rows)
+      };
+    }, logger),
     okra
   );
 

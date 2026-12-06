@@ -118,6 +118,49 @@ export interface SeedRequestQueueItem {
    * there is none, undefined when the server couldn't check.
    */
   mapPin?: SeedRequestMapPin | null;
+  /** How the requester said they heard about the project. */
+  heardAboutUs?: string | null;
+  /** Whether the mailing address was found; null until checked and for in-person requests. */
+  addressCheck?: SeedRequestAddressCheck | null;
+  /** Where the request came from; null for requests made before this was recorded. */
+  source?: SeedRequestSource | null;
+}
+
+export interface SeedRequestAddressCheck {
+  status: 'verified' | 'uncertain' | 'mismatch' | 'street_not_found' | 'not_found';
+  issues: Array<
+    | 'house_number'
+    | 'street_name'
+    | 'postal_code'
+    | 'region'
+    | 'city'
+    | 'not_address_level'
+    | 'street_partial'
+    | 'interpolated'
+    | 'low_score'
+    | 'unconfirmed'
+  >;
+  placeType?: string | null;
+  matchedAddress?: string | null;
+  matchedPostalCode?: string | null;
+  matchScore?: number;
+  checkedAt: string;
+}
+
+export interface SeedRequestSource {
+  ipHash?: string;
+  ipNetwork?: string;
+  ipCountry?: string;
+  userAgent?: string;
+  referrer?: string;
+  landingPage?: string;
+  submittedFrom?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  utmContent?: string;
+  firstSeenAt?: string;
 }
 
 export type SeedRequestStatus = 'open' | 'handled' | 'cancelled';

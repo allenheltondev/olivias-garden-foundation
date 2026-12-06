@@ -1,0 +1,35 @@
+$kind: http-request
+name: Create Seed Request - Unknown Source Field
+description: |-
+  The optional `source` object (where the visitor came from) accepts only its
+  documented fields. Rejected at validation, so nothing is stored or announced.
+method: POST
+url: '{{okraBaseUrl}}/requests'
+order: 3000
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: 'postman-seed-source-unknown-{{$timestamp}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-source-unknown
+body:
+  mode: raw
+  raw: |-
+    {
+      "name": "Postman Contract Test",
+      "email": "postman@example.org",
+      "fulfillmentMethod": "in_person",
+      "source": { "referrer": "https://chatgpt.com", "ip": "203.0.113.5" }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("POST /requests returns 422 for an unknown source field", function () {
+          pm.response.to.have.status(422);
+      });
+
+      pm.test("Response is a validation error", function () {
+          pm.expect(pm.response.json().error).to.eql("RequestValidationError");
+      });

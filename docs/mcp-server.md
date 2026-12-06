@@ -87,6 +87,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `set_impact_metrics` / `set_testimonials` | `content:write` | Replace the whole list (get it first, send it back changed). |
 | `whats_pending` | `queues:read` | Open seed requests, okra photos to review, API access requests to decide: counts and the few waiting longest. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
+| `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
 | `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). |
 | `add_seed_request_map_pin` | `queues:write` | Pin a done request that has none: one done before pins existed, or whose city could not be found. |
 | `cancel_seed_request` / `reopen_seed_request` | `queues:write` | Close without sending; move back to open (undoing "done" un-counts it and removes the pin). |
@@ -130,6 +131,54 @@ later, with a lookup or a given `map_location`.
 The okra API lists seed requests newest first. For `whats_pending` and
 `order: "oldest"`, the tools read the total and fetch the last pages, so the
 requests waiting longest come first.
+
+## Verifying seed requests
+
+Every seed request row (`list_seed_requests`, `review_seed_requests`) carries
+two things recorded for review:
+
+- **`addressCheck`**: whether the mailing address exists. After a mailed
+  request is stored, the okra API's `SeedRequestAddressCheckFunction` looks the
+  address up with Amazon Location (`services/okra-api/src/services/address-check.mjs`)
+  and records one of:
+  - `verified`: this exact house number and street (the same words in the
+    same order), a match score of at least 0.9, and agreeing postal code and
+    state.
+  - `uncertain`: nothing disagrees, but the match isn't exact enough to call
+    verified. The street only partly matches (`street_partial`: words
+    reordered, added or left out, like a missing "North"), the house
+    number's place on the street was estimated (`interpolated`, common for
+    real addresses), the match scored low (`low_score`), or a field to
+    compare was missing on either side, the score and house number included
+    (`unconfirmed`).
+  - `mismatch`: an address was found, but its house number, street, postal
+    code or state disagree.
+  - `street_not_found`: only the street, town or postal code matched.
+  - `not_found`: nothing matched.
+
+  `issues` names every reason. A different city alone is listed there but
+  isn't a mismatch: the lookup often names the incorporated town or
+  neighbourhood where people write their mailing city.
+  Null until checked and for in-person requests. Requests from before the
+  check existed are checked with
+  `npm run seed-requests:check-addresses -w services/okra-api -- --table <SeedRequestsTableName>`
+  (the output of `ogf-okra-<env>`; `--status all`, `--force`, `--dry-run`).
+- **`source`**: where the request came from (`services/okra-api/src/services/submission-context.mjs`).
+  The site records the first external page that sent the visitor in that tab
+  (origin and path only), the landing page, UTM tags and the page the form was
+  sent from; the server adds `ipHash` (a keyed hash: equal for the same IP, not
+  reversible), `ipNetwork` (the /24 or /48), the user agent and, when the edge
+  supplies it, `ipCountry`. The request record never holds the raw IP. (The
+  existing per-IP rate limiter, separately, keys a counter row by the raw IP
+  for its one-hour window.) Null for requests made before this was recorded.
+
+`review_seed_requests` (default: open requests from the last 7 days) turns
+these into counts, duplicate groups (`email`, `address`, `ip`), busy networks
+(3+ requests from one /24), failed or weak address checks, a source breakdown (referrers, UTM sources, landing
+pages, IP countries, "heard about us"), requests by state, day and UTC hour,
+and a `flagged` list with reasons. A flag is a reason to look, not proof. Ask,
+for example: *"Review this week's seed requests. Which look fake, and where is
+the surge coming from?"*, then cancel what you agree with by id.
 
 ## How tools reach the services
 

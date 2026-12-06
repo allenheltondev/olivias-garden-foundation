@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { SeedRequestQueueItem } from '../api';
 import {
+  addressNeedsAttention,
   canAddToMap,
+  describeAddressCheck,
   describeCurrentPin,
+  describeHeardAboutUs,
   describePlannedPin,
+  describeSource,
   firstName,
   formatPinAddress,
   pinAddressOf,
@@ -147,5 +151,78 @@ describe('in-person map address', () => {
   it('formats an address on one line', () => {
     expect(formatPinAddress({ line1: '12 Oak St', line2: 'Apt 2', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' }))
       .toBe('12 Oak St, Apt 2 · Austin TX 78701 · US');
+  });
+});
+
+describe('describeAddressCheck', () => {
+  type Check = NonNullable<SeedRequestQueueItem['addressCheck']>;
+  const check = (status: Check['status'], issues: Check['issues'] = [], matchedAddress?: string) =>
+    makeRequest({ addressCheck: { status, issues, matchedAddress, checkedAt: '2026-12-06T00:00:00.000Z' } });
+
+  it('does not apply to in-person requests', () => {
+    expect(describeAddressCheck(makeRequest({ fulfillmentMethod: 'in_person', shippingAddress: null }))).toBeNull();
+  });
+
+  it('says when a mailed request has not been checked', () => {
+    expect(describeAddressCheck(makeRequest({ addressCheck: null }))).toBe('Not checked yet.');
+    expect(addressNeedsAttention(makeRequest({ addressCheck: null }))).toBe(false);
+  });
+
+  it('only calls an exact match a known address', () => {
+    expect(describeAddressCheck(check('verified'))).toBe('Matches a known address: same house number and street.');
+    expect(addressNeedsAttention(check('verified'))).toBe(false);
+  });
+
+  it('names what disagreed in a mismatch', () => {
+    expect(describeAddressCheck(check('mismatch', ['house_number'], '1 Okra Ln, Austin, TX 78701'))).toBe(
+      'Found a nearby address, but the house number doesn\u2019t match what they entered. Closest match: 1 Okra Ln, Austin, TX 78701.'
+    );
+    expect(describeAddressCheck(check('mismatch', ['street_name', 'postal_code', 'city']))).toBe(
+      'Found a nearby address, but the street and postal code don\u2019t match what they entered.'
+    );
+    expect(addressNeedsAttention(check('mismatch', ['house_number']))).toBe(true);
+  });
+
+  it('explains an uncertain match and highlights only weak or incomplete ones', () => {
+    expect(describeAddressCheck(check('uncertain', ['interpolated']))).toBe(
+      'Probably real, but not confirmed: the house number\u2019s place on the street was estimated.'
+    );
+    expect(addressNeedsAttention(check('uncertain', ['interpolated']))).toBe(false);
+    expect(addressNeedsAttention(check('uncertain', ['low_score']))).toBe(true);
+    expect(addressNeedsAttention(check('uncertain', ['interpolated', 'unconfirmed']))).toBe(true);
+    expect(describeAddressCheck(check('uncertain', ['street_partial']))).toBe(
+      'Probably real, but not confirmed: the street name only partly matches.'
+    );
+    expect(addressNeedsAttention(check('uncertain', ['street_partial']))).toBe(true);
+  });
+
+  it('describes addresses that could not be found', () => {
+    expect(describeAddressCheck(check('not_found'))).toBe('Couldn\u2019t find this address.');
+    expect(addressNeedsAttention(check('not_found'))).toBe(true);
+    expect(addressNeedsAttention(check('street_not_found', ['not_address_level']))).toBe(true);
+  });
+});
+
+describe('describeSource', () => {
+  it('is null when nothing was recorded', () => {
+    expect(describeSource(makeRequest({ source: null }))).toBeNull();
+  });
+
+  it('summarises referrer, tags, landing page and IP country', () => {
+    expect(
+      describeSource(makeRequest({
+        source: { referrer: 'https://www.google.com/search', utmSource: 'chatgpt.com', landingPage: '/okra/free-okra-seeds', ipCountry: 'US' },
+      }))
+    ).toBe('From google.com \u00b7 tagged chatgpt.com \u00b7 landed on /okra/free-okra-seeds \u00b7 IP in US');
+    expect(describeSource(makeRequest({ source: { landingPage: '/okra' } }))).toBe(
+      'No referring site (typed in, a bookmark or an app) \u00b7 landed on /okra'
+    );
+  });
+});
+
+describe('describeHeardAboutUs', () => {
+  it('labels known answers', () => {
+    expect(describeHeardAboutUs(makeRequest({ heardAboutUs: 'search' }))).toBe('Search');
+    expect(describeHeardAboutUs(makeRequest({ heardAboutUs: null }))).toBeNull();
   });
 });
