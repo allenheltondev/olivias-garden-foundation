@@ -189,9 +189,10 @@ Resources:
           SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
           SEED_REQUEST_RATE_LIMIT_MAX: '5'
           SEED_REQUEST_RATE_LIMIT_WINDOW_SECONDS: '3600'
-          # Key for the seed request IP hash (submission-context.mjs). Resolved
-          # at deploy time; rotating it only stops new hashes matching old ones.
-          SEED_REQUEST_IP_HASH_KEY: !Sub '{{resolve:secretsmanager:${SeedRequestIpHashKey}:SecretString}}'
+          # Key for the seed request IP hash (submission-context.mjs), read by
+          # the function at runtime. Rotating it only stops new hashes
+          # matching old ones.
+          SEED_REQUEST_IP_HASH_SECRET_ARN: !Ref SeedRequestIpHashKey
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -215,6 +216,10 @@ Resources:
               Action:
                 - cognito-idp:GetUser
               Resource: '*'
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Ref SeedRequestIpHashKey
             - Effect: Allow
               Action:
                 - dynamodb:PutItem

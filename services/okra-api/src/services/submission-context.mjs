@@ -15,6 +15,7 @@
 
 import { createHmac } from 'node:crypto';
 import { isIPv4, isIPv6 } from 'node:net';
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 
 const SOURCE_STRING = (maxLength) => ({ type: 'string', maxLength });
 
@@ -84,13 +85,47 @@ export function hashIp(ip, key) {
   return createHmac('sha256', key).update(ip.toLowerCase()).digest('hex').slice(0, 24);
 }
 
+let cachedKey = null;
+
+/**
+ * The IP hash key: SEED_REQUEST_IP_HASH_KEY if set (local runs, tests), else
+ * the secret named by SEED_REQUEST_IP_HASH_SECRET_ARN, read once per
+ * container. Never throws: without a key the request is still stored, just
+ * without ipHash (ipNetwork is still recorded).
+ */
+export async function getIpHashKey({ env = process.env, client } = {}) {
+  if (env.SEED_REQUEST_IP_HASH_KEY) return env.SEED_REQUEST_IP_HASH_KEY;
+  const secretId = env.SEED_REQUEST_IP_HASH_SECRET_ARN;
+  if (!secretId) return undefined;
+  if (!cachedKey) {
+    cachedKey = (client ?? new SecretsManagerClient({}))
+      .send(new GetSecretValueCommand({ SecretId: secretId }))
+      .then((out) => out.SecretString || undefined)
+      .catch((error) => {
+        cachedKey = null; // retry on the next request
+        console.error(JSON.stringify({
+          level: 'error',
+          message: 'Could not read the seed request IP hash key; storing the request without ipHash',
+          error: error?.name ?? String(error)
+        }));
+        return undefined;
+      });
+  }
+  return cachedKey;
+}
+
+/** Test hook: forget the cached key. */
+export function resetIpHashKeyCache() {
+  cachedKey = null;
+}
+
 /**
  * The submissionContext stored on a new seed request.
  * @param {object} event API Gateway REST proxy event
  * @param {object|undefined} source the request body's `source`
  * @param {string|undefined} ipHashKey secret for hashIp
  */
-export function buildSubmissionContext(event, source, ipHashKey = process.env.SEED_REQUEST_IP_HASH_KEY) {
+export function buildSubmissionContext(event, source, ipHashKey) {
   const sourceIp = event?.requestContext?.identity?.sourceIp;
   const headers = event?.headers;
   const context = {

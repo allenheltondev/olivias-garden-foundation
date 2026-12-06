@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { buildSubmissionContext, hashIp, networkPrefix } from '../../src/services/submission-context.mjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildSubmissionContext, getIpHashKey, hashIp, networkPrefix, resetIpHashKeyCache } from '../../src/services/submission-context.mjs';
 
 describe('networkPrefix', () => {
   it('keeps the /24 of an IPv4 address', () => {
@@ -72,5 +72,36 @@ describe('buildSubmissionContext', () => {
 
   it('is undefined when there is nothing to record', () => {
     expect(buildSubmissionContext({}, undefined, 'secret')).toBeUndefined();
+  });
+});
+
+describe('getIpHashKey', () => {
+  beforeEach(() => resetIpHashKeyCache());
+
+  it('prefers SEED_REQUEST_IP_HASH_KEY and needs no secret', async () => {
+    const client = { send: vi.fn() };
+    expect(await getIpHashKey({ env: { SEED_REQUEST_IP_HASH_KEY: 'local' }, client })).toBe('local');
+    expect(client.send).not.toHaveBeenCalled();
+  });
+
+  it('reads the secret once per container', async () => {
+    const client = { send: vi.fn().mockResolvedValue({ SecretString: 'from-secret' }) };
+    const env = { SEED_REQUEST_IP_HASH_SECRET_ARN: 'arn:secret' };
+    expect(await getIpHashKey({ env, client })).toBe('from-secret');
+    expect(await getIpHashKey({ env, client })).toBe('from-secret');
+    expect(client.send).toHaveBeenCalledOnce();
+    expect(client.send.mock.calls[0][0].input).toEqual({ SecretId: 'arn:secret' });
+  });
+
+  it('returns undefined without throwing when the secret cannot be read, and retries next time', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ SecretString: 'k' }) };
+    const env = { SEED_REQUEST_IP_HASH_SECRET_ARN: 'arn:secret' };
+    expect(await getIpHashKey({ env, client })).toBeUndefined();
+    expect(await getIpHashKey({ env, client })).toBe('k');
+  });
+
+  it('returns undefined when nothing is configured', async () => {
+    expect(await getIpHashKey({ env: {} })).toBeUndefined();
   });
 });
