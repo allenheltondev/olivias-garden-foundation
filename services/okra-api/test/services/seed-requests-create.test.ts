@@ -94,6 +94,20 @@ describe('createSeedRequest', () => {
   });
 });
 
+describe('createSeedRequest submission context', () => {
+  it('stores the submission context when given and omits it otherwise', async () => {
+    const payload = { name: 'Olivia Helton', email: 'olivia@example.com', fulfillmentMethod: 'in_person' };
+    await createSeedRequest(payload, null, { ipNetwork: '203.0.113.0/24', referrer: 'https://chatgpt.com' });
+    expect(mockSend.mock.calls[0][0].input.TransactItems[0].Put.Item.submissionContext).toEqual({
+      ipNetwork: '203.0.113.0/24',
+      referrer: 'https://chatgpt.com'
+    });
+
+    await createSeedRequest(payload, null, undefined);
+    expect(mockSend.mock.calls[1][0].input.TransactItems[0].Put.Item).not.toHaveProperty('submissionContext');
+  });
+});
+
 describe('createSeedRequest normalization', () => {
   it('title-cases the name and address before storing', async () => {
     await createSeedRequest(

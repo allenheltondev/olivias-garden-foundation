@@ -175,6 +175,38 @@ describe('POST /requests', () => {
     expect(mockCreateSeedRequest).not.toHaveBeenCalled();
   });
 
+  it('records where the request came from, never the raw IP', async () => {
+    const source = { referrer: 'https://chatgpt.com', landingPage: '/okra/free-okra-seeds', utmSource: 'chatgpt.com', submittedFrom: '/okra' };
+    const res = await handler(
+      makeRestApiEvent('/requests', 'POST', JSON.stringify({ ...mailPayload, source }), { 'Idempotency-Key': 'k-source-1', 'User-Agent': 'vitest-browser' })
+    );
+
+    expect(res.statusCode).toBe(201);
+    const context = mockCreateSeedRequest.mock.calls[0][2];
+    expect(context).toMatchObject({ ...source, ipNetwork: '203.0.113.0/24', userAgent: 'vitest-browser' });
+    expect(JSON.stringify(context)).not.toContain('203.0.113.5');
+  });
+
+  it('still records server-seen context when the client sends no source', async () => {
+    const res = await handler(
+      makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-source-2' })
+    );
+    expect(res.statusCode).toBe(201);
+    expect(mockCreateSeedRequest.mock.calls[0][2]).toMatchObject({ ipNetwork: '203.0.113.0/24' });
+  });
+
+  it('returns 422 for unknown or oversized source fields', async () => {
+    const unknown = await handler(
+      makeRestApiEvent('/requests', 'POST', JSON.stringify({ ...mailPayload, source: { ip: '1.2.3.4' } }), { 'Idempotency-Key': 'k-source-3' })
+    );
+    expect(unknown.statusCode).toBe(422);
+    const oversized = await handler(
+      makeRestApiEvent('/requests', 'POST', JSON.stringify({ ...mailPayload, source: { referrer: 'x'.repeat(501) } }), { 'Idempotency-Key': 'k-source-4' })
+    );
+    expect(oversized.statusCode).toBe(422);
+    expect(mockCreateSeedRequest).not.toHaveBeenCalled();
+  });
+
   it('returns 422 when showOnMap is not a boolean', async () => {
     const res = await handler(
       makeRestApiEvent('/requests', 'POST', JSON.stringify({ ...mailPayload, showOnMap: 'yes' }), { 'Idempotency-Key': 'k-map-2' })

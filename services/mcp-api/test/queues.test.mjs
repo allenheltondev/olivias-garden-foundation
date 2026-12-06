@@ -234,6 +234,23 @@ describe('queue tools', () => {
 
   const posts = () => fake.calls.filter((c) => c.event.httpMethod === 'POST').map((c) => ({ path: c.event.path, body: JSON.parse(c.event.body) }));
 
+  it('review_seed_requests reviews only the recent requests and flags shared IPs', async () => {
+    const recent = (minutesAgo) => new Date(Date.now() - minutesAgo * 60 * 1000).toISOString();
+    requests[0].createdAt = recent(10);
+    requests[0].source = { ipHash: 'same', ipNetwork: '203.0.113.0/24' };
+    requests[1].createdAt = recent(600);
+    requests[1].source = { ipHash: 'same', ipNetwork: '203.0.113.0/24' };
+    requests[2].createdAt = recent(60 * 24 * 3);
+
+    const out = (await call('review_seed_requests', { days: 7 })).structuredContent;
+
+    assert.equal(out.total, 3);
+    assert.equal(out.duplicates.ip.length, 1);
+    assert.deepEqual(new Set(out.duplicates.ip[0].ids), new Set([requests[0].id, requests[1].id]));
+    assert.ok(out.flagged.find((f) => f.id === requests[0].id).reasons.includes('same_ip (2)'));
+    assert.equal(posts().length, 0, 'review never changes anything');
+  });
+
   it('whats_pending previews the open requests waiting longest', async () => {
     const out = (await call('whats_pending', { preview: 3 })).structuredContent;
     const oldest = [...requests].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, 3).map((r) => r.id);

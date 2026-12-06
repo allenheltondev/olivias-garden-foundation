@@ -17,9 +17,13 @@ import { findSeedPinLocation } from '../services/seed-pin-geocoder';
 import { GrowingConditions } from './GrowingConditions';
 import { PinAddressForm } from './PinAddressForm';
 import {
+  addressNeedsAttention,
   canAddToMap,
+  describeAddressCheck,
   describeCurrentPin,
+  describeHeardAboutUs,
   describePlannedPin,
+  describeSource,
   firstName,
   formatPinAddress,
   wantsMapPin,
@@ -431,6 +435,26 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
                         : request.visitDetails?.approximateDate || 'No date provided'}
                     </dd>
                   </div>
+                  {describeAddressCheck(request) ? (
+                    <div>
+                      <dt>Address check</dt>
+                      <dd className={addressNeedsAttention(request) ? 'admin-request-card__warning' : undefined}>
+                        {describeAddressCheck(request)}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {describeSource(request) ? (
+                    <div>
+                      <dt>Came from</dt>
+                      <dd>{describeSource(request)}</dd>
+                    </div>
+                  ) : null}
+                  {describeHeardAboutUs(request) ? (
+                    <div>
+                      <dt>Heard about us</dt>
+                      <dd>{describeHeardAboutUs(request)}</dd>
+                    </div>
+                  ) : null}
                   <GrowingConditions request={request} refreshKey={loadCount} />
                   {request.visitDetails?.notes ? (
                     <div>

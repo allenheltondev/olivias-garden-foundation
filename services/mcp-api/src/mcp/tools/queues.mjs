@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { READ, WRITE, ToolError, guarded, uuid } from '../shared.mjs';
 import { wantsMapPin } from '../seed-pins.mjs';
+import { reviewSeedRequests } from '../seed-review.mjs';
 
 const mapLocation = z.object({
   lat: z.number().min(-90).max(90),
@@ -74,6 +75,22 @@ async function findSeedRequest(backends, id, statuses) {
     }
   }
   return null;
+}
+
+/** Seed requests in a status created since `since` (ISO), newest first, read a hundred at a time, at most `cap`. */
+export async function seedRequestsSince(backends, status, since, cap) {
+  const rows = [];
+  for (let page = 1; rows.length < cap; page += 1) {
+    const out = await fetchSeedRequestPage(backends, status, page, OKRA_MAX_LIMIT);
+    const data = out.data ?? [];
+    for (const row of data) {
+      if ((row.createdAt ?? '') < since) return { rows, truncated: false };
+      rows.push(row);
+      if (rows.length >= cap) return { rows, truncated: true };
+    }
+    if (data.length === 0 || page * OKRA_MAX_LIMIT >= (out.total ?? 0)) break;
+  }
+  return { rows, truncated: false };
 }
 
 /** What happened to a request's public pin, in words an agent can pass on. */
@@ -146,7 +163,10 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       title: 'List seed requests',
       description:
         'Okra seed requests by status (open = waiting to be sent), with name, how they want them (mail or in person), ' +
-        'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first.',
+        'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first. ' +
+        'Each row also has addressCheck (whether the mailing address was found: verified, mismatch, street_not_found, ' +
+        'not_found; null until checked), source (where it came from: referrer, landing page, UTM tags, a hash and network ' +
+        'of the IP, user agent; null for older requests) and heardAboutUs. For a fake/duplicate check use review_seed_requests.',
       inputSchema: z.object({
         status: z.enum(['open', 'handled', 'cancelled']).default('open'),
         order: z.enum(['newest', 'oldest']).default('newest'),
@@ -156,6 +176,38 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       annotations: READ
     },
     guarded(async ({ status, order, page, limit }) => seedRequestPage(backends, { status, order, page, limit }), logger),
+    okra
+  );
+
+  r.register(
+    'review_seed_requests',
+    {
+      title: 'Review seed requests for fakes',
+      description:
+        'Check a batch of seed requests for signs they are not from real people, and see where they came from. ' +
+        'Looks at the requests created in the last `days` days: whether each mailing address was found (address check), ' +
+        'the same email, street address or IP on several requests, many requests from one network, disposable email domains, ' +
+        'and bursts of requests minutes apart. Returns counts, duplicate groups, a breakdown by referrer, UTM source, landing page, ' +
+        'IP country, "heard about us", state, day and hour (UTC), and the flagged requests with their reasons. ' +
+        'A flag is a reason to look, not proof: a household may ask twice, and a real address can fail the lookup. ' +
+        'Requests made before source tracking have no IP or referrer data.',
+      inputSchema: z.object({
+        status: z.enum(['open', 'handled', 'cancelled']).default('open'),
+        days: z.number().int().min(1).max(90).default(7),
+        max_requests: z.number().int().min(1).max(2000).default(500)
+      }),
+      annotations: READ
+    },
+    guarded(async ({ status, days, max_requests: cap }) => {
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+      const { rows, truncated } = await seedRequestsSince(backends, status, since, cap);
+      return {
+        status,
+        since,
+        ...(truncated ? { truncated: `Only the newest ${cap} requests were reviewed; raise max_requests or lower days.` } : {}),
+        ...reviewSeedRequests(rows)
+      };
+    }, logger),
     okra
   );
 

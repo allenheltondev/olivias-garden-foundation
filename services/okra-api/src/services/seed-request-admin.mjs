@@ -94,7 +94,14 @@ function toQueueItem(item) {
     pinAddress: item.pinAddress ?? null,
     visitDetails: item.visitDetails ?? null,
     message: item.message ?? null,
+    heardAboutUs: item.heardAboutUs ?? null,
     createdAt: item.createdAt ?? null,
+    // Derived, for review: whether the mailing address exists
+    // (address-check.mjs); null until checked, and for in-person requests.
+    addressCheck: item.addressCheck ?? null,
+    // Where the request came from (submission-context.mjs); null for
+    // requests made before it was recorded.
+    source: item.submissionContext ?? null,
     requestStatus: statusOf(item),
     handledAt: item.handledAt ?? null,
     cancelledAt: item.cancelledAt ?? null,

@@ -854,6 +854,37 @@ describe('seed request admin queue', () => {
     expect(body.data[1].id).toBe('11111111-1111-1111-1111-111111111111');
   });
 
+  it('includes the address check, source and heardAboutUs for review, null when absent', async () => {
+    const addressCheck = { status: 'mismatch', issues: ['postal_code'], checkedAt: '2026-12-06T12:00:00.000Z' };
+    const submissionContext = { ipHash: 'abc123', ipNetwork: '203.0.113.0/24', referrer: 'https://chatgpt.com' };
+    scanResponses = [{
+      Items: [
+        {
+          requestId: '11111111-1111-1111-1111-111111111111',
+          createdAt: '2026-12-06T11:00:00.000Z',
+          fulfillmentMethod: 'mail',
+          shippingAddress: { line1: '1 A St', city: 'Austin', region: 'TX', postalCode: '10001', country: 'US' },
+          heardAboutUs: 'search',
+          addressCheck,
+          submissionContext,
+        },
+        {
+          requestId: '22222222-2222-2222-2222-222222222222',
+          createdAt: '2026-04-21T12:00:00.000Z',
+          fulfillmentMethod: 'in_person',
+        },
+      ],
+    }];
+
+    const { statusCode, body } = parseRes(
+      await handler(makeRestApiEvent('/requests', 'GET', { queryStringParameters: { status: 'open' } }))
+    );
+
+    expect(statusCode).toBe(200);
+    expect(body.data[0]).toMatchObject({ heardAboutUs: 'search', addressCheck, source: submissionContext });
+    expect(body.data[1]).toMatchObject({ heardAboutUs: null, addressCheck: null, source: null });
+  });
+
   it('returns INVALID_STATUS when status query parameter is missing', async () => {
     const { statusCode, body } = parseRes(
       await handler(makeRestApiEvent('/requests'))
@@ -1383,7 +1414,7 @@ describe('seed request lifecycle', () => {
     expect(listed.body.data[0].mapPin).toBeNull();
     // Hidden at the pin's own version, so a pin for version 2 can still be written afterwards.
     expect(pinWrites).toEqual([{ op: 'hide', requestId: REQ_ID, version: 1 }]);
-    expect(JSON.stringify(listed.body)).not.toContain('source');
+    expect(JSON.stringify(listed.body)).not.toMatch(/source_?version/i);
   });
 
   it('keeps a pin that is current with its request, and never leaks the pin version', async () => {

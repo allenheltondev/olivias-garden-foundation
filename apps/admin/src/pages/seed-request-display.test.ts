@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { SeedRequestQueueItem } from '../api';
 import {
+  addressNeedsAttention,
   canAddToMap,
+  describeAddressCheck,
   describeCurrentPin,
+  describeHeardAboutUs,
   describePlannedPin,
+  describeSource,
   firstName,
   formatPinAddress,
   pinAddressOf,
@@ -147,5 +151,53 @@ describe('in-person map address', () => {
   it('formats an address on one line', () => {
     expect(formatPinAddress({ line1: '12 Oak St', line2: 'Apt 2', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' }))
       .toBe('12 Oak St, Apt 2 · Austin TX 78701 · US');
+  });
+});
+
+describe('describeAddressCheck', () => {
+  const check = (status: 'verified' | 'mismatch' | 'street_not_found' | 'not_found', issues: string[] = [], matchedAddress?: string) =>
+    makeRequest({ addressCheck: { status, issues: issues as never, matchedAddress, checkedAt: '2026-12-06T00:00:00.000Z' } });
+
+  it('does not apply to in-person requests', () => {
+    expect(describeAddressCheck(makeRequest({ fulfillmentMethod: 'in_person', shippingAddress: null }))).toBeNull();
+  });
+
+  it('says when a mailed request has not been checked', () => {
+    expect(describeAddressCheck(makeRequest({ addressCheck: null }))).toBe('Not checked yet.');
+    expect(addressNeedsAttention(makeRequest({ addressCheck: null }))).toBe(false);
+  });
+
+  it('describes each verdict in plain language', () => {
+    expect(describeAddressCheck(check('verified'))).toBe('Found: this address exists.');
+    expect(describeAddressCheck(check('mismatch', ['postal_code', 'city'], '1 Okra Ln, Austin, TX 78702'))).toBe(
+      'Found, but the postal code doesn\u2019t match what they entered. Closest match: 1 Okra Ln, Austin, TX 78702.'
+    );
+    expect(describeAddressCheck(check('not_found'))).toBe('Couldn\u2019t find this address.');
+    expect(addressNeedsAttention(check('not_found'))).toBe(true);
+    expect(addressNeedsAttention(check('verified'))).toBe(false);
+  });
+});
+
+describe('describeSource', () => {
+  it('is null when nothing was recorded', () => {
+    expect(describeSource(makeRequest({ source: null }))).toBeNull();
+  });
+
+  it('summarises referrer, tags, landing page and IP country', () => {
+    expect(
+      describeSource(makeRequest({
+        source: { referrer: 'https://www.google.com/search', utmSource: 'chatgpt.com', landingPage: '/okra/free-okra-seeds', ipCountry: 'US' },
+      }))
+    ).toBe('From google.com \u00b7 tagged chatgpt.com \u00b7 landed on /okra/free-okra-seeds \u00b7 IP in US');
+    expect(describeSource(makeRequest({ source: { landingPage: '/okra' } }))).toBe(
+      'No referring site (typed in, a bookmark or an app) \u00b7 landed on /okra'
+    );
+  });
+});
+
+describe('describeHeardAboutUs', () => {
+  it('labels known answers', () => {
+    expect(describeHeardAboutUs(makeRequest({ heardAboutUs: 'search' }))).toBe('Search');
+    expect(describeHeardAboutUs(makeRequest({ heardAboutUs: null }))).toBeNull();
   });
 });

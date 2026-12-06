@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { buildSubmissionContext, hashIp, networkPrefix } from '../../src/services/submission-context.mjs';
+
+describe('networkPrefix', () => {
+  it('keeps the /24 of an IPv4 address', () => {
+    expect(networkPrefix('203.0.113.77')).toBe('203.0.113.0/24');
+  });
+
+  it('keeps the /48 of an IPv6 address, expanding ::', () => {
+    expect(networkPrefix('2001:db8::1')).toBe('2001:db8:0::/48');
+    expect(networkPrefix('2001:0DB8:00a1:1234::9')).toBe('2001:db8:a1::/48');
+  });
+
+  it('treats IPv4-mapped IPv6 as IPv4', () => {
+    expect(networkPrefix('::ffff:198.51.100.4')).toBe('198.51.100.0/24');
+  });
+
+  it('returns undefined for anything else', () => {
+    expect(networkPrefix('unknown')).toBeUndefined();
+    expect(networkPrefix(undefined)).toBeUndefined();
+  });
+});
+
+describe('hashIp', () => {
+  it('is stable for one key and differs between keys', () => {
+    const a = hashIp('203.0.113.77', 'key-one');
+    expect(a).toMatch(/^[0-9a-f]{24}$/);
+    expect(hashIp('203.0.113.77', 'key-one')).toBe(a);
+    expect(hashIp('203.0.113.77', 'key-two')).not.toBe(a);
+    expect(hashIp('203.0.113.78', 'key-one')).not.toBe(a);
+  });
+
+  it('never hashes without a key or a valid IP', () => {
+    expect(hashIp('203.0.113.77', '')).toBeUndefined();
+    expect(hashIp('unknown', 'key')).toBeUndefined();
+  });
+});
+
+describe('buildSubmissionContext', () => {
+  const event = {
+    requestContext: { identity: { sourceIp: '203.0.113.77' } },
+    headers: { 'user-agent': 'Mozilla/5.0 (iPhone)', 'CloudFront-Viewer-Country': 'us' }
+  };
+
+  it('combines server-seen and browser-reported fields, never the raw IP', () => {
+    const context = buildSubmissionContext(
+      event,
+      { referrer: 'https://chatgpt.com', landingPage: '/okra/free-okra-seeds', utmSource: 'chatgpt.com', submittedFrom: '/okra' },
+      'secret'
+    );
+    expect(context).toEqual({
+      ipHash: hashIp('203.0.113.77', 'secret'),
+      ipNetwork: '203.0.113.0/24',
+      ipCountry: 'US',
+      userAgent: 'Mozilla/5.0 (iPhone)',
+      referrer: 'https://chatgpt.com',
+      landingPage: '/okra/free-okra-seeds',
+      submittedFrom: '/okra',
+      utmSource: 'chatgpt.com'
+    });
+    expect(JSON.stringify(context)).not.toContain('203.0.113.77');
+  });
+
+  it('drops blank values and clips long user agents', () => {
+    const context = buildSubmissionContext(
+      { headers: { 'User-Agent': 'x'.repeat(1000) } },
+      { referrer: '   ', utmSource: '' },
+      undefined
+    );
+    expect(context).toEqual({ userAgent: 'x'.repeat(400) });
+  });
+
+  it('is undefined when there is nothing to record', () => {
+    expect(buildSubmissionContext({}, undefined, 'secret')).toBeUndefined();
+  });
+});

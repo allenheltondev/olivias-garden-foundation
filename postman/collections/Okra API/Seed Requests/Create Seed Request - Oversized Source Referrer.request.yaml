@@ -1,0 +1,39 @@
+$kind: http-request
+name: Create Seed Request - Oversized Source Referrer
+description: |-
+  `source.referrer` is capped at 500 characters. Rejected at validation, so
+  nothing is stored or announced.
+method: POST
+url: '{{okraBaseUrl}}/requests'
+order: 3010
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: 'postman-seed-source-oversized-{{$timestamp}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-source-oversized
+body:
+  mode: raw
+  raw: |-
+    {
+      "name": "Postman Contract Test",
+      "email": "postman@example.org",
+      "fulfillmentMethod": "in_person",
+      "source": { "referrer": "https://example.org/{{oversizedPath}}" }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.variables.set("oversizedPath", "a".repeat(600));
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("POST /requests returns 422 for an oversized source.referrer", function () {
+          pm.response.to.have.status(422);
+      });
+
+      pm.test("Response is a validation error", function () {
+          pm.expect(pm.response.json().error).to.eql("RequestValidationError");
+      });

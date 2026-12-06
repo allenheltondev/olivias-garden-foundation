@@ -62,3 +62,79 @@ export function formatPinAddress(address: SeedRequestAddress): string {
   const locality = [address.city, address.region, address.postalCode].filter(Boolean).join(' ');
   return [street, locality, address.country].filter(Boolean).join(' · ');
 }
+
+const ISSUE_LABELS: Record<string, string> = {
+  postal_code: 'postal code',
+  region: 'state or province',
+  city: 'city',
+  street: 'street',
+};
+
+/** Plain-language result of the address lookup, or null when it doesn't apply (in-person). */
+export function describeAddressCheck(request: SeedRequestQueueItem): string | null {
+  if (request.fulfillmentMethod !== 'mail') return null;
+  const check = request.addressCheck;
+  if (!check) return 'Not checked yet.';
+  const found = check.matchedAddress ? ` Closest match: ${check.matchedAddress}.` : '';
+  switch (check.status) {
+    case 'verified':
+      return check.issues.includes('city')
+        ? `Found. The lookup lists it under a different city.${found}`
+        : 'Found: this address exists.';
+    case 'mismatch': {
+      const wrong = check.issues
+        .filter((issue) => issue === 'postal_code' || issue === 'region')
+        .map((issue) => ISSUE_LABELS[issue]);
+      const verb = wrong.length === 1 ? 'doesn\u2019t' : 'don\u2019t';
+      return `Found, but the ${wrong.join(' and ') || 'details'} ${verb} match what they entered.${found}`;
+    }
+    case 'street_not_found':
+      return `Couldn\u2019t find the house itself, only the street, town or postal code.${found}`;
+    case 'not_found':
+      return 'Couldn\u2019t find this address.';
+    default:
+      return null;
+  }
+}
+
+/** Whether the address check calls for a closer look before mailing. */
+export function addressNeedsAttention(request: SeedRequestQueueItem): boolean {
+  const status = request.addressCheck?.status;
+  return status === 'mismatch' || status === 'not_found' || status === 'street_not_found';
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+/** Where the request came from, in one line, or null when it wasn't recorded. */
+export function describeSource(request: SeedRequestQueueItem): string | null {
+  const source = request.source;
+  if (!source) return null;
+  const parts = [
+    source.referrer ? `From ${hostOf(source.referrer)}` : 'No referring site (typed in, a bookmark or an app)',
+    source.utmSource ? `tagged ${source.utmSource}${source.utmMedium ? ` / ${source.utmMedium}` : ''}` : null,
+    source.landingPage ? `landed on ${source.landingPage}` : null,
+    source.ipCountry ? `IP in ${source.ipCountry}` : null,
+  ];
+  return parts.filter(Boolean).join(' \u00b7 ');
+}
+
+const HEARD_ABOUT_US_LABELS: Record<string, string> = {
+  search: 'Search',
+  social_media: 'Social media',
+  friend_or_family: 'Friend or family',
+  news_or_blog: 'News or blog',
+  event: 'Event',
+  school_or_community_group: 'School or community group',
+  other: 'Other',
+};
+
+export function describeHeardAboutUs(request: SeedRequestQueueItem): string | null {
+  if (!request.heardAboutUs) return null;
+  return HEARD_ABOUT_US_LABELS[request.heardAboutUs] ?? request.heardAboutUs;
+}
