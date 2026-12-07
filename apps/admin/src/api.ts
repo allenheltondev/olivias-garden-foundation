@@ -638,6 +638,67 @@ export interface FinanceRevenueResponse {
   buckets: FinanceBucket[];
 }
 
+export type AcquisitionChannel = 'ai' | 'search' | 'social' | 'email' | 'paid' | 'referral' | 'direct' | 'unknown';
+
+export interface PayItForwardMoney {
+  settledGifts: number;
+  grossCents: number;
+  refundedCents: number;
+  fees: { actualCents: number; estimatedCents: number; giftsWithEstimatedFee: number };
+  netCents: number;
+  averageGiftCents: number | null;
+  uniqueDonors: number;
+}
+
+export interface PayItForwardCohortMetrics extends PayItForwardMoney {
+  requests: number;
+  eligibleRequests: number;
+  requestsWithCheckout: number;
+  uniqueRequesters: number;
+  checkoutsStarted: number;
+  checkoutsCompleted: number;
+  checkoutCompletionRate: number | null;
+  convertedRequests: number;
+  eligibleConversionRate: number | null;
+  gifts: { pending: number; failed: number; paid: number; refunded: number };
+  netPerEligibleRequestCents: number | null;
+  netPerRequestCents: number | null;
+}
+
+export interface PayItForwardChannelRow {
+  channel: AcquisitionChannel;
+  requests: number;
+  eligibleRequests: number;
+  requestsWithCheckout: number;
+  convertedRequests: number;
+  eligibleConversionRate: number | null;
+  settledGifts: number;
+  grossCents: number;
+  netCents: number;
+}
+
+export interface PayItForwardReport {
+  range: { from: string; to: string; granularity: 'day' | 'week' | 'month' };
+  definitions: Record<string, string>;
+  cohort: { totals: PayItForwardCohortMetrics; buckets: Array<PayItForwardCohortMetrics & { periodStart: string }> };
+  settlement: { totals: PayItForwardMoney; buckets: Array<PayItForwardMoney & { periodStart: string }> };
+  channels: PayItForwardChannelRow[];
+}
+
+/** Aggregates for the gift asked for after a seed request (#454); okra admin API. */
+export async function getPayItForwardReport(
+  accessToken: string,
+  options: { from?: string; to?: string; granularity?: 'day' | 'week' | 'month' } = {}
+): Promise<PayItForwardReport> {
+  const params = new URLSearchParams();
+  if (options.from) params.set('from', options.from);
+  if (options.to) params.set('to', options.to);
+  if (options.granularity) params.set('granularity', options.granularity);
+  const search = params.toString();
+  const url = `${getOkraAdminApiBaseUrl()}/reports/pay-it-forward${search ? `?${search}` : ''}`;
+  return requestJson<PayItForwardReport>(url, accessToken);
+}
+
 export async function getFinanceRevenue(
   accessToken: string,
   options: { from?: string; to?: string; granularity?: 'day' | 'week' | 'month' } = {}

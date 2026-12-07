@@ -1,0 +1,16 @@
+$kind: http-request
+name: Get Pay It Forward Report - Unauthenticated
+description: The pay-it-forward report (#454) is for admins only.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/pay-it-forward'
+order: 1000
+headers:
+  - key: X-Correlation-Id
+    value: postman-okra-pif-report-unauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("GET /reports/pay-it-forward rejects unauthenticated requests", function () {
+          pm.expect(pm.response.code).to.be.oneOf([401, 403]);
+      });

@@ -52,7 +52,7 @@ import {
 const app = new Router();
 const logger = new Logger({ serviceName: 'web-api' });
 
-app.post('/donations/checkout-session', async ({ req, event }) => {
+app.post('/donations/checkout-session', async ({ req, event, context }) => {
   const correlationId = getCorrelationId(event);
   const payload = await req.json();
 
@@ -86,7 +86,13 @@ app.post('/donations/checkout-session', async ({ req, event }) => {
   try {
     const idempotencyKey = Object.entries(event?.headers ?? {})
       .find(([name]) => name.toLowerCase() === 'idempotency-key')?.[1];
-    const checkoutSession = await createDonationCheckoutSession(payload, event, correlationId, { idempotencyKey });
+    const getRemainingTimeMs = typeof context?.getRemainingTimeInMillis === 'function'
+      ? () => context.getRemainingTimeInMillis()
+      : null;
+    const checkoutSession = await createDonationCheckoutSession(payload, event, correlationId, {
+      idempotencyKey,
+      getRemainingTimeMs
+    });
     return {
       statusCode: 200,
       headers: {

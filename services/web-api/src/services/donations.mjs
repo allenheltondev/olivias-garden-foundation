@@ -623,7 +623,7 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
       finalStatus = refund?.status ?? finalStatus;
     }
 
-    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null, finalStatus };
+    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null, finalStatus, paymentIntentId: lockedPaymentIntentId };
   });
 
   console.info(JSON.stringify({
@@ -638,26 +638,30 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     message: outcome.recorded ? 'Recorded donation checkout session' : 'Donation checkout session already recorded'
   }));
 
-  // A gift refunded in full before it settled is never announced.
-  if (!outcome.settled || outcome.finalStatus !== 'paid') {
-    return;
+  // A gift refunded in full before it settled is never announced. The
+  // announcement goes first: the fee below is reporting and must never cost
+  // a donor their notification.
+  if (outcome.settled && outcome.finalStatus === 'paid') {
+    await publishDonationCompletedEvent(
+      {
+        mode,
+        kind: donationKind,
+        amountCents,
+        currency,
+        donorName,
+        donorEmail,
+        dedicationName,
+        tShirtPreference,
+        anonymous: anonymousDonation,
+        stripeCheckoutSessionId: checkoutSessionId
+      },
+      correlationId
+    );
   }
 
-  await publishDonationCompletedEvent(
-    {
-      mode,
-      kind: donationKind,
-      amountCents,
-      currency,
-      donorName,
-      donorEmail,
-      dedicationName,
-      tShirtPreference,
-      anonymous: anonymousDonation,
-      stripeCheckoutSessionId: checkoutSessionId
-    },
-    correlationId
-  );
+  if (outcome.settled && donationKind === 'pay_it_forward') {
+    await recordStripeFee(client, outcome.paymentIntentId, correlationId);
+  }
 }
 
 async function lockPaymentIntent(client, paymentIntentId) {
@@ -1299,6 +1303,11 @@ async function processStripeEvent(event, correlationId) {
       return;
     }
 
+    if (eventType === 'checkout.session.expired') {
+      await persistCheckoutSessionExpired(client, eventId, object, correlationId);
+      return;
+    }
+
     if (eventType === 'charge.refunded') {
       await persistDonationRefund(client, eventId, object, correlationId);
       return;
@@ -1335,7 +1344,182 @@ async function processStripeEvent(event, correlationId) {
   }
 }
 
-export async function createDonationCheckoutSession(payload, event, correlationId, { idempotencyKey = null } = {}) {
+// Reporting writes (#454) share a request with work a donor is waiting on, so
+// each gets a hard deadline well inside the 10-second Lambda timeout: a
+// stalled database or Stripe call is abandoned, logged and left to the
+// report's fallbacks.
+export const REPORTING_DEADLINES = {
+  checkoutRecordMs: 1500,
+  // Checkout reporting also leaves this much of the invocation for sending
+  // the response, and is skipped when less than the minimum would be left.
+  responseMarginMs: 1000,
+  minCheckoutRecordMs: 200,
+  feeLookupMs: 2000,
+  feeUpdateMs: 1500
+};
+
+/** Rejects if `promise` hasn't settled within `ms`; calls `onTimeout` (e.g. abort) first. */
+function withDeadline(promise, ms, label, onTimeout) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Notes a pay-it-forward checkout session as started, for checkout-completion
+ * reporting (#454). Reporting only: it never fails or holds up the checkout.
+ * The connection and insert together get REPORTING_DEADLINES.checkoutRecordMs;
+ * past that, or on any error, it logs and the donor gets their checkout.
+ * checkout.session.expired records the session again later, and a completed
+ * session is in donation_events.
+ */
+async function recordCheckoutSessionStarted(
+  { checkoutSessionId, kind, seedRequestRef, amountCents },
+  correlationId,
+  getRemainingTimeMs
+) {
+  // Capped by what's left of the invocation (less a margin for the
+  // response), so slow work before this can't push the donor's checkout past
+  // the Lambda timeout.
+  const remaining = typeof getRemainingTimeMs === 'function' ? Number(getRemainingTimeMs()) : Number.POSITIVE_INFINITY;
+  const ms = Math.min(REPORTING_DEADLINES.checkoutRecordMs, remaining - REPORTING_DEADLINES.responseMarginMs);
+  if (!(ms >= REPORTING_DEADLINES.minCheckoutRecordMs)) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      checkoutSessionId,
+      remainingMs: remaining,
+      message: 'Skipped recording a started pay-it-forward checkout session: too little time left in the request'
+    }));
+    return;
+  }
+  let client = null;
+  const work = (async () => {
+    client = await createDbClient({ connectionTimeoutMillis: ms, query_timeout: ms });
+    await client.connect();
+    await client.query(
+      `
+        insert into donation_checkout_sessions (stripe_checkout_session_id, donation_kind, seed_request_ref, amount_cents)
+        values ($1, $2, $3, $4)
+        on conflict (stripe_checkout_session_id) do nothing
+      `,
+      [checkoutSessionId, kind, seedRequestRef ?? null, amountCents ?? null]
+    );
+  })();
+  try {
+    await withDeadline(work, ms, 'Recording the checkout session');
+  } catch (error) {
+    // The abandoned attempt may still settle later; keep it from surfacing.
+    work.catch(() => {});
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      checkoutSessionId,
+      message: 'Could not record a started pay-it-forward checkout session',
+      error: error instanceof Error ? error.message : String(error)
+    }));
+  } finally {
+    // Not awaited: closing a stalled connection must not hold up the checkout.
+    void Promise.resolve(client?.end()).catch(() => {});
+  }
+}
+
+/** checkout.session.expired for a donation: the backstop record of a started pay-it-forward session. */
+async function persistCheckoutSessionExpired(client, eventId, object, correlationId) {
+  const metadata = object.metadata ?? null;
+  if (!extractMode(metadata) || readMetadata(metadata, 'donation_kind') !== 'pay_it_forward' || !object.id) {
+    return;
+  }
+  const amountCents = Number.isFinite(Number(object.amount_total)) ? Number(object.amount_total) : null;
+  await client.query(
+    `
+      insert into donation_checkout_sessions (
+        stripe_checkout_session_id, donation_kind, seed_request_ref, amount_cents, created_at, expired_at
+      )
+      values ($1, 'pay_it_forward', $2, $3, coalesce(to_timestamp($4), now()), now())
+      on conflict (stripe_checkout_session_id) do update
+        set expired_at = coalesce(donation_checkout_sessions.expired_at, excluded.expired_at)
+    `,
+    [object.id, readMetadata(metadata, 'seed_request_ref'), amountCents, Number(object.created) || null]
+  );
+  console.info(JSON.stringify({
+    level: 'info',
+    correlationId,
+    eventId,
+    checkoutSessionId: object.id,
+    message: 'Recorded an expired pay-it-forward checkout session'
+  }));
+}
+
+/**
+ * Stripe's fee for a settled gift, from the charge's balance transaction.
+ * Reporting only (#454): it runs after the gift is recorded and announced,
+ * each step has a deadline, and on any failure or timeout the fee stays null
+ * and reports show an estimate labelled as one. It never fails the event.
+ */
+async function recordStripeFee(client, paymentIntentId, correlationId) {
+  const stripeSecretKey = process.env.STRIPE_SECRET_KEY?.trim();
+  if (!stripeSecretKey || !paymentIntentId) return;
+  try {
+    const controller = new AbortController();
+    const body = await withDeadline(
+      (async () => {
+        const response = await fetch(
+          `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`,
+          { headers: stripeHeaders(stripeSecretKey), signal: controller.signal }
+        );
+        if (!response.ok) {
+          throw new Error(`Stripe payment intent lookup failed (${response.status})`);
+        }
+        return response.json();
+      })(),
+      REPORTING_DEADLINES.feeLookupMs,
+      'Stripe fee lookup',
+      () => controller.abort()
+    );
+    const fee = body?.latest_charge?.balance_transaction?.fee;
+    if (!Number.isInteger(fee) || fee < 0) return;
+    await withDeadline(
+      client.query({
+        text: `
+          update donation_events
+             set stripe_fee_cents = $2
+           where stripe_payment_intent_id = $1
+             and stripe_fee_cents is null
+        `,
+        values: [paymentIntentId, fee],
+        query_timeout: REPORTING_DEADLINES.feeUpdateMs
+      }),
+      REPORTING_DEADLINES.feeUpdateMs,
+      'Recording the Stripe fee'
+    );
+  } catch (error) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      paymentIntentId,
+      message: 'Could not record the Stripe fee for a settled gift; reports will estimate it',
+      error: error instanceof Error ? error.message : String(error)
+    }));
+  }
+}
+
+/**
+ * @param {{ idempotencyKey?: string|null, getRemainingTimeMs?: () => number }} [options]
+ *   getRemainingTimeMs: the Lambda context's getRemainingTimeInMillis, which
+ *   bounds best-effort work after Stripe answers
+ */
+export async function createDonationCheckoutSession(
+  payload,
+  event,
+  correlationId,
+  { idempotencyKey = null, getRemainingTimeMs = null } = {}
+) {
   const authContext = await resolveOptionalAuthContext(event);
   const { kind } = validateCheckoutPayload(payload);
   const attemptKey = parseIdempotencyKey(idempotencyKey);
@@ -1394,6 +1578,14 @@ export async function createDonationCheckoutSession(payload, event, correlationI
     idempotent: Boolean(attemptKey),
     message: 'Created Stripe donation checkout session'
   }));
+
+  if (kind === 'pay_it_forward') {
+    await recordCheckoutSessionStarted(
+      { checkoutSessionId: stripePayload.id, kind, seedRequestRef: payload.seedRequestRef, amountCents: payload.amountCents },
+      correlationId,
+      getRemainingTimeMs
+    );
+  }
 
   return {
     clientSecret: stripePayload.client_secret,

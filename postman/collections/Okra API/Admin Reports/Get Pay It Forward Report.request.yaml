@@ -1,0 +1,66 @@
+$kind: http-request
+name: Get Pay It Forward Report
+description: |-
+  Aggregates for the gift offered after a seed request (#454): cohort totals by
+  request date, settlement totals by payment date, and a channel breakdown with
+  an unknown bucket. Checks the shape and that no personal details come back.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/pay-it-forward?from=2026-11-01&to=2026-12-31&granularity=week'
+order: 2000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-pif-report
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Echoes the range", function () {
+          pm.expect(body.range).to.eql({
+              from: "2026-11-01T00:00:00.000Z",
+              to: "2026-12-31T00:00:00.000Z",
+              granularity: "week"
+          });
+      });
+
+      pm.test("Cohort totals carry conversion, completion and money", function () {
+          const t = body.cohort.totals;
+          ["requests", "eligibleRequests", "requestsWithCheckout", "uniqueRequesters", "checkoutsStarted", "checkoutsCompleted",
+           "convertedRequests", "settledGifts", "grossCents", "refundedCents", "netCents", "uniqueDonors"].forEach(function (key) {
+              pm.expect(t[key], key).to.be.a("number");
+          });
+          ["eligibleConversionRate", "checkoutCompletionRate", "averageGiftCents", "netPerEligibleRequestCents", "netPerRequestCents"].forEach(function (key) {
+              pm.expect(t[key] === null || typeof t[key] === "number", key).to.eql(true);
+          });
+          pm.expect(t.fees).to.have.all.keys("actualCents", "estimatedCents", "giftsWithEstimatedFee");
+          pm.expect(t.gifts).to.have.all.keys("pending", "failed", "paid", "refunded");
+          pm.expect(t.eligibleRequests).to.be.at.most(t.requests);
+          pm.expect(t.requestsWithCheckout).to.be.at.most(t.eligibleRequests);
+          pm.expect(t.convertedRequests).to.be.at.most(t.requestsWithCheckout);
+          pm.expect(t.checkoutsCompleted).to.be.at.most(t.checkoutsStarted);
+      });
+
+      pm.test("Buckets are week starts", function () {
+          body.cohort.buckets.concat(body.settlement.buckets).forEach(function (bucket) {
+              pm.expect(new Date(bucket.periodStart).getUTCDay()).to.eql(1);
+          });
+      });
+
+      pm.test("Every channel is listed, including unknown, and they add up", function () {
+          const channels = body.channels.map(function (row) { return row.channel; });
+          pm.expect(channels).to.eql(["ai", "search", "social", "email", "paid", "referral", "direct", "unknown"]);
+          const requests = body.channels.reduce(function (sum, row) { return sum + row.requests; }, 0);
+          pm.expect(requests).to.eql(body.cohort.totals.requests);
+      });
+
+      pm.test("No personal details", function () {
+          const text = pm.response.text();
+          pm.expect(text).to.not.match(/@|sr_[A-Za-z0-9_-]{24}\./);
+      });

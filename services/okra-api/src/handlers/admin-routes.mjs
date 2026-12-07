@@ -6,6 +6,11 @@ import { isUuid } from '../services/photos.mjs';
 import { encodeCursor, decodeCursor, errorResponse } from '../services/pagination.mjs';
 import { resolveCountry } from '../services/reverse-geocoder.mjs';
 import { getAdminStats } from '../services/admin-stats.mjs';
+import {
+  ReportInputError,
+  ReportUnavailableError,
+  getPayItForwardReport,
+} from '../services/pay-it-forward-report.mjs';
 import { registerSeedRequestAdminRoutes } from './seed-request-admin-routes.mjs';
 
 const s3 = new S3Client({});
@@ -326,6 +331,33 @@ export function registerAdminRoutes(app) {
     }
 
     return handleDenial(ctx, submissionId, { reason, review_notes, target_edit_id });
+  });
+
+  // ─── GET /reports/pay-it-forward ───────────────────────────────
+  // Aggregates only (#454): no names, emails, refs or addresses.
+  app.get('/reports/pay-it-forward', async (ctx) => {
+    const params = ctx.event?.queryStringParameters || {};
+    try {
+      return await getPayItForwardReport({
+        from: params.from || undefined,
+        to: params.to || undefined,
+        granularity: params.granularity || undefined,
+      });
+    } catch (err) {
+      if (err instanceof ReportInputError) {
+        return errorResponse(400, 'INVALID_REPORT_RANGE', err.message);
+      }
+      if (err instanceof ReportUnavailableError) {
+        return errorResponse(503, 'REPORT_UNAVAILABLE', err.message);
+      }
+      console.error(JSON.stringify({
+        level: 'error',
+        message: err instanceof Error ? err.message : String(err),
+        errorName: err instanceof Error ? err.name : 'UnknownError',
+        endpoint: 'GET /admin/reports/pay-it-forward'
+      }));
+      return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
+    }
   });
 
   // ─── GET /stats ────────────────────────────────────────────────

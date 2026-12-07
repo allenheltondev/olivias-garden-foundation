@@ -109,6 +109,32 @@ describe('web-api donation handler', () => {
       expect(response.statusCode).toBe(200);
       expect(fetchMock.mock.calls[0][1].headers['idempotency-key']).toBe('donation-checkout:attempt-0001');
     });
+
+    it('bounds checkout reporting by the time left in the invocation', async () => {
+      process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+      process.env.SEED_REQUEST_REF_SIGNING_KEY = 'test-signing-key';
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ id: 'cs_pif', client_secret: 'cs_pif_secret' })
+      }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const context = { getRemainingTimeInMillis: vi.fn(() => 1100) };
+
+      const response = await handler(
+        createApiGatewayEvent({
+          method: 'POST',
+          path: '/donations/checkout-session',
+          body: { mode: 'one_time', kind: 'pay_it_forward', amountCents: 300, seedRequestRef: ref, returnUrl }
+        }),
+        context
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ clientSecret: 'cs_pif_secret', checkoutSessionId: 'cs_pif' });
+      expect(context.getRemainingTimeInMillis).toHaveBeenCalled();
+      const messages = warn.mock.calls.map(([line]) => JSON.parse(line).message);
+      expect(messages).toContain('Skipped recording a started pay-it-forward checkout session: too little time left in the request');
+    });
   });
 
   it('creates a Stripe checkout session when payload is valid', async () => {

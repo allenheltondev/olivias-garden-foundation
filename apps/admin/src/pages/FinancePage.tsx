@@ -12,6 +12,7 @@ import {
 import { Button, Card, EmptyState, FormFeedback, PageHeading } from '@olivias/ui';
 import { getFinanceRevenue, type FinanceBucket, type FinanceRevenueResponse } from '../api';
 import type { AdminSession } from '../auth/session';
+import { PayItForwardReport } from './PayItForwardReport';
 
 export interface FinancePageProps {
   session: AdminSession;
@@ -104,13 +105,14 @@ export function FinancePage({ session }: FinancePageProps) {
     [rangeId]
   );
   const activeGranularity: Granularity = granularityOverride ?? activeRange.granularity;
+  // One range for both reports, fixed when the range changes.
+  const { from, to } = useMemo(() => rangeBoundaries(activeRange.days), [activeRange.days]);
 
   useEffect(() => {
     let active = true;
     setIsLoading(true);
     setError(null);
     setData(null);
-    const { from, to } = rangeBoundaries(activeRange.days);
     void getFinanceRevenue(session.accessToken, { from, to, granularity: activeGranularity })
       .then((response) => { if (active) setData(response); })
       .catch((err: unknown) => {
@@ -118,7 +120,7 @@ export function FinancePage({ session }: FinancePageProps) {
       })
       .finally(() => { if (active) setIsLoading(false); });
     return () => { active = false; };
-  }, [session.accessToken, activeRange.days, activeGranularity, attempt]);
+  }, [session.accessToken, from, to, activeGranularity, attempt]);
 
   const total = (key: keyof FinanceRevenueResponse['totals']) =>
     isLoading ? 'Loading…' : data ? formatMoney(data.totals[key]) : 'Unavailable';
@@ -231,6 +233,8 @@ export function FinancePage({ session }: FinancePageProps) {
           </ResponsiveContainer>
         )}
       </Card>
+
+      <PayItForwardReport accessToken={session.accessToken} from={from} to={to} granularity={activeGranularity} />
     </section>
   );
 }

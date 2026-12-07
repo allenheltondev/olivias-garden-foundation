@@ -251,7 +251,7 @@ describe('the endpoint', () => {
     assert.deepEqual(await toolNames(await mint(['store:read'])), ['get_store_product', 'list_store_orders', 'list_store_products', 'whoami']);
     const write = await toolNames(await mint(['store:write']));
     assert.ok(write.includes('create_store_product') && write.includes('archive_store_product'));
-    assert.deepEqual(await toolNames(await mint(['reports:read'])), ['get_dashboard_stats', 'get_revenue', 'list_activity', 'whoami']);
+    assert.deepEqual(await toolNames(await mint(['reports:read'])), ['get_dashboard_stats', 'get_pay_it_forward_report', 'get_revenue', 'list_activity', 'whoami']);
     const queues = await toolNames(await mint(['queues:read']));
     assert.ok(queues.includes('whats_pending') && !queues.includes('mark_seed_request_done'));
 
@@ -290,6 +290,21 @@ describe('the endpoint', () => {
     assert.equal(event.path, `/requests/${OPERATOR.sub}/statuses`);
     assert.deepEqual(JSON.parse(event.body), { status: 'handled', review_notes: 'Mailed Tuesday', map_location: { lat: 30.1, lng: -97.7, precision: 'city' } });
     assert.equal(event.requestContext.authorizer.sub, OPERATOR.sub);
+  });
+
+  it('reads the pay-it-forward report from the okra admin API, passing the range through', async () => {
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ cohort: { totals: { eligibleRequests: 4, eligibleConversionRate: 0.5 } } }) });
+    const result = await call(await mint(['reports:read']), 'get_pay_it_forward_report', {
+      from: '2026-11-30',
+      to: '2026-12-14',
+      granularity: 'week'
+    });
+    assert.equal(result.structuredContent.cohort.totals.eligibleConversionRate, 0.5);
+    const [{ service, event }] = fake.calls;
+    assert.equal(service, 'okra');
+    assert.equal(event.httpMethod, 'GET');
+    assert.equal(event.path, '/reports/pay-it-forward');
+    assert.deepEqual(event.queryStringParameters, { from: '2026-11-30', to: '2026-12-14', granularity: 'week' });
   });
 
   it('updates a product by merging with the current one', async () => {
