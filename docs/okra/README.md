@@ -116,7 +116,13 @@ notifications are unchanged.
 
 The Okra function scans a limited projection of the existing seed request
 table, then publishes a digest event to the notifications service. The
-consumer deduplicates by window. The timetable follows Central daylight time;
+consumer records Activity and Slack delivery separately by window. The
+consumer retries a failed webhook call via Lambda's async retry schedule, up
+to three sends. A timeout can mean Slack accepted the message without
+returning a response, so retrying can produce a duplicate in that case;
+confirmed delivery blocks future retries. The consumer logs exhausted
+deliveries and sends failed invocations through its existing async retry and
+DLQ policy. The timetable follows Central daylight time;
 nonmatching UTC triggers exit before reading DynamoDB. The first live digest
 arrives at the next scheduled slot after both stacks deploy. Use the
 admin queue for individual requests and Operator MCP for a deeper source

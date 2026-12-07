@@ -1,6 +1,6 @@
-import { putActivityEvent } from '../services/event-store.mjs';
+import { claimDigestDelivery, finishDigestDelivery, putActivityEvent } from '../services/event-store.mjs';
 import { renderEvent, isContactEvent } from '../services/renderers.mjs';
-import { postToSlack } from '../services/slack.mjs';
+import { postSlackDigest, postToSlack } from '../services/slack.mjs';
 
 function resolveCorrelationId(event) {
   return event?.detail?.correlationId ?? event?.id ?? 'unknown';
@@ -71,26 +71,51 @@ export async function handler(event) {
     });
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') {
-      console.info(JSON.stringify({
-        level: 'info',
+      if (!isSeedDigest) {
+        console.info(JSON.stringify({
+          level: 'info',
+          correlationId,
+          eventId,
+          source,
+          detailType,
+          message: 'Activity event already persisted; skipping Slack to avoid duplicate'
+        }));
+        return;
+      }
+      // This digest's Activity row exists, but the Slack delivery might still
+      // be pending. Its independent record decides whether to send.
+    } else {
+      console.error(JSON.stringify({
+        level: 'error',
         correlationId,
         eventId,
         source,
         detailType,
-        message: 'Activity event already persisted; skipping Slack to avoid duplicate'
+        message: 'Failed to persist activity event',
+        error: error instanceof Error ? error.message : String(error)
       }));
-      return;
+      throw error;
     }
-    console.error(JSON.stringify({
-      level: 'error',
-      correlationId,
-      eventId,
-      source,
-      detailType,
-      message: 'Failed to persist activity event',
-      error: error instanceof Error ? error.message : String(error)
-    }));
-    throw error;
+  }
+
+  if (isSeedDigest) {
+    const lease = await claimDigestDelivery(occurredAt);
+    if (!lease) return;
+    try {
+      await postSlackDigest(resolveSlackWebhook(source), rendered.slack);
+    } catch (error) {
+      await finishDigestDelivery(occurredAt, lease.leaseUntil, lease.atLimit ? 'failed' : 'pending');
+      console.error(JSON.stringify({
+        level: 'error',
+        correlationId,
+        windowEnd: occurredAt,
+        message: lease.atLimit ? 'Seed digest delivery exhausted retries' : 'Seed digest delivery will retry',
+        error: error.message
+      }));
+      throw error;
+    }
+    await finishDigestDelivery(occurredAt, lease.leaseUntil, 'sent');
+    return;
   }
 
   if (rendered.slack) {

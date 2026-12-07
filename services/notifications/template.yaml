@@ -132,6 +132,14 @@ Resources:
               Resource: !GetAtt ActivityEventsTable.Arn
             - Effect: Allow
               Action:
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ActivityEventsTable.Arn
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys:
+                    - NOTIFICATION_DELIVERY
+            - Effect: Allow
+              Action:
                 - sqs:SendMessage
               Resource: !GetAtt ConsumerDeadLetterQueue.Arn
       Events:

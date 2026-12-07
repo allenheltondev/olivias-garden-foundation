@@ -104,30 +104,64 @@ describe('consumer handler', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('posts one digest per window even when EventBridge assigns a new id', async () => {
-    ddbSendMock.mockResolvedValueOnce({}).mockRejectedValueOnce(
-      Object.assign(new Error('duplicate'), { name: 'ConditionalCheckFailedException' })
-    );
-    const digest = {
-      id: 'digest-1',
+  function digestEvent(id = 'digest-1') {
+    return {
+      id,
       source: 'okra.seed-requests',
       'detail-type': 'seed-request.digest',
       detail: {
-        windowStart: '2026-04-26T21:00:00.000Z',
-        windowEnd: '2026-04-27T14:00:00.000Z',
-        newRequests: 8,
-        openBacklog: 32,
-        unknownReferrer: 3,
+        windowStart: '2026-04-26T21:00:00.000Z', windowEnd: '2026-04-27T14:00:00.000Z',
+        newRequests: 8, openBacklog: 32, unknownReferrer: 3,
         topReferrers: [{ host: 'google.com', count: 5 }]
       }
     };
-    await handler(digest);
-    await handler({ ...digest, id: 'retry-republished' });
+  }
 
-    const keys = ddbSendMock.mock.calls.map(([call]) => call.input.Item.sk);
-    expect(keys).toEqual(Array(2).fill('2026-04-27T14:00:00.000Z#okra-seed-digest'));
+  function conditionalFailure() {
+    return Object.assign(new Error('conditional check failed'), { name: 'ConditionalCheckFailedException' });
+  }
+
+  it('retries a failed Slack delivery even when the digest Activity row already exists', async () => {
+    ddbSendMock
+      .mockResolvedValueOnce({}) // first Activity write
+      .mockResolvedValueOnce({ Attributes: { attempts: 1 } })
+      .mockResolvedValueOnce({}) // mark pending
+      .mockRejectedValueOnce(conditionalFailure()) // duplicate Activity write
+      .mockResolvedValueOnce({ Attributes: { attempts: 2 } })
+      .mockResolvedValueOnce({}) // mark sent
+      .mockRejectedValueOnce(conditionalFailure()) // another duplicate Activity write
+      .mockRejectedValueOnce(conditionalFailure()); // no claim for sent state
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce({ ok: true });
+
+    await expect(handler(digestEvent())).rejects.toThrow('HTTP 503');
+    await handler(digestEvent('eventbridge-retry'));
+    await handler(digestEvent('republish-after-success'));
+
+    const calls = ddbSendMock.mock.calls.map(([call]) => call.input);
+    expect(calls[0].Item.sk).toBe(calls[3].Item.sk);
+    expect(calls[1].Key).toEqual({ pk: 'NOTIFICATION_DELIVERY', sk: 'okra-seed-digest#2026-04-27T14:00:00.000Z' });
+    expect(calls[1].ConditionExpression).toContain('leaseUntil <= :now');
+    expect(calls[1].ExpressionAttributeValues[':max']).toBe(3);
+    expect(calls[2].ExpressionAttributeValues[':state']).toBe('pending');
+    expect(calls[5].ExpressionAttributeValues[':state']).toBe('sent');
+    expect(calls[5].ExpressionAttributeValues[':lease']).toBe(calls[4].ExpressionAttributeValues[':lease']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).text).toContain('New requests: *8*');
+  });
+
+  it('marks the last ambiguous webhook failure terminal, without exposing its HTTP error', async () => {
+    ddbSendMock
+      .mockRejectedValueOnce(conditionalFailure())
+      .mockResolvedValueOnce({ Attributes: { attempts: 3 } })
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(conditionalFailure())
+      .mockRejectedValueOnce(conditionalFailure());
+    fetchMock.mockRejectedValue(new Error('sensitive transport detail'));
+
+    await expect(handler(digestEvent())).rejects.toThrow('Slack digest delivery outcome unknown');
+    expect(ddbSendMock.mock.calls[2][0].input.ExpressionAttributeValues[':state']).toBe('failed');
+    await handler(digestEvent('duplicate-terminal'));
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toContain('New requests: *8*');
   });
 
   it('skips DDB write and Slack for events with no registered renderer', async () => {
