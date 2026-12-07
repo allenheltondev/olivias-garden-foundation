@@ -94,6 +94,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `review_okra_submission` | `queues:write` | Approve onto the map, or deny with a reason. |
 | `decide_api_access_request` | `queues:write` | Approve or deny Good Roots Network API access. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
+| `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: offers, conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
 
 Writes that the services make idempotent (store products) take an optional
 `idempotency_key`; reuse it when retrying the same change.

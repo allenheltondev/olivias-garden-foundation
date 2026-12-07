@@ -48,10 +48,28 @@ function createFakeDb() {
   const rows = [];
   const refunds = new Map();
   const firstPayments = new Map();
+  const checkoutSessions = new Map();
   const user = { id: USER_ID, donation_total_cents: 0, donation_count: 0 };
   let nextId = 1;
 
   const query = vi.fn(async (sql, params = []) => {
+    if (sql.includes('insert into donation_checkout_sessions')) {
+      const prior = checkoutSessions.get(params[0]);
+      if (sql.includes('expired_at')) {
+        checkoutSessions.set(params[0], {
+          ...(prior ?? { donation_kind: 'pay_it_forward', seed_request_ref: params[1], amount_cents: params[2] }),
+          expired_at: prior?.expired_at ?? 'now',
+        });
+      } else if (!prior) {
+        checkoutSessions.set(params[0], { donation_kind: params[1], seed_request_ref: params[2], amount_cents: params[3], expired_at: null });
+      }
+      return { rowCount: 1, rows: [] };
+    }
+    if (sql.includes('set stripe_fee_cents = $2')) {
+      const matched = rows.filter((r) => r.stripe_payment_intent_id === params[0] && r.stripe_fee_cents == null);
+      for (const row of matched) row.stripe_fee_cents = params[1];
+      return { rowCount: matched.length, rows: [] };
+    }
     if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
       return { rowCount: null, rows: [] };
     }
@@ -174,6 +192,7 @@ function createFakeDb() {
   return {
     rows,
     refunds,
+    checkoutSessions,
     user,
     client: {
       connect: vi.fn().mockResolvedValue(undefined),
@@ -744,6 +763,134 @@ describe('pay-it-forward checkout', () => {
       await expect(createDonationCheckoutSession({ ...base, ...change }, { headers: {} }, 'c')).rejects.toThrow(message);
     }
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('pay-it-forward reporting records', () => {
+  let db;
+  const base = {
+    mode: 'one_time',
+    kind: 'pay_it_forward',
+    amountCents: 500,
+    returnUrl: 'https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}',
+    seedRequestRef: SEED_REQUEST_REF,
+    donorEmail: 'pat@example.com',
+  };
+
+  function paymentIntentResponse(fee) {
+    return { ok: true, status: 200, json: async () => ({ id: 'pi_ach', latest_charge: { balance_transaction: { fee } } }) };
+  }
+
+  beforeEach(() => {
+    eventBridgeSendMock.mockReset();
+    eventBridgeSendMock.mockResolvedValue({ FailedEntryCount: 0, Entries: [] });
+    db = createFakeDb();
+    createDbClientMock.mockResolvedValue(db.client);
+    process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+    process.env.SEED_REQUEST_REF_SIGNING_KEY = SIGNING_KEY;
+    resolveOptionalAuthContextMock.mockResolvedValue(null);
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.SEED_REQUEST_REF_SIGNING_KEY;
+  });
+
+  it('records a started pay-it-forward session once, however often the attempt is retried', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) })));
+
+    await createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234' });
+    await createDonationCheckoutSession(base, { headers: {} }, 'corr-2', { idempotencyKey: 'attempt-1234' });
+
+    expect([...db.checkoutSessions.entries()]).toEqual([
+      ['cs_pif', { donation_kind: 'pay_it_forward', seed_request_ref: SEED_REQUEST_REF, amount_cents: 500, expired_at: null }],
+    ]);
+  });
+
+  it('still returns the checkout when the session cannot be recorded', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) })));
+    createDbClientMock.mockRejectedValueOnce(new Error('database unavailable'));
+
+    await expect(createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234' }))
+      .resolves.toEqual({ clientSecret: 'secret', checkoutSessionId: 'cs_pif' });
+  });
+
+  it('does not record standard checkout sessions', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => ({
+      ok: true,
+      json: async () => (url.endsWith('/customers') ? { id: 'cus_1' } : { id: 'cs_std', client_secret: 'secret' }),
+    })));
+
+    await createDonationCheckoutSession(
+      { mode: 'one_time', amountCents: 1500, returnUrl: base.returnUrl, donorEmail: 'pat@example.com' },
+      { headers: {} },
+      'corr-1'
+    );
+
+    expect(db.checkoutSessions.size).toBe(0);
+  });
+
+  it('records an expired pay-it-forward session, even one never recorded at start, and ignores other expiries', async () => {
+    const expired = (id, metadata) => ({
+      id: `bridge-${id}`,
+      'detail-type': 'checkout.session.expired',
+      detail: { id: `evt_${id}`, type: 'checkout.session.expired', data: { object: { id, amount_total: 300, created: 1796000000, metadata } } },
+    });
+
+    await handleEventBridgeEvent(expired('cs_gone', { donation_mode: 'one_time', donation_kind: 'pay_it_forward', seed_request_ref: SEED_REQUEST_REF }));
+    await handleEventBridgeEvent(expired('cs_gone', { donation_mode: 'one_time', donation_kind: 'pay_it_forward', seed_request_ref: SEED_REQUEST_REF }));
+    await handleEventBridgeEvent(expired('cs_std', { donation_mode: 'one_time' }));
+    await handleEventBridgeEvent(expired('cs_store', {}));
+
+    expect([...db.checkoutSessions.keys()]).toEqual(['cs_gone']);
+    expect(db.checkoutSessions.get('cs_gone')).toMatchObject({ seed_request_ref: SEED_REQUEST_REF, amount_cents: 300, expired_at: 'now' });
+    expect(db.rows).toHaveLength(0);
+  });
+
+  it('stores the Stripe fee when a pay-it-forward gift settles', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => paymentIntentResponse(39)));
+
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+
+    expect(vi.mocked(fetch).mock.calls[0][0])
+      .toBe('https://api.stripe.com/v1/payment_intents/pi_ach?expand[]=latest_charge.balance_transaction');
+    expect(db.rows[0]).toMatchObject({ payment_status: 'paid', stripe_fee_cents: 39 });
+  });
+
+  it('reads the fee when a delayed payment settles, not while it is pending', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => paymentIntentResponse(80)));
+
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed'));
+    expect(fetch).not.toHaveBeenCalled();
+    await handleEventBridgeEvent(sessionEvent('evt_2', 'checkout.session.async_payment_succeeded', { payment_status: 'paid' }));
+
+    expect(db.rows[0]).toMatchObject({ payment_status: 'paid', stripe_fee_cents: 80 });
+  });
+
+  it('settles and announces the gift when the fee lookup fails, leaving the fee unknown', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+
+    expect(db.rows[0].payment_status).toBe('paid');
+    expect(db.rows[0].stripe_fee_cents).toBeUndefined();
+    expect(publishedDetailTypes()).toEqual(['donation.completed']);
+  });
+
+  it('does not look up fees for standard gifts', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', {
+      payment_status: 'paid',
+      metadata: { donation_mode: 'one_time', user_id: USER_ID },
+    }));
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(db.rows[0]).toMatchObject({ payment_status: 'paid', donation_kind: 'standard' });
   });
 });
 

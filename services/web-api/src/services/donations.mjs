@@ -623,7 +623,7 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
       finalStatus = refund?.status ?? finalStatus;
     }
 
-    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null, finalStatus };
+    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null, finalStatus, paymentIntentId: lockedPaymentIntentId };
   });
 
   console.info(JSON.stringify({
@@ -637,6 +637,10 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     changed: outcome.recorded,
     message: outcome.recorded ? 'Recorded donation checkout session' : 'Donation checkout session already recorded'
   }));
+
+  if (outcome.settled && donationKind === 'pay_it_forward') {
+    await recordStripeFee(client, outcome.paymentIntentId, correlationId);
+  }
 
   // A gift refunded in full before it settled is never announced.
   if (!outcome.settled || outcome.finalStatus !== 'paid') {
@@ -1299,6 +1303,11 @@ async function processStripeEvent(event, correlationId) {
       return;
     }
 
+    if (eventType === 'checkout.session.expired') {
+      await persistCheckoutSessionExpired(client, eventId, object, correlationId);
+      return;
+    }
+
     if (eventType === 'charge.refunded') {
       await persistDonationRefund(client, eventId, object, correlationId);
       return;
@@ -1332,6 +1341,104 @@ async function processStripeEvent(event, correlationId) {
     }));
   } finally {
     await client.end();
+  }
+}
+
+/**
+ * Notes a pay-it-forward checkout session as started, for checkout-completion
+ * reporting (#454). Reporting only, so a database error is logged and the
+ * donor still gets their checkout; checkout.session.expired records the
+ * session again later, and a completed session is in donation_events.
+ */
+async function recordCheckoutSessionStarted({ checkoutSessionId, kind, seedRequestRef, amountCents }, correlationId) {
+  let client = null;
+  try {
+    client = await createDbClient();
+    await client.connect();
+    await client.query(
+      `
+        insert into donation_checkout_sessions (stripe_checkout_session_id, donation_kind, seed_request_ref, amount_cents)
+        values ($1, $2, $3, $4)
+        on conflict (stripe_checkout_session_id) do nothing
+      `,
+      [checkoutSessionId, kind, seedRequestRef ?? null, amountCents ?? null]
+    );
+  } catch (error) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      checkoutSessionId,
+      message: 'Could not record a started pay-it-forward checkout session',
+      error: error instanceof Error ? error.message : String(error)
+    }));
+  } finally {
+    await client?.end().catch(() => {});
+  }
+}
+
+/** checkout.session.expired for a donation: the backstop record of a started pay-it-forward session. */
+async function persistCheckoutSessionExpired(client, eventId, object, correlationId) {
+  const metadata = object.metadata ?? null;
+  if (!extractMode(metadata) || readMetadata(metadata, 'donation_kind') !== 'pay_it_forward' || !object.id) {
+    return;
+  }
+  const amountCents = Number.isFinite(Number(object.amount_total)) ? Number(object.amount_total) : null;
+  await client.query(
+    `
+      insert into donation_checkout_sessions (
+        stripe_checkout_session_id, donation_kind, seed_request_ref, amount_cents, created_at, expired_at
+      )
+      values ($1, 'pay_it_forward', $2, $3, coalesce(to_timestamp($4), now()), now())
+      on conflict (stripe_checkout_session_id) do update
+        set expired_at = coalesce(donation_checkout_sessions.expired_at, excluded.expired_at)
+    `,
+    [object.id, readMetadata(metadata, 'seed_request_ref'), amountCents, Number(object.created) || null]
+  );
+  console.info(JSON.stringify({
+    level: 'info',
+    correlationId,
+    eventId,
+    checkoutSessionId: object.id,
+    message: 'Recorded an expired pay-it-forward checkout session'
+  }));
+}
+
+/**
+ * Stripe's fee for a settled gift, from the charge's balance transaction.
+ * Reporting only (#454): when Stripe can't be reached the fee stays null and
+ * reports show an estimate labelled as one, so this never fails the event.
+ */
+async function recordStripeFee(client, paymentIntentId, correlationId) {
+  const stripeSecretKey = process.env.STRIPE_SECRET_KEY?.trim();
+  if (!stripeSecretKey || !paymentIntentId) return;
+  try {
+    const response = await fetch(
+      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`,
+      { headers: stripeHeaders(stripeSecretKey) }
+    );
+    if (!response.ok) {
+      throw new Error(`Stripe payment intent lookup failed (${response.status})`);
+    }
+    const body = await response.json();
+    const fee = body?.latest_charge?.balance_transaction?.fee;
+    if (!Number.isInteger(fee) || fee < 0) return;
+    await client.query(
+      `
+        update donation_events
+           set stripe_fee_cents = $2
+         where stripe_payment_intent_id = $1
+           and stripe_fee_cents is null
+      `,
+      [paymentIntentId, fee]
+    );
+  } catch (error) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      paymentIntentId,
+      message: 'Could not read the Stripe fee for a settled gift; reports will estimate it',
+      error: error instanceof Error ? error.message : String(error)
+    }));
   }
 }
 
@@ -1394,6 +1501,13 @@ export async function createDonationCheckoutSession(payload, event, correlationI
     idempotent: Boolean(attemptKey),
     message: 'Created Stripe donation checkout session'
   }));
+
+  if (kind === 'pay_it_forward') {
+    await recordCheckoutSessionStarted(
+      { checkoutSessionId: stripePayload.id, kind, seedRequestRef: payload.seedRequestRef, amountCents: payload.amountCents },
+      correlationId
+    );
+  }
 
   return {
     clientSecret: stripePayload.client_secret,
