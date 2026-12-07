@@ -55,14 +55,24 @@ export class CognitoOperatorDirectory {
     const attr = (name) => users[0].Attributes?.find((a) => a.Name === name)?.Value ?? null;
     return { sub: attr('sub'), username: users[0].Username, email: attr('email') };
   }
+
+  /** The user's email, for a key minted from the admin app (access tokens carry none). */
+  async emailOf(username) {
+    const user = await this.client.send(new AdminGetUserCommand({ UserPoolId: this.userPoolId, Username: username }));
+    return user.UserAttributes?.find((a) => a.Name === 'email')?.Value ?? null;
+  }
 }
 
 /** For tests and local runs: a fixed set of admin usernames. */
 export class StaticOperatorDirectory {
-  constructor(admins = []) {
+  constructor(admins = [], emails = {}) {
     this.admins = new Set(admins);
+    this.emails = emails;
   }
   async isAdmin(username) {
     return this.admins.has(username);
+  }
+  async emailOf(username) {
+    return this.emails[username] ?? null;
   }
 }

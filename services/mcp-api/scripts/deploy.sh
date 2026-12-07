@@ -112,7 +112,10 @@ sam deploy \
   --parameter-overrides "${PARAM_OVERRIDES[@]}"
 
 MCP_URL=$(stack_output "$MCP_STACK_NAME" McpServerUrl)
+MCP_KEYS_URL=$(stack_output "$MCP_STACK_NAME" McpKeysUrl)
 echo "MCP server: $MCP_URL"
+echo "MCP keys (admin app): $MCP_KEYS_URL"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   echo "mcp-url=$MCP_URL" >> "$GITHUB_OUTPUT"
+  echo "mcp-keys-url=$MCP_KEYS_URL" >> "$GITHUB_OUTPUT"
 fi

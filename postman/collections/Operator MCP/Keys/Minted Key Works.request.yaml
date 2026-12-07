@@ -1,0 +1,47 @@
+$kind: http-request
+name: Minted Key Works
+description: |-
+  The key just minted from the admin flow authenticates against the MCP server, as the CI admin.
+method: POST
+url: '{{mcpUrl}}'
+order: 3070
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Accept
+    value: 'application/json, text/event-stream'
+  - key: MCP-Protocol-Version
+    value: '{{protocolVersion}}'
+  - key: Mcp-Method
+    value: tools/call
+  - key: Mcp-Name
+    value: whoami
+  - key: Authorization
+    value: 'Bearer {{mintedMcpKey}}'
+body:
+  type: json
+  content: |-
+    {"jsonrpc": "2.0", "id": 30, "method": "tools/call", "params": {"name": "whoami", "arguments": {}, "_meta": {"io.modelcontextprotocol/protocolVersion": "{{protocolVersion}}", "io.modelcontextprotocol/clientCapabilities": {}}}}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("adminAccessToken") || !pm.variables.get("mintedMcpKey")) {
+          if (String(pm.variables.get("requireAdminFlow")) === "true") {
+              throw new Error("The minted key is missing: Mint Key did not succeed.");
+          }
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("whoami describes the minted key", function () {
+          const result = pm.response.json().result;
+          pm.expect(result.isError).to.not.eql(true);
+          pm.expect(result.structuredContent.label).to.eql("postman ci");
+          pm.expect(result.structuredContent.scopes).to.include("store:read");
+      });

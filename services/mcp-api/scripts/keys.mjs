@@ -6,9 +6,10 @@
  *   npm run mcp:keys -w services/mcp-api -- revoke --env prod <id>
  *
  * Runs with your AWS credentials, on the environment's keys table (the
- * `McpKeysTableName` output of the `ogf-mcp-<env>` stack, or --table). Being able to write that table is what
- * makes someone able to mint a key: nothing reachable over the internet can,
- * and a key cannot mint another. The operator must be an admin in the user
+ * `McpKeysTableName` output of the `ogf-mcp-<env>` stack, or --table). Unlike
+ * the admin app's AI assistant page (src/keys/api.mjs), which mints only for
+ * the signed-in admin, this can mint for any admin. A key cannot mint another.
+ * The operator must be an admin in the user
  * pool (found by email; the pool id comes from the OGF-UserPoolId export, or
  * --user-pool-id). The key is printed once and stored nowhere.
  */

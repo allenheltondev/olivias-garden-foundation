@@ -1,0 +1,31 @@
+$kind: http-request
+name: No Session - 401
+description: |-
+  Listing MCP keys needs an admin's Cognito access token (the admin app's session).
+method: GET
+url: '{{mcpKeysUrl}}'
+order: 3000
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      // {{mcpUrl}} is https://api.<domain>/mcp, or an execute-api URL ending /api/.
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.response.to.have.status(401);
+      });
+
+      pm.test("Answers with the keys API error shape and a correlation id", function () {
+          const body = pm.response.json();
+          pm.expect(body.error).to.eql("unauthorized");
+          pm.expect(body.message).to.be.a("string").that.is.not.empty;
+          pm.expect(pm.response.headers.get("x-correlation-id")).to.be.a("string");
+      });
+
+      pm.test("Is never cached", function () {
+          pm.expect(pm.response.headers.get("Cache-Control")).to.eql("no-store");
+      });

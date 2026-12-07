@@ -1,0 +1,56 @@
+$kind: http-request
+name: List Keys
+description: |-
+  With an admin's access token (adminAccessToken; CI mints one for its CI admin), lists every key without its secret, plus the server address and whether this session may mint. Also revokes any "postman ci" keys an earlier, interrupted run left behind, so they don't hold the CI admin's key slots. Skipped without a token unless requireAdminFlow is true.
+method: GET
+url: '{{mcpKeysUrl}}'
+order: 3050
+headers:
+  - key: Authorization
+    value: 'Bearer {{adminAccessToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+      if (!pm.variables.get("adminAccessToken")) {
+          if (String(pm.variables.get("requireAdminFlow")) === "true") {
+              throw new Error("requireAdminFlow is set but adminAccessToken is empty.");
+          }
+          console.log("adminAccessToken not set; skipping the authenticated keys flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Lists keys without secrets or Cognito ids", function () {
+          pm.expect(body.keys).to.be.an("array");
+          pm.expect(body.areas).to.eql(["store", "workshops", "content", "queues", "reports"]);
+          pm.expect(body.maxActiveKeys).to.be.a("number");
+          pm.expect(body.serverUrl).to.be.a("string").that.is.not.empty;
+          for (const key of body.keys) {
+              pm.expect(key).to.have.all.keys("id", "label", "scopes", "operatorEmail", "mine", "createdAt", "expiresAt", "lastUsedAt", "expired");
+          }
+          pm.expect(pm.response.text()).to.not.include("secretHash");
+      });
+
+      pm.test("A fresh CI sign-in may mint", function () {
+          pm.expect(body.mintAllowedUntil).to.be.a("string");
+      });
+
+      for (const key of body.keys.filter((k) => k.mine && k.label === "postman ci")) {
+          pm.sendRequest({
+              url: pm.variables.get("mcpKeysUrl") + "/" + key.id,
+              method: "DELETE",
+              header: { Authorization: "Bearer " + pm.variables.get("adminAccessToken") }
+          }, function (err, res) {
+              console.log("Revoked leftover CI key " + key.id + ": " + (err ? err : res.code));
+          });
+      }

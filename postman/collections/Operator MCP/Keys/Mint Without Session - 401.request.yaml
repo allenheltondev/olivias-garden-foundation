@@ -1,0 +1,33 @@
+$kind: http-request
+name: Mint Without Session - 401
+description: |-
+  Minting is refused before the body is read when there is no session, and no key is returned.
+method: POST
+url: '{{mcpKeysUrl}}'
+order: 3010
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"label": "postman", "scopes": ["all:read"], "days": 1}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      // {{mcpUrl}} is https://api.<domain>/mcp, or an execute-api URL ending /api/.
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.response.to.have.status(401);
+      });
+
+      pm.test("Returns no key", function () {
+          const body = pm.response.json();
+          pm.expect(body.error).to.eql("unauthorized");
+          pm.expect(body).to.not.have.property("key");
+      });

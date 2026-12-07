@@ -21,6 +21,7 @@ import { NotFoundPage } from './site/pages/NotFoundPage';
 import { RefundPolicyPage } from './site/pages/RefundPolicyPage';
 import { TransparencyPage } from './site/pages/TransparencyPage';
 import { readRedirectTargetFromSearch } from './auth/redirect';
+import { readReauth } from './auth/redirect-policy.mjs';
 import {
   AboutPage,
   ContactPage,
@@ -92,6 +93,22 @@ function App() {
 
   useEffect(() => {
     let active = true;
+
+    // /login?reauth=1: an app needs a fresh sign-in (the admin app, before
+    // minting an MCP key), so forget the stored session instead of handing it
+    // straight back. The redirect param still applies after signing in.
+    if (window.location.pathname === '/login' && readReauth(window.location.search)) {
+      signOut(authConfig);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('reauth');
+      const query = params.toString();
+      window.history.replaceState(null, '', `/login${query ? `?${query}` : ''}`);
+      setAuthSession(null);
+      setAuthReady(true);
+      return () => {
+        active = false;
+      };
+    }
 
     restoreAuthSession(authConfig)
       .then((session) => {

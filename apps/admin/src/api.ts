@@ -993,3 +993,103 @@ export async function decideApiAccessRequest(
     body: JSON.stringify({ note: note?.trim() || undefined }),
   });
 }
+
+/**
+ * Operator MCP keys (services/mcp-api, src/keys/api.mjs). They live with the
+ * MCP server, which owns the keys table, at `https://api.<domain>/mcp/keys`.
+ * VITE_MCP_KEYS_URL overrides; otherwise it is derived from the admin API's
+ * shared-domain URL. On a raw execute-api URL there is nothing to derive from,
+ * and the page says MCP keys aren't available in this environment.
+ */
+export function getMcpKeysUrl(): string | null {
+  const explicit = import.meta.env.VITE_MCP_KEYS_URL;
+  if (explicit) return trimTrailingSlash(explicit);
+  const adminUrl = import.meta.env.VITE_ADMIN_API_URL;
+  if (!adminUrl) return null;
+  const trimmed = trimTrailingSlash(adminUrl);
+  return /\/admin$/.test(trimmed) ? trimmed.replace(/\/admin$/, '/mcp/keys') : null;
+}
+
+export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports';
+
+export interface McpKey {
+  id: string;
+  label: string;
+  scopes: string[];
+  operatorEmail: string | null;
+  mine: boolean;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  expired: boolean;
+}
+
+export interface McpKeyList {
+  keys: McpKey[];
+  serverUrl: string | null;
+  areas: McpArea[];
+  maxActiveKeys: number;
+  /** Until when this session may mint; null means sign in again first. */
+  mintAllowedUntil: string | null;
+}
+
+export interface MintedMcpKey {
+  /** The only copy of the key there will ever be. */
+  key: string;
+  info: McpKey;
+  serverUrl: string | null;
+}
+
+/** An MCP keys error with the server's code, e.g. `reauth_required` or `key_limit`. */
+export class McpKeysError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = 'McpKeysError';
+  }
+}
+
+async function mcpKeysRequest<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
+  const base = getMcpKeysUrl();
+  if (!base) throw new McpKeysError('MCP keys are not available in this environment.', 'unavailable', 0);
+  const response = await fetch(`${base}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!response.ok) {
+    let message = response.statusText || 'The request failed.';
+    let code: string | null = null;
+    try {
+      const payload = await response.json();
+      message = payload.message || message;
+      code = typeof payload.error === 'string' ? payload.error : null;
+    } catch {
+      // noop
+    }
+    throw new McpKeysError(message, code, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export function listMcpKeys(accessToken: string): Promise<McpKeyList> {
+  return mcpKeysRequest<McpKeyList>('', accessToken);
+}
+
+export function createMcpKey(
+  accessToken: string,
+  input: { label: string; scopes: string[]; days: number }
+): Promise<MintedMcpKey> {
+  return mcpKeysRequest<MintedMcpKey>('', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function revokeMcpKey(accessToken: string, id: string): Promise<void> {
+  await mcpKeysRequest<void>(`/${encodeURIComponent(id)}`, accessToken, { method: 'DELETE' });
+}

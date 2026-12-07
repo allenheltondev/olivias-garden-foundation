@@ -12,6 +12,7 @@ import { StorePage } from './pages/StorePage';
 import { StoreOrdersPage } from './pages/StoreOrdersPage';
 import { WorkshopsPage } from './pages/WorkshopsPage';
 import { ImpactPage } from './pages/ImpactPage';
+import { McpKeysPage } from './pages/McpKeysPage';
 
 const foundationHomeUrl = import.meta.env.VITE_FOUNDATION_URL
   ? import.meta.env.VITE_FOUNDATION_URL.replace(/\/+$/, '')
@@ -85,6 +86,7 @@ export default function App() {
         <Route path="/store/orders" element={<StoreOrdersPage session={session} />} />
         <Route path="/workshops" element={<WorkshopsPage session={session} />} />
         <Route path="/impact" element={<ImpactPage session={session} />} />
+        <Route path="/ai-assistant" element={<McpKeysPage session={session} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>

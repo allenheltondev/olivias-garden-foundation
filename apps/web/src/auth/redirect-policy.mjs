@@ -55,6 +55,15 @@ export function readAuthMode(search) {
   return mode && AUTH_MODES.has(mode) ? mode : null;
 }
 
+/**
+ * `?reauth=1` asks /login for a fresh sign-in: drop the stored session and
+ * show the form, rather than passing the existing session straight back. The
+ * admin app sends people here before an action that needs a recent sign-in.
+ */
+export function readReauth(search) {
+  return new URLSearchParams(search).get('reauth') === '1';
+}
+
 /** Builds `/login?mode=…&redirect=…` for CTAs that send people through auth. */
 export function buildLoginPath({ mode, redirect } = {}) {
   const params = new URLSearchParams();

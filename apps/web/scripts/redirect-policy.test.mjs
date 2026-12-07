@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildLoginPath, readAuthMode, resolveAuthRedirect } from '../src/auth/redirect-policy.mjs';
+import { buildLoginPath, readAuthMode, readReauth, resolveAuthRedirect } from '../src/auth/redirect-policy.mjs';
 
 const site = 'https://oliviasgarden.org';
 const options = {
@@ -107,5 +107,14 @@ describe('buildLoginPath', () => {
     const search = path.slice(path.indexOf('?'));
     assert.equal(readAuthMode(search), 'signup');
     assert.equal(new URLSearchParams(search).get('redirect'), 'https://grn.oliviasgarden.org/?a=1&b=2');
+  });
+});
+
+describe('readReauth', () => {
+  test('asks for a fresh sign-in only on reauth=1', () => {
+    assert.equal(readReauth('?reauth=1&redirect=https%3A%2F%2Fadmin.oliviasgarden.org%2Fai-assistant'), true);
+    assert.equal(readReauth('?reauth=true'), false);
+    assert.equal(readReauth('?redirect=x'), false);
+    assert.equal(readReauth(''), false);
   });
 });

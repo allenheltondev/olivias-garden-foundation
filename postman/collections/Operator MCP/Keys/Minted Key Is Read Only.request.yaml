@@ -1,0 +1,45 @@
+$kind: http-request
+name: Minted Key Is Read Only
+description: |-
+  A key minted with all:read sees read tools and no write tools.
+method: POST
+url: '{{mcpUrl}}'
+order: 3075
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Accept
+    value: 'application/json, text/event-stream'
+  - key: MCP-Protocol-Version
+    value: '{{protocolVersion}}'
+  - key: Mcp-Method
+    value: tools/list
+  - key: Authorization
+    value: 'Bearer {{mintedMcpKey}}'
+body:
+  type: json
+  content: |-
+    {"jsonrpc": "2.0", "id": 31, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "{{protocolVersion}}", "io.modelcontextprotocol/clientCapabilities": {}}}}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("adminAccessToken") || !pm.variables.get("mintedMcpKey")) {
+          if (String(pm.variables.get("requireAdminFlow")) === "true") {
+              throw new Error("The minted key is missing: Mint Key did not succeed.");
+          }
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Lists read tools only", function () {
+          const names = pm.response.json().result.tools.map((t) => t.name);
+          pm.expect(names).to.include("list_store_products");
+          pm.expect(names).to.not.include("create_store_product");
+          pm.expect(names).to.not.include("mark_seed_request_done");
+      });

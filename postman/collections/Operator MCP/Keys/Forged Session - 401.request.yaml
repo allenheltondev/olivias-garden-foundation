@@ -1,0 +1,27 @@
+$kind: http-request
+name: Forged Session - 401
+description: |-
+  A token that is not a valid Cognito access token for the user pool is refused, and so is an MCP key: a key cannot manage keys.
+method: GET
+url: '{{mcpKeysUrl}}'
+order: 3020
+headers:
+  - key: Authorization
+    value: 'Bearer ogfmcp_0000000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      // {{mcpUrl}} is https://api.<domain>/mcp, or an execute-api URL ending /api/.
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.response.to.have.status(401);
+      });
+
+      pm.test("Says the session is not valid", function () {
+          pm.expect(pm.response.json().error).to.eql("unauthorized");
+      });

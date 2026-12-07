@@ -2253,3 +2253,43 @@ body {
   .admin-vertical-nav { visibility: hidden; }
   .admin-vertical-nav.is-mobile-open { visibility: visible; }
 }
+
+/* ── AI assistant (operator MCP keys) ─────────────────────────────── */
+
+.admin-mcp__minted {
+  display: grid;
+  gap: 1rem;
+  border: 2px solid var(--og-color-moss);
+}
+
+.admin-mcp__code {
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--og-radius-md);
+  background: rgba(79, 56, 37, 0.06);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.admin-mcp__setup {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.admin-mcp__steps {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.admin-mcp__steps p {
+  margin: 0.25rem 0 0;
+}
+
+.admin-mcp__note {
+  margin: 0;
+  font-size: 0.9rem;
+  word-break: break-word;
+}
