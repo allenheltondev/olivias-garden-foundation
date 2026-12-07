@@ -71,10 +71,11 @@ function parseBody(body) {
 
 /**
  * deps: { keys, operators: { isAdmin(username), emailOf(username) },
- *         verifyAccessToken(token) -> claims, serverUrl, now?(), logger? }
+ *         verifyAccessToken(token) -> claims, serverUrl?, now?(), logger? }
  *
  * Returns `(request) => { status, body }` where request is
- * `{ method, path, headers (lower-cased names), body }` and path is `/keys` or `/keys/<id>`.
+ * `{ method, path, headers (lower-cased names), body, serverUrl? }` and path is
+ * `/keys` or `/keys/<id>`. A request's serverUrl (from the Lambda adapter) wins over deps.serverUrl.
  */
 export function keysApi(deps) {
   const logger = deps.logger ?? console;
@@ -110,14 +111,14 @@ export function keysApi(deps) {
     return caller.authTime === null ? null : new Date((caller.authTime + REAUTH_WINDOW_SECONDS) * 1000);
   }
 
-  async function list(caller, now) {
+  async function list(caller, now, serverUrl) {
     const keys = await listKeys(deps.keys);
     const until = mintAllowedUntil(caller);
     return {
       status: 200,
       body: {
         keys: keys.map((k) => view(k, caller.sub, now)).reverse(),
-        serverUrl: deps.serverUrl ?? null,
+        serverUrl,
         areas: AREAS,
         maxActiveKeys: MAX_ACTIVE_KEYS_PER_OPERATOR,
         mintAllowedUntil: until && until > now ? until.toISOString() : null
@@ -125,7 +126,7 @@ export function keysApi(deps) {
     };
   }
 
-  async function create(caller, now, body, correlationId) {
+  async function create(caller, now, body, correlationId, serverUrl) {
     const until = mintAllowedUntil(caller);
     if (!until || until <= now) {
       throw new HttpError(
@@ -168,7 +169,7 @@ export function keysApi(deps) {
       scopes: info.scopes,
       expiresAt: info.expiresAt
     }));
-    return { status: 201, body: { key, info: view(info, caller.sub, now), serverUrl: deps.serverUrl ?? null } };
+    return { status: 201, body: { key, info: view(info, caller.sub, now), serverUrl } };
   }
 
   async function revoke(caller, id, correlationId) {
@@ -194,10 +195,11 @@ export function keysApi(deps) {
       if (!allowed.includes(request.method)) throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
 
       const caller = await authenticate(request.headers);
+      const serverUrl = request.serverUrl ?? deps.serverUrl ?? null;
       let result;
       if (idMatch) result = await revoke(caller, idMatch[1], correlationId);
-      else if (request.method === 'POST') result = await create(caller, now, request.body, correlationId);
-      else result = await list(caller, now);
+      else if (request.method === 'POST') result = await create(caller, now, request.body, correlationId, serverUrl);
+      else result = await list(caller, now, serverUrl);
       return { ...result, correlationId };
     } catch (error) {
       if (error instanceof HttpError) {

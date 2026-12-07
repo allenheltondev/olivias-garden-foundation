@@ -201,10 +201,13 @@ Resources:
             - DeploySharedApiBasePathMapping
             - !Sub "https://admin.${DomainName}"
             - "*"
+          # Without a domain the function works the URL out from the request:
+          # naming ${Api} here would make the API depend on this function and
+          # this function on the API (a circular dependency).
           MCP_SERVER_URL: !If
             - DeploySharedApiBasePathMapping
             - !Sub "https://api.${DomainName}/mcp"
-            - !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/api/"
+            - ""
       Policies:
         - AWSLambdaBasicExecutionRole
         - Version: '2012-10-17'

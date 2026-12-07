@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { MemoryKeyStore, mintKey, verifyKey } from '../src/mcp/keys.mjs';
 import { StaticOperatorDirectory } from '../src/mcp/operator.mjs';
 import { MAX_ACTIVE_KEYS_PER_OPERATOR, REAUTH_WINDOW_SECONDS, keysApi } from '../src/keys/api.mjs';
-import { handleKeysEvent, routePath } from '../src/handlers/keys.mjs';
+import { handleKeysEvent, routePath, serverUrlFor } from '../src/handlers/keys.mjs';
 
 const NOW = new Date('2026-12-07T12:00:00Z');
 const NOW_S = NOW.getTime() / 1000;
@@ -141,6 +141,27 @@ describe('keys Lambda adapter', () => {
     assert.equal(routePath('/api/mcp/keys/abc/'), '/keys/abc');
     assert.equal(routePath('/keys'), '/keys');
     assert.equal(routePath('/api/keys'), '/keys');
+  });
+
+  it('uses the configured server URL, else this API execute-api host and stage', () => {
+    const event = { requestContext: { domainName: 'abc123.execute-api.us-east-1.amazonaws.com', stage: 'api' } };
+    assert.equal(serverUrlFor(event, 'https://api.example.org/mcp'), 'https://api.example.org/mcp');
+    assert.equal(serverUrlFor(event, null), 'https://abc123.execute-api.us-east-1.amazonaws.com/api/');
+    assert.equal(serverUrlFor({ requestContext: { domainName: 'evil.example.com', stage: 'api' } }, null), null);
+    assert.equal(serverUrlFor({}, null), null);
+  });
+
+  it('prefers the request server URL over the configured default', async () => {
+    const api = keysApi({
+      keys: new MemoryKeyStore(),
+      operators: new StaticOperatorDirectory(['op-user']),
+      verifyAccessToken: async () => claimsFor.fresh,
+      serverUrl: 'https://default.example.org/mcp',
+      now: () => NOW,
+      logger: quiet
+    });
+    const res = await api({ method: 'GET', path: '/keys', headers: { authorization: 'Bearer fresh' }, body: '', serverUrl: 'https://abc.execute-api.us-east-1.amazonaws.com/api/' });
+    assert.equal(res.body.serverUrl, 'https://abc.execute-api.us-east-1.amazonaws.com/api/');
   });
 
   it('answers preflight with CORS for the admin origin and passes a correlation id back', async () => {

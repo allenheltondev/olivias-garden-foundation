@@ -29,8 +29,7 @@ function live() {
   api = keysApi({
     keys: new DynamoKeyStore(required('MCP_KEYS_TABLE')),
     operators: new CognitoOperatorDirectory(required('USER_POOL_ID')),
-    verifyAccessToken: (token) => verifier.verify(token),
-    serverUrl: process.env.MCP_SERVER_URL || null
+    verifyAccessToken: (token) => verifier.verify(token)
   });
   return api;
 }
@@ -60,7 +59,19 @@ export function corsHeaders(allowedOrigin) {
   };
 }
 
-export async function handleKeysEvent(event, run, allowedOrigin) {
+/**
+ * The MCP server's address as seen from this request: the configured one, or,
+ * on an execute-api URL (no custom domain), this API's own host and stage.
+ */
+export function serverUrlFor(event, configured) {
+  if (configured) return configured;
+  const host = event?.requestContext?.domainName;
+  const stage = event?.requestContext?.stage;
+  if (!host || !/\.execute-api\.[a-z0-9-]+\.amazonaws\.com$/.test(host)) return null;
+  return stage ? `https://${host}/${stage}/` : `https://${host}/`;
+}
+
+export async function handleKeysEvent(event, run, allowedOrigin, configuredServerUrl = null) {
   const cors = corsHeaders(allowedOrigin);
   if (event?.httpMethod === 'OPTIONS') return { statusCode: 204, headers: cors, body: '' };
   const headers = Object.fromEntries(
@@ -71,7 +82,13 @@ export async function handleKeysEvent(event, run, allowedOrigin) {
   const body = event?.body
     ? (event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body)
     : '';
-  const result = await run({ method: event?.httpMethod ?? 'GET', path: routePath(event?.path), headers, body });
+  const result = await run({
+    method: event?.httpMethod ?? 'GET',
+    path: routePath(event?.path),
+    headers,
+    body,
+    serverUrl: serverUrlFor(event, configuredServerUrl)
+  });
   return {
     statusCode: result.status,
     headers: {
@@ -86,5 +103,10 @@ export async function handleKeysEvent(event, run, allowedOrigin) {
 }
 
 export async function handler(event) {
-  return handleKeysEvent(event, (request) => live()(request), process.env.ADMIN_APP_ORIGIN);
+  return handleKeysEvent(
+    event,
+    (request) => live()(request),
+    process.env.ADMIN_APP_ORIGIN,
+    process.env.MCP_SERVER_URL || null
+  );
 }
