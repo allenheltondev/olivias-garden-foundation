@@ -66,6 +66,36 @@ function createFakeDb() {
       const found = firstPayments.get(params[0]);
       return { rowCount: found ? 1 : 0, rows: found ? [{ stripe_payment_intent_id: found }] : [] };
     }
+    if (sql.includes('set stripe_payment_intent_id = $2') && sql.includes('where stripe_invoice_id = $1')) {
+      const matched = rows.filter((r) => r.stripe_invoice_id === params[0] && !r.stripe_payment_intent_id);
+      for (const row of matched) row.stripe_payment_intent_id = params[1];
+      return { rowCount: matched.length, rows: [] };
+    }
+    if (sql.includes('from users') && sql.includes('stripe_garden_club_subscription_id = $1')) {
+      return { rowCount: 1, rows: [{ id: USER_ID, email: 'pat@example.com', garden_club_t_shirt_preference: 'M' }] };
+    }
+    if (sql.includes('select donor_name, donor_email, dedication_name, t_shirt_preference')) {
+      return { rowCount: 0, rows: [] };
+    }
+    if (sql.includes('insert into donation_events') && sql.includes('stripe_invoice_id') && !sql.includes('stripe_checkout_session_id')) {
+      if (rows.some((row) => row.stripe_invoice_id === params[1])) {
+        return { rowCount: 0, rows: [] };
+      }
+      rows.push({
+        id: String(nextId++),
+        stripe_event_id: params[0],
+        stripe_invoice_id: params[1],
+        stripe_subscription_id: params[3],
+        user_id: params[4],
+        donation_mode: 'recurring',
+        amount_cents: params[5],
+        stripe_payment_intent_id: params[11],
+        payment_status: 'paid',
+        donation_kind: 'standard',
+        refunded_amount_cents: 0,
+      });
+      return { rowCount: 1, rows: [] };
+    }
     if (sql.includes('set stripe_payment_intent_id = $2')) {
       const matched = rows.filter((r) => r.stripe_subscription_id === params[0] && r.stripe_checkout_session_id && !r.stripe_payment_intent_id);
       for (const row of matched) row.stripe_payment_intent_id = params[1];
@@ -207,6 +237,32 @@ function firstInvoice(eventId, shape = 'legacy') {
         amount_paid: 500,
       };
   return { id: `bridge-${eventId}`, 'detail-type': 'invoice.paid', detail: { id: eventId, type: 'invoice.paid', data: { object: invoice } } };
+}
+
+// A renewal invoice in the current API shape, whose event leaves payments
+// out: the payment intent has to be looked up in Stripe.
+function renewalInvoice(eventId) {
+  const invoice = {
+    id: 'in_renew',
+    billing_reason: 'subscription_cycle',
+    customer: 'cus_1',
+    currency: 'usd',
+    parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_club' } },
+    amount_paid: 500,
+  };
+  return { id: `bridge-${eventId}`, 'detail-type': 'invoice.paid', detail: { id: eventId, type: 'invoice.paid', data: { object: invoice } } };
+}
+
+function invoicePaymentsResponse(paymentIntentId) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: paymentIntentId
+        ? [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: paymentIntentId } }]
+        : [],
+    }),
+  };
 }
 
 function refundEvent(eventId, amountRefunded, refunded) {
@@ -448,6 +504,121 @@ describe('first Garden Club payment refunds', () => {
     expect(db.rows[0]).toMatchObject({ payment_status: 'paid', stripe_payment_intent_id: 'pi_ach' });
     expect(db.user).toMatchObject({ donation_total_cents: 500, donation_count: 1 });
     expect(publishedDetailTypes()).toEqual(['donation.completed']);
+  });
+});
+
+describe('invoice payment lookups that fail', () => {
+  let db;
+
+  beforeEach(() => {
+    eventBridgeSendMock.mockReset();
+    eventBridgeSendMock.mockResolvedValue({ FailedEntryCount: 0, Entries: [] });
+    db = createFakeDb();
+    createDbClientMock.mockResolvedValue(db.client);
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+
+  function currentFirstInvoice(eventId) {
+    const invoice = firstInvoice(eventId, 'current');
+    delete invoice.detail.data.object.payments;
+    return invoice;
+  }
+
+  const failures = [
+    ['a network error', () => Promise.reject(new TypeError('fetch failed'))],
+    ['a 429', () => Promise.resolve({ ok: false, status: 429, json: async () => ({}) })],
+    ['a 503', () => Promise.resolve({ ok: false, status: 503, json: async () => ({}) })],
+  ];
+
+  for (const [label, fail] of failures) {
+    it(`fails the first invoice on ${label}, then links and refunds it on retry, counting once`, async () => {
+      vi.stubGlobal('fetch', vi.fn(fail));
+      await handleEventBridgeEvent(gardenClubCheckout('evt_club'));
+      await expect(handleEventBridgeEvent(currentFirstInvoice('evt_inv'))).rejects.toThrow(/invoice payments lookup failed/);
+      expect(db.rows[0].stripe_payment_intent_id).toBeFalsy();
+
+      await handleEventBridgeEvent(refundEvent('evt_r', 500, true));
+      // Not yet linked: the refund is kept, the gift still counts.
+      expect(db.user).toMatchObject({ donation_total_cents: 500, donation_count: 1 });
+
+      vi.stubGlobal('fetch', vi.fn(async () => invoicePaymentsResponse('pi_ach')));
+      await handleEventBridgeEvent(currentFirstInvoice('evt_inv'));
+      await handleEventBridgeEvent(currentFirstInvoice('evt_inv'));
+      await handleEventBridgeEvent(refundEvent('evt_r', 500, true));
+
+      expect(db.rows).toHaveLength(1);
+      expect(db.rows[0]).toMatchObject({ stripe_payment_intent_id: 'pi_ach', payment_status: 'refunded', refunded_amount_cents: 500 });
+      expect(db.user).toMatchObject({ donation_total_cents: 0, donation_count: 0 });
+      expect(publishedDetailTypes()).toEqual(['donation.completed']);
+    });
+
+    it(`records a renewal on ${label} but fails the event, then links and refunds it on retry, counting once`, async () => {
+      vi.stubGlobal('fetch', vi.fn(fail));
+      await expect(handleEventBridgeEvent(renewalInvoice('evt_renew'))).rejects.toThrow(/invoice payments lookup failed/);
+
+      // The gift itself is recorded, counted and announced once.
+      expect(db.rows).toHaveLength(1);
+      expect(db.rows[0]).toMatchObject({ stripe_invoice_id: 'in_renew', payment_status: 'paid' });
+      expect(db.rows[0].stripe_payment_intent_id).toBeFalsy();
+      expect(db.user).toMatchObject({ donation_total_cents: 500, donation_count: 1 });
+      expect(publishedDetailTypes()).toEqual(['donation.completed']);
+
+      await handleEventBridgeEvent(refundEvent('evt_r', 500, true));
+      expect(db.user.donation_total_cents).toBe(500);
+
+      vi.stubGlobal('fetch', vi.fn(async () => invoicePaymentsResponse('pi_ach')));
+      await handleEventBridgeEvent(renewalInvoice('evt_renew'));
+      await handleEventBridgeEvent(renewalInvoice('evt_renew'));
+      await handleEventBridgeEvent(refundEvent('evt_r', 500, true));
+
+      expect(db.rows).toHaveLength(1);
+      expect(db.rows[0]).toMatchObject({ stripe_payment_intent_id: 'pi_ach', payment_status: 'refunded', refunded_amount_cents: 500 });
+      expect(db.user).toMatchObject({ donation_total_cents: 0, donation_count: 0 });
+      expect(publishedDetailTypes()).toEqual(['donation.completed']);
+    });
+  }
+
+  it('fills in a renewal whose refund arrives only after the retry', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })));
+    await expect(handleEventBridgeEvent(renewalInvoice('evt_renew'))).rejects.toThrow();
+
+    vi.stubGlobal('fetch', vi.fn(async () => invoicePaymentsResponse('pi_ach')));
+    await handleEventBridgeEvent(renewalInvoice('evt_renew'));
+    await handleEventBridgeEvent(refundEvent('evt_r', 200, false));
+
+    expect(db.rows[0]).toMatchObject({ stripe_payment_intent_id: 'pi_ach', payment_status: 'paid', refunded_amount_cents: 200 });
+    expect(db.user).toMatchObject({ donation_total_cents: 300, donation_count: 1 });
+    expect(publishedDetailTypes()).toEqual(['donation.completed']);
+  });
+
+  it('treats an invoice Stripe reports with no payment intent as settled, not as a failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => invoicePaymentsResponse(null)));
+
+    await handleEventBridgeEvent(gardenClubCheckout('evt_club'));
+    await expect(handleEventBridgeEvent(currentFirstInvoice('evt_inv'))).resolves.toBeUndefined();
+    await expect(handleEventBridgeEvent(renewalInvoice('evt_renew'))).resolves.toBeUndefined();
+
+    expect(db.rows).toHaveLength(2);
+    expect(db.rows.every((row) => !row.stripe_payment_intent_id)).toBe(true);
+    expect(db.user).toMatchObject({ donation_total_cents: 1000, donation_count: 2 });
+  });
+
+  it('does not ask Stripe about a $0 invoice', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const invoice = renewalInvoice('evt_trial');
+    invoice.detail.data.object.amount_paid = 0;
+
+    await handleEventBridgeEvent(invoice);
+
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

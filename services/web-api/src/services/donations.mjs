@@ -826,37 +826,35 @@ function invoicePaymentIntentFromPayload(invoice) {
 /**
  * The payment intent that paid an invoice: from the event when it carries
  * one, else from Stripe's invoice payments (newer API versions leave
- * `payments` out of events). Null when it can't be found.
+ * `payments` out of events). Null only when Stripe answered and the invoice
+ * has no payment intent (a $0 invoice, or one paid outside Stripe). A failed
+ * lookup (network error, 429, 5xx, ...) throws, so the event is retried
+ * instead of losing the link its refunds need.
  */
-async function resolveInvoicePaymentIntent(invoice, correlationId) {
+async function resolveInvoicePaymentIntent(invoice) {
   const fromPayload = invoicePaymentIntentFromPayload(invoice);
-  if (fromPayload || !invoice.id || !process.env.STRIPE_SECRET_KEY) {
+  if (fromPayload || !invoice.id || Number(invoice.amount_paid ?? 0) === 0) {
     return fromPayload;
   }
 
+  const stripeSecretKey = requiredEnvVar('STRIPE_SECRET_KEY');
+  let response;
   try {
-    const response = await fetch(
+    response = await fetch(
       `https://api.stripe.com/v1/invoice_payments?invoice=${encodeURIComponent(invoice.id)}&limit=10`,
-      { headers: stripeHeaders(process.env.STRIPE_SECRET_KEY) }
+      { headers: stripeHeaders(stripeSecretKey) }
     );
-    if (!response.ok) {
-      throw new Error(`Stripe invoice payments lookup failed (${response.status})`);
-    }
-    const body = await response.json();
-    const payments = Array.isArray(body?.data) ? body.data : [];
-    const paid = payments.find((entry) => entry?.status === 'paid' && entry?.payment?.type === 'payment_intent')
-      ?? payments.find((entry) => entry?.payment?.type === 'payment_intent');
-    return stripeId(paid?.payment?.payment_intent);
   } catch (error) {
-    console.warn(JSON.stringify({
-      level: 'warn',
-      correlationId,
-      invoiceId: invoice.id,
-      message: 'Could not find the payment intent for an invoice',
-      error: error instanceof Error ? error.message : String(error)
-    }));
-    return null;
+    throw new Error(`Stripe invoice payments lookup failed: ${error instanceof Error ? error.message : String(error)}`);
   }
+  if (!response.ok) {
+    throw new Error(`Stripe invoice payments lookup failed (${response.status})`);
+  }
+  const body = await response.json();
+  const payments = Array.isArray(body?.data) ? body.data : [];
+  const paid = payments.find((entry) => entry?.status === 'paid' && entry?.payment?.type === 'payment_intent')
+    ?? payments.find((entry) => entry?.payment?.type === 'payment_intent');
+  return stripeId(paid?.payment?.payment_intent);
 }
 
 /**
@@ -869,7 +867,9 @@ async function resolveInvoicePaymentIntent(invoice, correlationId) {
  */
 async function linkFirstSubscriptionPayment(client, eventId, invoice, correlationId) {
   const subscriptionId = invoiceSubscriptionId(invoice);
-  const paymentIntentId = await resolveInvoicePaymentIntent(invoice, correlationId);
+  // Throws when Stripe can't be reached: the event is retried, and this
+  // handler records nothing until the link is known.
+  const paymentIntentId = subscriptionId ? await resolveInvoicePaymentIntent(invoice) : null;
   if (!subscriptionId || !paymentIntentId) {
     console.warn(JSON.stringify({
       level: 'warn',
@@ -951,7 +951,19 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
   const dedicationName = priorIdentity?.dedication_name ?? null;
   const tShirtPreference = user?.garden_club_t_shirt_preference ?? priorIdentity?.t_shirt_preference ?? null;
 
-  const invoicePaymentIntentId = await resolveInvoicePaymentIntent(object, correlationId);
+  // A renewal is a gift whether or not Stripe can say right now which
+  // payment intent paid it, so a failed lookup still records and announces
+  // it, then fails the event once that is done. The retry finds the row and
+  // fills in the payment intent (applying any refund already reported)
+  // without counting or announcing the gift again.
+  let invoicePaymentIntentId = null;
+  let lookupError = null;
+  try {
+    invoicePaymentIntentId = await resolveInvoicePaymentIntent(object);
+  } catch (error) {
+    lookupError = error;
+  }
+
   const inserted = await runInTransaction(client, async () => {
     if (invoicePaymentIntentId) {
       await lockPaymentIntent(client, invoicePaymentIntentId);
@@ -983,6 +995,29 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
     );
 
     if (insertResult.rowCount === 0) {
+      // Already recorded. An earlier attempt that couldn't look up the
+      // payment intent left it empty: fill it in now.
+      if (invoicePaymentIntentId && invoiceId) {
+        const repaired = await client.query(
+          `
+            update donation_events
+               set stripe_payment_intent_id = $2
+             where stripe_invoice_id = $1
+               and stripe_payment_intent_id is null
+          `,
+          [invoiceId, invoicePaymentIntentId]
+        );
+        if ((repaired.rowCount ?? 0) > 0) {
+          await reconcileDonationRefund(client, invoicePaymentIntentId);
+          console.info(JSON.stringify({
+            level: 'info',
+            correlationId,
+            eventId,
+            invoiceId,
+            message: 'Linked a recorded renewal to its payment intent'
+          }));
+        }
+      }
       return false;
     }
 
@@ -1009,24 +1044,34 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
   });
 
   // Not announced when already recorded, or refunded in full before it arrived.
-  if (!inserted) {
-    return;
+  if (inserted) {
+    await publishDonationCompletedEvent(
+      {
+        mode: 'recurring',
+        amountCents,
+        currency,
+        donorName,
+        donorEmail,
+        dedicationName,
+        tShirtPreference,
+        anonymous: false,
+        stripeInvoiceId: invoiceId
+      },
+      correlationId
+    );
   }
 
-  await publishDonationCompletedEvent(
-    {
-      mode: 'recurring',
-      amountCents,
-      currency,
-      donorName,
-      donorEmail,
-      dedicationName,
-      tShirtPreference,
-      anonymous: false,
-      stripeInvoiceId: invoiceId
-    },
-    correlationId
-  );
+  if (lookupError) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      eventId,
+      invoiceId,
+      message: 'Recorded a renewal but could not look up its payment intent; failing the event so it is retried',
+      error: lookupError instanceof Error ? lookupError.message : String(lookupError)
+    }));
+    throw lookupError;
+  }
 }
 
 async function setGardenClubStatusBySubscription(client, subscriptionId, nextStatus, cancelAt = null) {
