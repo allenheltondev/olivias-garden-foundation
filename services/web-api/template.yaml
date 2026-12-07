@@ -93,9 +93,8 @@ Globals:
         MEDIA_BUCKET_NAME: !ImportValue OGF-AssetsBucketName
         MEDIA_CDN_DOMAIN: !ImportValue OGF-AssetsPublicDomainName
         AVATAR_PROCESSING_EVENT_BUS_NAME: default
-        # Shared with okra-api, which creates it (services/okra-api/template.yaml)
-        # and signs each seed request's donationRef with it. Read at runtime, so
-        # this stack doesn't depend on okra-api's being deployed first.
+        # Shared SecureString provisioned outside both stacks. Okra API uses it
+        # to sign donationRefs and Web API reads it at runtime to verify them.
         SEED_REQUEST_REF_SIGNING_PARAMETER_NAME: !Sub '/ogf/okra/${EnvironmentName}/seed-request-ref-signing-key'
 
 Metadata:

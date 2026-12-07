@@ -90,6 +90,7 @@ Deploy stack (creates APIs plus media bucket/CloudFront):
 
 ```bash
 cd services/okra-api
+# Use the same EnvironmentName as Web API (dev, staging, prod, or pr).
 sam deploy --guided
 ```
 

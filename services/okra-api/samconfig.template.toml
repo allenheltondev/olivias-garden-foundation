@@ -7,7 +7,7 @@ s3_prefix = "ogf-okra-staging"
 region = "us-east-1"
 confirm_changeset = false
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "DatabaseUrl=__DATABASE_URL__ CiAdminUsername=__CI_ADMIN_USERNAME__ CiAdminPassword=__CI_ADMIN_PASSWORD__"
+parameter_overrides = "EnvironmentName=staging DatabaseUrl=__DATABASE_URL__ CiAdminUsername=__CI_ADMIN_USERNAME__ CiAdminPassword=__CI_ADMIN_PASSWORD__"
 
 [preview.deploy.parameters]
 stack_name = "__STACK_NAME_PREVIEW__"
@@ -16,7 +16,7 @@ s3_prefix = "__STACK_NAME_PREVIEW__"
 region = "us-east-1"
 confirm_changeset = false
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "DatabaseUrl=__DATABASE_URL__ CiAdminUsername=__CI_ADMIN_USERNAME__ CiAdminPassword=__CI_ADMIN_PASSWORD__"
+parameter_overrides = "EnvironmentName=pr DatabaseUrl=__DATABASE_URL__ CiAdminUsername=__CI_ADMIN_USERNAME__ CiAdminPassword=__CI_ADMIN_PASSWORD__"
 
 [prod.deploy.parameters]
 stack_name = "ogf-okra-prod"
@@ -25,4 +25,4 @@ s3_prefix = "ogf-okra-prod"
 region = "us-east-1"
 confirm_changeset = false
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "DatabaseUrl=__DATABASE_URL__ CiAdminUsername=__CI_ADMIN_USERNAME__ CiAdminPassword=__CI_ADMIN_PASSWORD__"
+parameter_overrides = "EnvironmentName=prod DatabaseUrl=__DATABASE_URL__ CiAdminUsername=__CI_ADMIN_USERNAME__ CiAdminPassword=__CI_ADMIN_PASSWORD__"

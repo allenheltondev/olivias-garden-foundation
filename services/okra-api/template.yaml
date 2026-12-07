@@ -3,6 +3,14 @@ Transform: AWS::Serverless-2016-10-31
 Description: Okra backend + media CDN (Node.js 24, SAM + esbuild)
 
 Parameters:
+  EnvironmentName:
+    Type: String
+    Description: Environment used for the Okra Parameter Store paths.
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+      - pr
   DatabaseUrl:
     Type: String
     Description: PostgreSQL connection string (e.g., from Neon)

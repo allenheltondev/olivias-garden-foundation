@@ -792,6 +792,7 @@ jobs:
         run: |
           sam build
           PARAM_OVERRIDES=(
+            "EnvironmentName=${{ env.ENVIRONMENT }}"
             "DatabaseUrl=$OKRA_DATABASE_URL"
             "CiAdminUsername=$OKRA_CI_ADMIN_USERNAME"
             "CiAdminPassword=$OKRA_CI_ADMIN_PASSWORD"
