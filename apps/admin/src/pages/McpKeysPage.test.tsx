@@ -201,8 +201,12 @@ describe('MCP setup helpers', () => {
   it('gives PowerShell steps that paste the key at a prompt, and POSIX steps', () => {
     const windows = setupSteps('windows', SERVER).map((s) => s.command ?? '').join('\n');
     expect(windows).toContain("Read-Host 'Paste your MCP key'");
-    expect(windows).toContain(`ogf-operator ${SERVER} --header "Authorization: Bearer $env:OGF_MCP_KEY"`);
+    // A single-quoted literal that no shell expands: the key is never a process
+    // argument, and Claude Code fills it in from OGF_MCP_KEY when it connects.
+    expect(windows).toContain(`ogf-operator ${SERVER} --header 'Authorization: Bearer \${OGF_MCP_KEY}'`);
+    expect(windows).not.toContain('$env:OGF_MCP_KEY');
     const unix = setupSteps('unix', SERVER).map((s) => s.command ?? '').join('\n');
-    expect(unix).toContain('--header "Authorization: Bearer $OGF_MCP_KEY"');
+    expect(unix).toContain("--header 'Authorization: Bearer ${OGF_MCP_KEY}'");
+    expect(unix).not.toContain('"Authorization: Bearer $OGF_MCP_KEY"');
   });
 });

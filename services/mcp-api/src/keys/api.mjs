@@ -13,14 +13,15 @@
  * REAUTH_WINDOW_SECONDS may mint (the token's auth_time). Older sessions get
  * 403 `reauth_required` and the admin app asks the person to sign in again.
  * A key always acts as the person who minted it, never someone else, and at
- * most MAX_ACTIVE_KEYS_PER_OPERATOR live keys per person are allowed.
+ * most MAX_LIVE_KEYS_PER_OPERATOR live keys per person are allowed (held
+ * atomically by the key store, so concurrent mints cannot overshoot it).
  */
 
 import { randomUUID } from 'node:crypto';
-import { AREAS, KeyError, listKeys, mintKey, revokeKey } from '../mcp/keys.mjs';
+import { AREAS, KeyError, KeyLimitError, MAX_LIVE_KEYS_PER_OPERATOR, listKeys, mintKey, revokeKey } from '../mcp/keys.mjs';
 
 export const REAUTH_WINDOW_SECONDS = 15 * 60;
-export const MAX_ACTIVE_KEYS_PER_OPERATOR = 5;
+export const MAX_ACTIVE_KEYS_PER_OPERATOR = MAX_LIVE_KEYS_PER_OPERATOR;
 const KEY_ID_SHAPE = /^[0-9a-f]{16}$/;
 const MAX_BODY_BYTES = 8 * 1024;
 
@@ -136,16 +137,6 @@ export function keysApi(deps) {
       );
     }
     const input = parseBody(body);
-    const active = (await listKeys(deps.keys)).filter(
-      (k) => k.operator?.sub === caller.sub && Date.parse(k.expiresAt) > now.getTime()
-    );
-    if (active.length >= MAX_ACTIVE_KEYS_PER_OPERATOR) {
-      throw new HttpError(
-        409,
-        'key_limit',
-        `You already have ${MAX_ACTIVE_KEYS_PER_OPERATOR} active keys. Revoke one you no longer use first.`
-      );
-    }
     let email;
     try {
       email = await deps.operators.emailOf(caller.username);
@@ -153,13 +144,26 @@ export function keysApi(deps) {
       logger.error?.(JSON.stringify({ level: 'ERROR', msg: 'Operator email lookup failed', correlationId, error: error?.message }));
       throw new HttpError(503, 'unavailable', 'Could not look up your account. Try again shortly.');
     }
-    const { key, info } = await mintKey(deps.keys, {
-      label: input.label,
-      scopes: Array.isArray(input.scopes) ? input.scopes : [],
-      operator: { sub: caller.sub, username: caller.username, email },
-      days: input.days === undefined ? undefined : input.days,
-      now
-    });
+    let minted;
+    try {
+      minted = await mintKey(deps.keys, {
+        label: input.label,
+        scopes: Array.isArray(input.scopes) ? input.scopes : [],
+        operator: { sub: caller.sub, username: caller.username, email },
+        days: input.days === undefined ? undefined : input.days,
+        now
+      });
+    } catch (error) {
+      if (error instanceof KeyLimitError) {
+        throw new HttpError(
+          409,
+          'key_limit',
+          `You already have ${MAX_ACTIVE_KEYS_PER_OPERATOR} active keys. Revoke one you no longer use first.`
+        );
+      }
+      throw error;
+    }
+    const { key, info } = minted;
     logger.info?.(JSON.stringify({
       level: 'INFO',
       msg: 'MCP key minted from admin app',

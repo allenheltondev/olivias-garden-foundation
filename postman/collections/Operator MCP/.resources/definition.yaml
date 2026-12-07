@@ -10,8 +10,11 @@ description: |-
   (npm run mcp:keys -w services/mcp-api -- create --env staging ...).
 
   The Keys folder covers the admin app's key endpoints at {{mcpUrl}}/keys.
-  Its refusals need no session and always run; List Keys runs only when
-  `adminAccessToken` is set to an admin's Cognito access token.
+  Its refusals need no session and always run. With `adminAccessToken` (staging
+  CI signs its CI admin in just before the run) it runs the whole admin flow:
+  list, mint a one-day read-only key, use it against the MCP server, revoke it,
+  and check the revoked key is refused. `requireAdminFlow=true` (set in CI)
+  fails the run instead of skipping that flow when there is no token.
 variables:
   - key: mcpUrl
     value: 'https://api.example.com/mcp'
@@ -24,4 +27,13 @@ variables:
     description: MCP protocol revision the server serves
   - key: adminAccessToken
     value: ''
-    description: Optional admin Cognito access token; without one List Keys is skipped
+    description: Admin Cognito access token from a recent sign-in; without one the admin key flow is skipped
+  - key: requireAdminFlow
+    value: 'false'
+    description: When true, a missing adminAccessToken fails the admin key flow instead of skipping it
+  - key: mintedMcpKey
+    value: ''
+    description: Set by Mint Key for the requests after it
+  - key: mintedKeyId
+    value: ''
+    description: Set by Mint Key for Revoke Minted Key

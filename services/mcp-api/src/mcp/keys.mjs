@@ -38,6 +38,16 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export class KeyError extends Error {}
 
+/** Minting would give an operator more live keys than the limit allows. */
+export class KeyLimitError extends KeyError {}
+
+/**
+ * Live keys one operator may hold. Enforced by the store atomically (a key
+ * takes one of this many per-operator slots in the same write), so
+ * concurrent mints cannot overshoot it.
+ */
+export const MAX_LIVE_KEYS_PER_OPERATOR = 5;
+
 function hashSecret(secret) {
   return createHash('sha256').update(secret).digest('hex');
 }
@@ -59,6 +69,7 @@ export function expandScopes(scopes) {
 export function publicInfo(record) {
   const info = { ...record };
   delete info.secretHash;
+  delete info.slot;
   return info;
 }
 
@@ -112,7 +123,9 @@ export async function mintKey(store, input) {
     expiresAt: new Date(now.getTime() + days * 86_400_000).toISOString(),
     lastUsedAt: null
   };
-  await store.create(record);
+  // A key takes one of its operator's slots, atomically with being written,
+  // so the per-operator limit holds under concurrent mints.
+  await store.createWithinLimit(record, { owner: operator.sub, limit: MAX_LIVE_KEYS_PER_OPERATOR, now });
   return { key: `${KEY_PREFIX}${id}.${secret}`, info: publicInfo(record) };
 }
 
@@ -160,6 +173,19 @@ export function bearerKey(header) {
 export class MemoryKeyStore {
   constructor() {
     this.rows = new Map();
+    // `${owner}#${n}` -> { keyId, expiresAt }, as DynamoKeyStore's SLOT# items.
+    this.slots = new Map();
+  }
+  async createWithinLimit(record, { owner, limit, now }) {
+    if (this.rows.has(record.id)) throw new KeyError('id taken');
+    for (let n = 0; n < limit; n += 1) {
+      const slot = this.slots.get(`${owner}#${n}`);
+      if (slot && Date.parse(slot.expiresAt) > now.getTime()) continue;
+      this.slots.set(`${owner}#${n}`, { keyId: record.id, expiresAt: record.expiresAt });
+      this.rows.set(record.id, structuredClone({ ...record, slot: n }));
+      return;
+    }
+    throw new KeyLimitError(`An operator may hold at most ${limit} live keys. Revoke one first.`);
   }
   async get(id) {
     const row = this.rows.get(id);
@@ -173,6 +199,10 @@ export class MemoryKeyStore {
     return [...this.rows.values()].map((r) => structuredClone(r));
   }
   async delete(id) {
+    const row = this.rows.get(id);
+    if (!row) return false;
+    const slotKey = `${row.operator?.sub}#${row.slot}`;
+    if (row.slot !== undefined && this.slots.get(slotKey)?.keyId === id) this.slots.delete(slotKey);
     return this.rows.delete(id);
   }
   async touch(id, at) {

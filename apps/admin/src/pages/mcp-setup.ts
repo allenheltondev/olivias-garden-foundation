@@ -41,16 +41,22 @@ export interface SetupStep {
 }
 
 /**
- * How to connect Claude Code. The key never appears in a command: it is pasted
- * at a prompt (or into a shell profile), so it stays out of shell history, and
- * every command reads it from OGF_MCP_KEY, which the repository's .mcp.json uses too.
+ * How to connect Claude Code. The key is pasted at a prompt (or into a shell
+ * profile), so it stays out of shell history. After that no command carries
+ * it: the header is passed as the literal text `${OGF_MCP_KEY}` in single
+ * quotes, which neither PowerShell nor a POSIX shell expands, so the key is
+ * never a process argument and never written to Claude Code's settings.
+ * Claude Code expands the reference each time it connects, as it does for the
+ * repository's .mcp.json.
  */
+export const HEADER_WITH_ENV_REFERENCE = "'Authorization: Bearer ${OGF_MCP_KEY}'";
 export function setupSteps(platform: SetupPlatform, serverUrl: string): SetupStep[] {
   if (platform === 'windows') {
     return [
       {
         title: 'Save the key as a user environment variable',
-        detail: 'Run this in PowerShell and paste the key when asked. Pasting at the prompt keeps it out of your command history.',
+        detail:
+          'Run this in PowerShell and paste the key when asked. Pasting at the prompt keeps it out of your command history. The variable is stored unencrypted in your Windows user settings, where programs running as you can read it.',
         command: "[Environment]::SetEnvironmentVariable('OGF_MCP_KEY', (Read-Host 'Paste your MCP key'), 'User')",
       },
       {
@@ -63,15 +69,17 @@ export function setupSteps(platform: SetupPlatform, serverUrl: string): SetupSte
       },
       {
         title: 'Anywhere else',
-        detail: 'Add the server for your user. The key is stored in your Claude Code settings.',
-        command: `claude mcp add --transport http --scope user ogf-operator ${serverUrl} --header "Authorization: Bearer $env:OGF_MCP_KEY"`,
+        detail:
+          'Add the server for your user. Keep the single quotes: Claude Code stores ${OGF_MCP_KEY} by name and fills in the key each time it connects, so the key never appears in the command or in its settings.',
+        command: `claude mcp add --transport http --scope user ogf-operator ${serverUrl} --header ${HEADER_WITH_ENV_REFERENCE}`,
       },
     ];
   }
   return [
     {
       title: 'Save the key in your shell profile',
-      detail: 'Add this line to ~/.zshrc or ~/.bashrc, with your key in place of the placeholder, then open a new terminal.',
+      detail:
+        'Add this line to ~/.zshrc or ~/.bashrc with a text editor, with your key in place of the placeholder, then open a new terminal. The file holds the key unencrypted, so keep it readable only by you.',
       command: "export OGF_MCP_KEY='ogfmcp_…'",
     },
     {
@@ -80,8 +88,9 @@ export function setupSteps(platform: SetupPlatform, serverUrl: string): SetupSte
     },
     {
       title: 'Anywhere else',
-      detail: 'Add the server for your user. The key is stored in your Claude Code settings.',
-      command: `claude mcp add --transport http --scope user ogf-operator ${serverUrl} --header "Authorization: Bearer $OGF_MCP_KEY"`,
+      detail:
+        'Add the server for your user. Keep the single quotes: Claude Code stores ${OGF_MCP_KEY} by name and fills in the key each time it connects, so the key never appears in the command or in its settings.',
+      command: `claude mcp add --transport http --scope user ogf-operator ${serverUrl} --header ${HEADER_WITH_ENV_REFERENCE}`,
     },
   ];
 }

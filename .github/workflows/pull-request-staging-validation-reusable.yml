@@ -882,10 +882,25 @@ jobs:
             --output text 2>/dev/null || echo "")
           echo "url=$STORE_API_URL" >> $GITHUB_OUTPUT
 
+      # Staging has no shared API domain, so the admin app can't derive the
+      # MCP keys URL from the admin API's; read it from the MCP stack. Empty
+      # (the page says keys aren't available) until that stack has deployed it.
+      - name: Get operator MCP keys URL
+        id: get-mcp-keys-url
+        run: |
+          MCP_KEYS_URL=$(aws cloudformation describe-stacks \
+            --stack-name "ogf-mcp-staging" \
+            --region "${{ env.AWS_REGION }}" \
+            --query "Stacks[0].Outputs[?OutputKey=='McpKeysUrl'].OutputValue | [0]" \
+            --output text 2>/dev/null || echo "")
+          if [ "$MCP_KEYS_URL" = "None" ]; then MCP_KEYS_URL=""; fi
+          echo "url=$MCP_KEYS_URL" >> $GITHUB_OUTPUT
+
       - name: Create admin environment file
         working-directory: apps/admin
         run: |
           cat > .env << EOF
+          VITE_MCP_KEYS_URL=${{ steps.get-mcp-keys-url.outputs.url }}
           VITE_USER_POOL_ID=${{ needs.deploy-staging-admin-backend.outputs.user-pool-id }}
           VITE_USER_POOL_CLIENT_ID=${{ needs.deploy-staging-admin-backend.outputs.user-pool-client-id }}
           VITE_USER_POOL_DOMAIN=${{ needs.deploy-staging-admin-backend.outputs.user-pool-domain }}
@@ -1627,19 +1642,66 @@ jobs:
     runs-on: ubuntu-latest
     needs: [deploy-staging-mcp]
     if: always() && !cancelled() && needs.deploy-staging-mcp.result == 'success'
+    environment:
+      name: staging
+    env:
+      AWS_REGION: us-east-1
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4.3.1
+        with:
+          role-to-assume: ${{ secrets.aws_staging_role_arn }}
+          role-session-name: GitHubActions-MCP-Postman-PR-${{ inputs.pr_number }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # A real Cognito sign-in of the CI admin (okra's CiAuthTokenFunction),
+      # made just now, so the Keys folder can mint (which needs a recent
+      # sign-in), use the key against the MCP server, and revoke it.
+      - name: Mint CI admin token
+        id: admin-token
+        run: |
+          CI_AUTH_TOKEN_FUNCTION=$(aws cloudformation describe-stacks \
+            --stack-name "ogf-okra-staging" \
+            --region "${{ env.AWS_REGION }}" \
+            --query "Stacks[0].Outputs[?OutputKey=='CiAuthTokenFunctionName'].OutputValue | [0]" \
+            --output text)
+          if [ -z "$CI_AUTH_TOKEN_FUNCTION" ] || [ "$CI_AUTH_TOKEN_FUNCTION" = "None" ]; then
+            echo "CiAuthTokenFunctionName output missing from ogf-okra-staging."
+            exit 1
+          fi
+
+          aws lambda invoke \
+            --function-name "$CI_AUTH_TOKEN_FUNCTION" \
+            --payload '{}' \
+            --cli-binary-format raw-in-base64-out \
+            ci-admin-token-response.json > /dev/null
+
+          TOKEN=$(jq -r '.accessToken // empty' ci-admin-token-response.json)
+          rm -f ci-admin-token-response.json
+          if [ -z "$TOKEN" ]; then
+            echo "No accessToken from $CI_AUTH_TOKEN_FUNCTION."
+            exit 1
+          fi
+
+          echo "::add-mask::$TOKEN"
+          echo "admin-token=$TOKEN" >> "$GITHUB_OUTPUT"
+
       - name: Setup Postman CLI
         uses: ./.github/actions/setup-postman-cli
 
       - name: Run Operator MCP collection
+        env:
+          ADMIN_ACCESS_TOKEN: ${{ steps.admin-token.outputs.admin-token }}
         run: |
           set -o pipefail
           postman collection run "postman/collections/Operator MCP" \
             --env-var "mcpUrl=${{ needs.deploy-staging-mcp.outputs.mcp-url }}" \
+            --env-var "adminAccessToken=$ADMIN_ACCESS_TOKEN" \
+            --env-var "requireAdminFlow=true" \
             | tee /tmp/mcp-postman.txt
           if grep -qE "^\|[[:space:]]+requests[[:space:]]+\|[[:space:]]+0[[:space:]]+\|" /tmp/mcp-postman.txt; then
             echo "The Operator MCP collection executed zero requests."

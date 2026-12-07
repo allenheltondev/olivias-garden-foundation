@@ -1,0 +1,42 @@
+$kind: http-request
+name: Revoked Key Is Refused
+description: |-
+  Right after revoking, the MCP server refuses the key, the same way as any key that is not live.
+method: POST
+url: '{{mcpUrl}}'
+order: 3090
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Accept
+    value: 'application/json, text/event-stream'
+  - key: MCP-Protocol-Version
+    value: '{{protocolVersion}}'
+  - key: Mcp-Method
+    value: tools/list
+  - key: Authorization
+    value: 'Bearer {{mintedMcpKey}}'
+body:
+  type: json
+  content: |-
+    {"jsonrpc": "2.0", "id": 32, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "{{protocolVersion}}", "io.modelcontextprotocol/clientCapabilities": {}}}}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("adminAccessToken") || !pm.variables.get("mintedMcpKey")) {
+          if (String(pm.variables.get("requireAdminFlow")) === "true") {
+              throw new Error("The minted key is missing: Mint Key did not succeed.");
+          }
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.response.to.have.status(401);
+      });
+
+      pm.test("Says a live key is required", function () {
+          pm.expect(pm.response.json().error.message).to.contain("ogfmcp_");
+      });

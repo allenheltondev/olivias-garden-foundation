@@ -49,10 +49,15 @@ else is affected. Check it with `claude mcp list`, then ask *"whoami"*.
 **Anywhere else**, add it yourself:
 
 ```bash
-# Claude Code, outside this repository (PowerShell: $env:OGF_MCP_KEY)
+# Claude Code, outside this repository (the same in PowerShell)
 claude mcp add --transport http --scope user ogf-operator https://api.<domain>/mcp \
-  --header "Authorization: Bearer $OGF_MCP_KEY"
+  --header 'Authorization: Bearer ${OGF_MCP_KEY}'
 ```
+
+Keep the single quotes. Neither shell expands `${OGF_MCP_KEY}` inside them, so
+the key is never a process argument and is never written to `~/.claude.json`.
+Claude Code stores the reference by name and expands it from the environment
+each time it connects, as it does for `.mcp.json`.
 
 The admin app's AI assistant page shows these same steps, for Windows or
 macOS/Linux, right after it creates a key.
@@ -92,16 +97,22 @@ reading:
   renewed by the hosted UI without a password; that still counts.)
 - **Only as yourself.** The key's operator is the caller (sub and username from
   the token, email from Cognito); the request body cannot name anyone else.
-- **At most 5 live keys per admin.** Expired keys don't count.
+- **At most 5 live keys per admin**, held atomically. Each admin has five slot
+  items in the keys table (`SLOT#<sub>#<n>`, holding the key id and its
+  expiry). A mint claims a slot that is free or whose key has expired, in the
+  same transaction that writes the key, so concurrent mints cannot get past
+  the limit. Revoking frees the slot. The CLI mints through the same slots.
+  Keys minted before slots existed don't count.
 
 `KeysFunction` is separate from the MCP server's function: it may write the
 keys table, which the MCP server's role may only read, and has no other
 permissions than that table and looking the caller up in Cognito.
 
-The page works where the admin API is on the shared domain
-(`https://api.<domain>/admin`), from which it derives the keys URL;
-`VITE_MCP_KEYS_URL` sets it explicitly. Elsewhere (staging's execute-api URLs)
-it says keys aren't available there; use the CLI.
+The page derives the keys URL from the admin API's shared-domain URL
+(`https://api.<domain>/admin`), as on prod. `VITE_MCP_KEYS_URL` sets it
+explicitly: staging's admin build reads it from the `McpKeysUrl` output of
+`ogf-mcp-staging`, since staging's execute-api URLs leave nothing to derive.
+Without either, the page says keys aren't available; use the CLI.
 
 ### From the command line
 
@@ -307,7 +318,14 @@ script deletes such a stack (it holds nothing) and creates it again.
   without a live key is refused the same way) runs on every staging validation.
   The Tools folder runs only when `mcpKey` is set to a live staging key. The
   Keys folder pins that the admin app's key endpoints refuse every request
-  without an admin session and answer CORS preflights; its List Keys request
-  runs only when `adminAccessToken` is set.
+  without an admin session and answer CORS preflights. In staging validation
+  it also runs the real admin flow: CI signs its CI admin in through okra's
+  `CiAuthTokenFunction` just before the run (a fresh Cognito sign-in), then
+  lists keys, mints a one-day read-only key, calls whoami and tools/list with
+  it, revokes it, and checks the revoked key is refused. `requireAdminFlow=true`
+  makes a missing token a failure rather than a skip.
+- Key limit under concurrency: `test/dynamo-keys.test.mjs` races mints against
+  `DynamoKeyStore` with a DynamoDB double that interleaves requests and applies
+  condition expressions and transactions atomically.
 - Admin app: `apps/admin/src/pages/McpKeysPage.test.tsx` (minting, the one-time
   key, re-sign-in, limits, revoking, setup steps).

@@ -1,0 +1,51 @@
+$kind: http-request
+name: Mint Key
+description: |-
+  The CI admin mints a one-day, read-only key. The key comes back once, with the server address; the info never carries a hash.
+method: POST
+url: '{{mcpKeysUrl}}'
+order: 3060
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Authorization
+    value: 'Bearer {{adminAccessToken}}'
+body:
+  type: json
+  content: |-
+    {"label": "postman ci", "scopes": ["all:read"], "days": 1}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+      if (!pm.variables.get("adminAccessToken")) {
+          if (String(pm.variables.get("requireAdminFlow")) === "true") {
+              throw new Error("requireAdminFlow is set but adminAccessToken is empty.");
+          }
+          console.log("adminAccessToken not set; skipping the authenticated keys flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Returns the key once, as the caller, read only", function () {
+          pm.expect(body.key).to.match(/^ogfmcp_[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/);
+          pm.expect(body.serverUrl).to.be.a("string").that.is.not.empty;
+          pm.expect(body.info.mine).to.eql(true);
+          pm.expect(body.info.label).to.eql("postman ci");
+          pm.expect(body.info.scopes).to.eql(["content:read", "queues:read", "reports:read", "store:read", "workshops:read"]);
+          pm.expect(body.info).to.not.have.property("secretHash");
+      });
+
+      if (pm.response.code === 201) {
+          pm.collectionVariables.set("mintedMcpKey", body.key);
+          pm.collectionVariables.set("mintedKeyId", body.info.id);
+      }
