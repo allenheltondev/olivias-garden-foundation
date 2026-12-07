@@ -1,5 +1,3 @@
-import { okraPlantingWindow } from './planting.mjs';
-
 function truncate(text, limit) {
   if (typeof text !== 'string') return null;
   const normalized = text.trim();
@@ -98,42 +96,38 @@ function renderOkraSubmissionCreated(detail) {
   };
 }
 
-const HEARD_ABOUT_US_LABELS = {
-  search: 'Online search',
-  social_media: 'Social media',
-  friend_or_family: 'Friend or family',
-  news_or_blog: 'News article or blog',
-  event: 'Event or farmers market',
-  school_or_community_group: 'School or community group',
-  other: 'Other'
-};
+function renderSeedRequestCreated(detail) {
+  // Preserve the Activity event; operators work the request in the admin queue.
+  return { summary: `New seed request from ${detail.name ?? 'unknown'}`, slack: null };
+}
 
-function renderSeedRequestCreated(detail, context = {}) {
-  const lines = ['*:clipboard: New okra seed request*'];
-  lines.push(`Name: ${detail.name ?? 'Unknown'}`);
-  lines.push(`Email: ${detail.email ?? 'Unknown'}`);
-  if (detail.fulfillmentMethod === 'mail') {
-    const a = detail.shippingAddress ?? {};
-    const addressLine = [a.line1, a.line2].filter(Boolean).join(', ');
-    lines.push('Fulfillment: Mail');
-    lines.push(`Address: ${addressLine}, ${a.city}, ${a.region} ${a.postalCode}, ${a.country}`);
-    if (context.hardinessZone) {
-      lines.push(`Hardiness zone: ${context.hardinessZone}`);
-      const window = okraPlantingWindow(context.hardinessZone);
-      if (window) lines.push(`Clemson Spineless okra planting: ${window}`);
-    }
-  } else {
-    lines.push('Fulfillment: In-person exchange');
-    if (detail.visitDetails?.approximateDate) lines.push(`Visiting: ${detail.visitDetails.approximateDate}`);
-    if (detail.visitDetails?.notes) lines.push(`Notes: ${detail.visitDetails.notes}`);
-  }
-  if (detail.heardAboutUs) {
-    lines.push(`Heard about us: ${HEARD_ABOUT_US_LABELS[detail.heardAboutUs] ?? detail.heardAboutUs}`);
-  }
-  if (detail.message) lines.push(`Message: ${detail.message}`);
+const seedDigestTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+});
 
+function renderSeedRequestDigest(detail) {
+  const { windowStart, windowEnd, newRequests, openBacklog, unknownReferrer } = detail;
+  const start = Date.parse(windowStart);
+  const end = Date.parse(windowEnd);
+  const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end ||
+      !isCount(newRequests) || !isCount(openBacklog) || !isCount(unknownReferrer)) return null;
+
+  const lines = [
+    '*Okra seed request digest*',
+    `${seedDigestTime.format(start)} to ${seedDigestTime.format(end)} Central`,
+    `New requests: *${newRequests}* · Open backlog: *${openBacklog}*`
+  ];
+  const top = Array.isArray(detail.topReferrers) ? detail.topReferrers
+    .filter((row) => isCount(row?.count) && typeof row?.host === 'string' &&
+      row.host.length <= 253 && /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(row.host))
+    .slice(0, 5) : [];
+  if (top.length) lines.push('Top referrers: ' + top.map(({ host, count }) => `\`${host}\` (${count})`).join(', '));
+  if (unknownReferrer) lines.push(`No referrer recorded: ${unknownReferrer}`);
+  const queueUrl = adminUrl('/seed-requests');
+  if (queueUrl) lines.push(`<${queueUrl}|Open the seed request queue>`);
   return {
-    summary: `New seed request from ${detail.name ?? 'unknown'}`,
+    summary: `Okra seed digest: ${newRequests} new, ${openBacklog} open`,
     slack: { text: lines.join('\n') }
   };
 }
@@ -322,6 +316,7 @@ function renderApiAccessDecided(approved) {
 const renderers = new Map([
   ['okra.submissions|submission.created', renderOkraSubmissionCreated],
   ['okra.seed-requests|seed-request.created', renderSeedRequestCreated],
+  ['okra.seed-requests|seed-request.digest', renderSeedRequestDigest],
   ['ogf.donations|donation.completed', renderDonationCompleted],
   ['ogf.donations|garden-club.cancellation_scheduled', renderGardenClubCancellationScheduled],
   ['ogf.donations|garden-club.cancellation_reverted', renderGardenClubCancellationReverted],

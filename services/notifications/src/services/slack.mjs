@@ -45,3 +45,25 @@ export async function postToSlack(webhookUrl, payload, { correlationId, source, 
     }));
   }
 }
+
+
+// Unlike ordinary activity alerts, a digest has a durable delivery record.
+// Propagate failures so Lambda's bounded asynchronous retries can resume it.
+export async function postSlackDigest(webhookUrl, payload) {
+  if (!webhookUrl?.trim()) throw new Error('Slack digest webhook is not configured');
+
+  let response;
+  try {
+    response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000)
+    });
+  } catch {
+    // The webhook may have accepted the payload before the response was lost.
+    // Retry within the attempt limit; Slack does not supply an idempotency key.
+    throw new Error('Slack digest delivery outcome unknown');
+  }
+  if (!response.ok) throw new Error(`Slack digest webhook returned HTTP ${response.status}`);
+}

@@ -34,6 +34,7 @@ Parameters:
     Description: Deprecated. Slack notifications now flow through services/notifications. Retained so existing CI parameter overrides keep deploying.
 
 Conditions:
+  DeploySeedRequestDigest: !Equals [!Ref EnvironmentName, prod]
   DeploySharedApiBasePathMapping: !Not [!Equals [!Ref DomainName, '']]
 
 Globals:
@@ -320,6 +321,48 @@ Resources:
             RestApiId: !Ref AdminApiGateway
             Path: /
             Method: ANY
+
+  SeedRequestDigestFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeploySeedRequestDigest
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        <<: *esbuild-properties
+        EntryPoints:
+          - src/handlers/seed-request-digest.mjs
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/seed-request-digest.handler
+      Description: Sends twice-daily aggregated seed request statistics for Slack.
+      Architectures:
+        - arm64
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: dynamodb:Scan
+              Resource: !GetAtt SeedRequestsTable.Arn
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default'
+              Condition:
+                StringEquals:
+                  events:source: okra.seed-requests
+                  events:detail-type: seed-request.digest
+      Events:
+        DigestSchedule:
+          Type: Schedule
+          Properties:
+            # Both UTC offsets for 9 a.m. and 4 p.m. America/Chicago. The
+            # handler filters the inactive hours and allows 2 minutes for
+            # requests near the boundary to become visible.
+            Schedule: 'cron(2 14,15,21,22 * * ? *)'
 
   SeedRequestAddressCheckFunction:
     Type: AWS::Serverless::Function

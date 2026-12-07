@@ -1,5 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 let cachedClient = null;
 
@@ -49,5 +49,54 @@ export async function putActivityEvent({ eventId, source, detailType, occurredAt
     TableName: getTableName(),
     Item: item,
     ConditionExpression: 'attribute_not_exists(pk)'
+  }));
+}
+
+
+const DIGEST_MAX_ATTEMPTS = 3;
+// Exceeds the consumer's 10-second timeout and expires before Lambda's
+// first asynchronous retry (normally one minute later).
+const DIGEST_LEASE_MS = 30_000;
+
+function digestDeliveryKey(windowEnd) {
+  return { pk: 'NOTIFICATION_DELIVERY', sk: `okra-seed-digest#${windowEnd}` };
+}
+
+export async function claimDigestDelivery(windowEnd) {
+  const now = Date.now();
+  const leaseUntil = now + DIGEST_LEASE_MS;
+  try {
+    const result = await getDocClient().send(new UpdateCommand({
+      TableName: getTableName(),
+      Key: digestDeliveryKey(windowEnd),
+      UpdateExpression: 'SET #state = :sending, leaseUntil = :lease, expiresAt = :ttl ADD attempts :one',
+      ConditionExpression: 'attribute_not_exists(#state) OR (attempts < :max AND (#state = :pending OR (#state = :sending AND leaseUntil <= :now)))',
+      ExpressionAttributeNames: { '#state': 'deliveryState' },
+      ExpressionAttributeValues: {
+        ':sending': 'sending',
+        ':pending': 'pending',
+        ':lease': leaseUntil,
+        ':now': now,
+        ':ttl': ttlSeconds(windowEnd),
+        ':one': 1,
+        ':max': DIGEST_MAX_ATTEMPTS
+      },
+      ReturnValues: 'ALL_NEW'
+    }));
+    return { leaseUntil, atLimit: result.Attributes.attempts >= DIGEST_MAX_ATTEMPTS };
+  } catch (error) {
+    if (error?.name === 'ConditionalCheckFailedException') return null;
+    throw error;
+  }
+}
+
+export async function finishDigestDelivery(windowEnd, leaseUntil, state) {
+  await getDocClient().send(new UpdateCommand({
+    TableName: getTableName(),
+    Key: digestDeliveryKey(windowEnd),
+    UpdateExpression: 'SET #state = :state REMOVE leaseUntil',
+    ConditionExpression: '#state = :sending AND leaseUntil = :lease',
+    ExpressionAttributeNames: { '#state': 'deliveryState' },
+    ExpressionAttributeValues: { ':state': state, ':sending': 'sending', ':lease': leaseUntil }
   }));
 }

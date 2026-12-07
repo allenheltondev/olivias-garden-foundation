@@ -90,42 +90,78 @@ describe('consumer handler', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://hooks.slack.test/contact');
   });
 
-  it('enriches mailed seed requests in Slack with hardiness zone and okra window, and still posts if the lookup fails', async () => {
+  it('records each seed request without posting to Slack', async () => {
     ddbSendMock.mockResolvedValue({});
-    const seedEvent = {
+    await handler({
       id: 'seed-1',
       source: 'okra.seed-requests',
       'detail-type': 'seed-request.created',
       time: '2026-04-27T15:00:00Z',
+      detail: { name: 'Olivia', fulfillmentMethod: 'mail' }
+    });
+
+    expect(ddbSendMock.mock.calls[0][0].input.Item.summary).toBe('New seed request from Olivia');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  function digestEvent(id = 'digest-1') {
+    return {
+      id,
+      source: 'okra.seed-requests',
+      'detail-type': 'seed-request.digest',
       detail: {
-        name: 'Olivia',
-        email: 'olivia@example.com',
-        fulfillmentMethod: 'mail',
-        shippingAddress: { line1: '1 Main', city: 'Austin', region: 'TX', postalCode: '73301', country: 'US' }
+        windowStart: '2026-04-26T21:00:00.000Z', windowEnd: '2026-04-27T14:00:00.000Z',
+        newRequests: 8, openBacklog: 32, unknownReferrer: 3,
+        topReferrers: [{ host: 'google.com', count: 5 }]
       }
     };
+  }
 
-    fetchMock.mockImplementation(async (url) => (
-      String(url).startsWith('https://phzmapi.org/')
-        ? { ok: true, json: async () => ({ zone: '8b' }) }
-        : { ok: true }
-    ));
-    await handler(seedEvent);
-    const slackCall = fetchMock.mock.calls.find(([url]) => url === 'https://hooks.slack.test/general');
-    const body = JSON.parse(slackCall[1].body);
-    expect(body.text).toContain('Hardiness zone: 8b');
-    expect(body.text).toContain('Clemson Spineless okra planting: early April to early June');
-    // The enrichment is Slack-only and is not stored with the activity event.
-    expect(JSON.stringify(ddbSendMock.mock.calls[0][0].input.Item)).not.toContain('8b');
+  function conditionalFailure() {
+    return Object.assign(new Error('conditional check failed'), { name: 'ConditionalCheckFailedException' });
+  }
 
-    fetchMock.mockReset();
-    fetchMock.mockImplementation(async (url) => {
-      if (String(url).startsWith('https://phzmapi.org/')) throw new Error('down');
-      return { ok: true };
-    });
-    await handler({ ...seedEvent, id: 'seed-2' });
-    const fallback = fetchMock.mock.calls.find(([url]) => url === 'https://hooks.slack.test/general');
-    expect(JSON.parse(fallback[1].body).text).not.toContain('Hardiness zone');
+  it('retries a failed Slack delivery even when the digest Activity row already exists', async () => {
+    ddbSendMock
+      .mockResolvedValueOnce({}) // first Activity write
+      .mockResolvedValueOnce({ Attributes: { attempts: 1 } })
+      .mockResolvedValueOnce({}) // mark pending
+      .mockRejectedValueOnce(conditionalFailure()) // duplicate Activity write
+      .mockResolvedValueOnce({ Attributes: { attempts: 2 } })
+      .mockResolvedValueOnce({}) // mark sent
+      .mockRejectedValueOnce(conditionalFailure()) // another duplicate Activity write
+      .mockRejectedValueOnce(conditionalFailure()); // no claim for sent state
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce({ ok: true });
+
+    await expect(handler(digestEvent())).rejects.toThrow('HTTP 503');
+    await handler(digestEvent('eventbridge-retry'));
+    await handler(digestEvent('republish-after-success'));
+
+    const calls = ddbSendMock.mock.calls.map(([call]) => call.input);
+    expect(calls[0].Item.sk).toBe(calls[3].Item.sk);
+    expect(calls[1].Key).toEqual({ pk: 'NOTIFICATION_DELIVERY', sk: 'okra-seed-digest#2026-04-27T14:00:00.000Z' });
+    expect(calls[1].ConditionExpression).toContain('leaseUntil <= :now');
+    expect(calls[1].ExpressionAttributeValues[':max']).toBe(3);
+    expect(calls[2].ExpressionAttributeValues[':state']).toBe('pending');
+    expect(calls[5].ExpressionAttributeValues[':state']).toBe('sent');
+    expect(calls[5].ExpressionAttributeValues[':lease']).toBe(calls[4].ExpressionAttributeValues[':lease']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).text).toContain('New requests: *8*');
+  });
+
+  it('marks the last ambiguous webhook failure terminal, without exposing its HTTP error', async () => {
+    ddbSendMock
+      .mockRejectedValueOnce(conditionalFailure())
+      .mockResolvedValueOnce({ Attributes: { attempts: 3 } })
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(conditionalFailure())
+      .mockRejectedValueOnce(conditionalFailure());
+    fetchMock.mockRejectedValue(new Error('sensitive transport detail'));
+
+    await expect(handler(digestEvent())).rejects.toThrow('Slack digest delivery outcome unknown');
+    expect(ddbSendMock.mock.calls[2][0].input.ExpressionAttributeValues[':state']).toBe('failed');
+    await handler(digestEvent('duplicate-terminal'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('skips DDB write and Slack for events with no registered renderer', async () => {
