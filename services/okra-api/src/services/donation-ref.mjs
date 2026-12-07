@@ -11,7 +11,7 @@
  * seed-request-ref.mjs); keep the two in step.
  */
 import { createHmac, randomBytes } from 'node:crypto';
-import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 const TAG_CONTEXT = 'seed-request-ref:v1:';
 
@@ -30,17 +30,20 @@ let cachedKey = null;
 
 /**
  * The signing key: SEED_REQUEST_REF_SIGNING_KEY if set (local runs, tests),
- * else the secret named by SEED_REQUEST_REF_SIGNING_SECRET_ID, read once per
+ * else the SecureString parameter named by SEED_REQUEST_REF_SIGNING_PARAMETER_NAME, read once per
  * container. Never throws: without a key the request is stored without a ref.
  */
 export async function getDonationRefKey({ env = process.env, client } = {}) {
   if (env.SEED_REQUEST_REF_SIGNING_KEY) return env.SEED_REQUEST_REF_SIGNING_KEY;
-  const secretId = env.SEED_REQUEST_REF_SIGNING_SECRET_ID;
-  if (!secretId) return undefined;
+  const parameterName = env.SEED_REQUEST_REF_SIGNING_PARAMETER_NAME;
+  if (!parameterName) return undefined;
   if (!cachedKey) {
-    cachedKey = (client ?? new SecretsManagerClient({}))
-      .send(new GetSecretValueCommand({ SecretId: secretId }))
-      .then((out) => out.SecretString || undefined)
+    cachedKey = (client ?? new SSMClient({}))
+      .send(new GetParameterCommand({ Name: parameterName, WithDecryption: true }))
+      .then((out) => {
+        if (!out.Parameter?.Value) throw new Error('empty parameter');
+        return out.Parameter.Value;
+      })
       .catch((error) => {
         cachedKey = null;
         console.error(JSON.stringify({

@@ -3,6 +3,14 @@ Transform: AWS::Serverless-2016-10-31
 Description: Okra backend + media CDN (Node.js 24, SAM + esbuild)
 
 Parameters:
+  EnvironmentName:
+    Type: String
+    Description: Environment used for the Okra Parameter Store paths.
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+      - pr
   DatabaseUrl:
     Type: String
     Description: PostgreSQL connection string (e.g., from Neon)
@@ -135,26 +143,6 @@ Resources:
               detail-type:
                 - photo.claimed
 
-  SeedRequestIpHashKey:
-    Type: AWS::SecretsManager::Secret
-    Properties:
-      Description: HMAC key for hashing seed requesters' IP addresses, so repeats can be spotted without storing the IP.
-      GenerateSecretString:
-        PasswordLength: 48
-        ExcludePunctuation: true
-
-  # Signs the donationRef given with each new seed request (donation-ref.mjs),
-  # so web-api can tell refs issued here from made-up ones. web-api reads it
-  # by this name (services/web-api/template.yaml), so the name is fixed.
-  SeedRequestRefSigningKey:
-    Type: AWS::SecretsManager::Secret
-    Properties:
-      Name: !Sub '${AWS::StackName}/seed-request-ref-signing-key'
-      Description: HMAC key that signs seed request donationRefs for pay-it-forward gifts.
-      GenerateSecretString:
-        PasswordLength: 48
-        ExcludePunctuation: true
-
   SeedRequestsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -204,8 +192,8 @@ Resources:
           # Key for the seed request IP hash (submission-context.mjs), read by
           # the function at runtime. Rotating it only stops new hashes
           # matching old ones.
-          SEED_REQUEST_IP_HASH_SECRET_ARN: !Ref SeedRequestIpHashKey
-          SEED_REQUEST_REF_SIGNING_SECRET_ID: !Ref SeedRequestRefSigningKey
+          SEED_REQUEST_IP_HASH_PARAMETER_NAME: !Sub '/ogf/okra/${EnvironmentName}/seed-request-ip-hash-key'
+          SEED_REQUEST_REF_SIGNING_PARAMETER_NAME: !Sub '/ogf/okra/${EnvironmentName}/seed-request-ref-signing-key'
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -231,10 +219,10 @@ Resources:
               Resource: '*'
             - Effect: Allow
               Action:
-                - secretsmanager:GetSecretValue
+                - ssm:GetParameter
               Resource:
-                - !Ref SeedRequestIpHashKey
-                - !Ref SeedRequestRefSigningKey
+                - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ogf/okra/${EnvironmentName}/seed-request-ip-hash-key'
+                - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ogf/okra/${EnvironmentName}/seed-request-ref-signing-key'
             - Effect: Allow
               Action:
                 - dynamodb:PutItem

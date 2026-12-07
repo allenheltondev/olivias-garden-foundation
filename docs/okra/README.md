@@ -90,6 +90,7 @@ Deploy stack (creates APIs plus media bucket/CloudFront):
 
 ```bash
 cd services/okra-api
+# Use the same EnvironmentName as Web API (dev, staging, prod, or pr).
 sam deploy --guided
 ```
 
@@ -100,3 +101,5 @@ Okra deployment integration should be folded into the monorepo workflow set rath
 - Node.js: **24.x** for all Lambda functions and tooling.
 - Keep architecture boring and solo-maintainable.
 - Default backend toolchain: SAM + esbuild + eslint + unit tests.
+
+See [seed request key setup](seed-request-keys.md) for the Parameter Store rollout.

@@ -30,13 +30,16 @@ describe('getDonationRefKey', () => {
     expect(client.send).not.toHaveBeenCalled();
   });
 
-  it('reads the secret once per container and retries after a failure', async () => {
+  it('reads the SSM parameter once per container and retries after a failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ SecretString: 'k' }) };
-    const env = { SEED_REQUEST_REF_SIGNING_SECRET_ID: 'ogf-okra-staging/seed-request-ref-signing-key' };
+    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ Parameter: { Value: 'k' } }) };
+    const env = { SEED_REQUEST_REF_SIGNING_PARAMETER_NAME: '/ogf/okra/staging/seed-request-ref-signing-key' };
     expect(await getDonationRefKey({ env, client })).toBeUndefined();
     expect(await getDonationRefKey({ env, client })).toBe('k');
     expect(await getDonationRefKey({ env, client })).toBe('k');
     expect(client.send).toHaveBeenCalledTimes(2);
+    expect(client.send.mock.calls[0][0].input).toEqual({
+      Name: env.SEED_REQUEST_REF_SIGNING_PARAMETER_NAME, WithDecryption: true
+    });
   });
 });

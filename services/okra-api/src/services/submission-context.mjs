@@ -17,7 +17,7 @@
 
 import { createHmac } from 'node:crypto';
 import { isIPv4, isIPv6 } from 'node:net';
-import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 const SOURCE_STRING = (maxLength) => ({ type: 'string', maxLength });
 
@@ -91,18 +91,21 @@ let cachedKey = null;
 
 /**
  * The IP hash key: SEED_REQUEST_IP_HASH_KEY if set (local runs, tests), else
- * the secret named by SEED_REQUEST_IP_HASH_SECRET_ARN, read once per
+ * the SecureString parameter named by SEED_REQUEST_IP_HASH_PARAMETER_NAME, read once per
  * container. Never throws: without a key the request is still stored, just
  * without ipHash (ipNetwork is still recorded).
  */
 export async function getIpHashKey({ env = process.env, client } = {}) {
   if (env.SEED_REQUEST_IP_HASH_KEY) return env.SEED_REQUEST_IP_HASH_KEY;
-  const secretId = env.SEED_REQUEST_IP_HASH_SECRET_ARN;
-  if (!secretId) return undefined;
+  const parameterName = env.SEED_REQUEST_IP_HASH_PARAMETER_NAME;
+  if (!parameterName) return undefined;
   if (!cachedKey) {
-    cachedKey = (client ?? new SecretsManagerClient({}))
-      .send(new GetSecretValueCommand({ SecretId: secretId }))
-      .then((out) => out.SecretString || undefined)
+    cachedKey = (client ?? new SSMClient({}))
+      .send(new GetParameterCommand({ Name: parameterName, WithDecryption: true }))
+      .then((out) => {
+        if (!out.Parameter?.Value) throw new Error('empty parameter');
+        return out.Parameter.Value;
+      })
       .catch((error) => {
         cachedKey = null; // retry on the next request
         console.error(JSON.stringify({
