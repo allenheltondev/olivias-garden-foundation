@@ -837,8 +837,11 @@ jobs:
   deploy-staging-admin-frontend:
     name: Deploy Admin Staging Frontend
     runs-on: ubuntu-latest
-    # deploy-staging-backend supplies the GRN frontend and API URLs below.
-    needs: [deploy-staging-admin-backend, deploy-staging-okra, deploy-staging-backend]
+    # deploy-staging-backend supplies the GRN frontend and API URLs below, and
+    # deploy-staging-mcp the MCP keys URL (so the build never races the stack
+    # that publishes it). The MCP stack deploys whenever okra does, so this
+    # adds no skip this job didn't already have.
+    needs: [deploy-staging-admin-backend, deploy-staging-okra, deploy-staging-backend, deploy-staging-mcp]
     if: inputs.shared_all == 'true' || inputs.admin_frontend == 'true'
     env:
       AWS_REGION: us-east-1
@@ -883,17 +886,17 @@ jobs:
           echo "url=$STORE_API_URL" >> $GITHUB_OUTPUT
 
       # Staging has no shared API domain, so the admin app can't derive the
-      # MCP keys URL from the admin API's; read it from the MCP stack. Empty
-      # (the page says keys aren't available) until that stack has deployed it.
+      # MCP keys URL from the admin API's: take the one the MCP deploy in this
+      # run published. Required: a build without it would hide the feature.
       - name: Get operator MCP keys URL
         id: get-mcp-keys-url
+        env:
+          MCP_KEYS_URL: ${{ needs.deploy-staging-mcp.outputs.mcp-keys-url }}
         run: |
-          MCP_KEYS_URL=$(aws cloudformation describe-stacks \
-            --stack-name "ogf-mcp-staging" \
-            --region "${{ env.AWS_REGION }}" \
-            --query "Stacks[0].Outputs[?OutputKey=='McpKeysUrl'].OutputValue | [0]" \
-            --output text 2>/dev/null || echo "")
-          if [ "$MCP_KEYS_URL" = "None" ]; then MCP_KEYS_URL=""; fi
+          if [ -z "$MCP_KEYS_URL" ] || [ "$MCP_KEYS_URL" = "None" ]; then
+            echo "deploy-staging-mcp published no mcp-keys-url (McpKeysUrl output of ogf-mcp-staging)."
+            exit 1
+          fi
           echo "url=$MCP_KEYS_URL" >> $GITHUB_OUTPUT
 
       - name: Create admin environment file
@@ -1600,6 +1603,7 @@ jobs:
       GRN_STACK_NAME: ogf-grn-staging
     outputs:
       mcp-url: ${{ steps.deploy.outputs.mcp-url }}
+      mcp-keys-url: ${{ steps.deploy.outputs.mcp-keys-url }}
 
     steps:
       - name: Checkout code

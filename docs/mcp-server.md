@@ -102,7 +102,11 @@ reading:
   expiry). A mint claims a slot that is free or whose key has expired, in the
   same transaction that writes the key, so concurrent mints cannot get past
   the limit. Revoking frees the slot. The CLI mints through the same slots.
-  Keys minted before slots existed don't count.
+  Live keys minted before slots existed are adopted into slots on their
+  owner's next mint (each adoption conditional on the key still existing and
+  still having no slot), so they count too, and the API agrees with the
+  admin page's count. A key is revoked without a slot only while it still has
+  none, so a revoke that races an adoption never leaves a slot held.
 
 `KeysFunction` is separate from the MCP server's function: it may write the
 keys table, which the MCP server's role may only read, and has no other
@@ -110,8 +114,9 @@ permissions than that table and looking the caller up in Cognito.
 
 The page derives the keys URL from the admin API's shared-domain URL
 (`https://api.<domain>/admin`), as on prod. `VITE_MCP_KEYS_URL` sets it
-explicitly: staging's admin build reads it from the `McpKeysUrl` output of
-`ogf-mcp-staging`, since staging's execute-api URLs leave nothing to derive.
+explicitly: staging's admin build waits for the MCP deploy in the same run and
+takes its `mcp-keys-url` output (the stack's `McpKeysUrl`), failing if there
+is none, since staging's execute-api URLs leave nothing to derive.
 Without either, the page says keys aren't available; use the CLI.
 
 ### From the command line

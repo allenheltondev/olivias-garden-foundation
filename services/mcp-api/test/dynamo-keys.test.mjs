@@ -22,16 +22,26 @@ class FakeDoc {
 
   check(expression, item, values = {}) {
     if (!expression) return true;
-    return expression.split(' OR ').some((part) => {
+    return expression.split(' OR ').some((alternative) => alternative.split(' AND ').every((part) => {
       const clause = part.trim();
-      if (clause === 'attribute_not_exists(PK)') return !item;
-      if (clause === 'attribute_exists(PK)') return Boolean(item);
+      const exists = /^attribute_(not_)?exists\((\w+)\)$/.exec(clause);
+      if (exists) {
+        const present = Boolean(item) && (exists[2] === 'PK' || item[exists[2]] !== undefined);
+        return exists[1] ? !present : present;
+      }
       const cmp = /^(\w+) (=|<=) (:\w+)$/.exec(clause);
       if (!cmp) throw new Error(`FakeDoc cannot evaluate ${clause}`);
       if (!item) return false;
       const [, attr, op, ref] = cmp;
       return op === '=' ? item[attr] === values[ref] : item[attr] <= values[ref];
-    });
+    }));
+  }
+
+  /** `SET a = :x` (DynamoKeyStore's only update shapes). */
+  applyUpdate(item, input) {
+    const set = /^SET (\w+) = (:\w+)$/.exec(input.UpdateExpression);
+    if (!set) throw new Error(`FakeDoc cannot apply ${input.UpdateExpression}`);
+    item[set[1]] = input.ExpressionAttributeValues[set[2]];
   }
 
   async send(command) {
@@ -53,13 +63,13 @@ class FakeDoc {
       }
       if (name === 'PutCommand') this.items.set(key, input.Item);
       else if (name === 'DeleteCommand') this.items.delete(key);
-      else this.items.get(key).lastUsedAt = input.ExpressionAttributeValues[':at'];
+      else this.applyUpdate(this.items.get(key), input);
       return {};
     }
     if (name === 'TransactWriteCommand') {
-      const ops = input.TransactItems.map((t) => (t.Put ? { put: t.Put } : { del: t.Delete }));
+      const ops = input.TransactItems.map((t) => (t.Put ? { put: t.Put } : t.Update ? { update: t.Update } : { del: t.Delete }));
       const reasons = ops.map((op) => {
-        const spec = op.put ?? op.del;
+        const spec = op.put ?? op.update ?? op.del;
         const key = op.put ? spec.Item.PK : spec.Key.PK;
         return this.check(spec.ConditionExpression, this.items.get(key), spec.ExpressionAttributeValues)
           ? { Code: 'None' }
@@ -70,12 +80,28 @@ class FakeDoc {
       }
       for (const op of ops) {
         if (op.put) this.items.set(op.put.Item.PK, op.put.Item);
+        else if (op.update) this.applyUpdate(this.items.get(op.update.Key.PK), op.update);
         else this.items.delete(op.del.Key.PK);
       }
       return {};
     }
     throw new Error(`FakeDoc does not handle ${name}`);
   }
+}
+
+/** A key row as written before slots existed: no `slot`, no SLOT# item. */
+function legacyKey(doc, id, expiresAt = '2027-01-01T00:00:00.000Z') {
+  doc.items.set(`KEY#${id}`, {
+    PK: `KEY#${id}`,
+    id,
+    label: 'old',
+    scopes: ['store:read'],
+    operator: OPERATOR,
+    secretHash: '00',
+    createdAt: '2026-11-01T00:00:00.000Z',
+    expiresAt,
+    lastUsedAt: null
+  });
 }
 
 const mint = (store, label, now = NOW, days) =>
@@ -132,6 +158,50 @@ describe('DynamoKeyStore per-operator key limit', () => {
     const again = await mint(store, 'after revoke');
     assert.notEqual(await verifyKey(store, again.key, NOW), null);
     assert.equal([...doc.items.keys()].filter((k) => k.startsWith('SLOT#')).length, MAX_LIVE_KEYS_PER_OPERATOR);
+  });
+
+  it('counts live keys from before slots: five of them leave no room', async () => {
+    const doc = new FakeDoc();
+    for (let i = 0; i < MAX_LIVE_KEYS_PER_OPERATOR; i += 1) legacyKey(doc, `a00000000000000${i}`);
+    legacyKey(doc, 'b000000000000000', '2026-01-01T00:00:00.000Z'); // expired: doesn't count
+    const store = new DynamoKeyStore('keys', doc);
+    await assert.rejects(() => mint(store, 'over'), KeyLimitError);
+    const slots = [...doc.items.values()].filter((i) => i.PK.startsWith('SLOT#'));
+    assert.equal(slots.length, MAX_LIVE_KEYS_PER_OPERATOR);
+    assert.ok(slots.every((s) => s.keyId.startsWith('a')));
+  });
+
+  it('with pre-slot keys, racing mints and a revoke still end at the limit', async () => {
+    const doc = new FakeDoc();
+    for (let i = 0; i < 3; i += 1) legacyKey(doc, `a00000000000000${i}`);
+    const store = new DynamoKeyStore('keys', doc);
+    const results = await Promise.allSettled([
+      ...Array.from({ length: 6 }, (_, i) => mint(store, `k${i}`)),
+      revokeKey(store, 'a000000000000000')
+    ]);
+    const live = (await listKeys(store)).filter((k) => k.operator.sub === SUB && Date.parse(k.expiresAt) > NOW.getTime());
+    assert.ok(live.length <= MAX_LIVE_KEYS_PER_OPERATOR, `${live.length} live keys`);
+    assert.ok(results.slice(0, 6).filter((r) => r.status === 'fulfilled').length >= 2);
+    // Every live key holds its own slot, and no slot names a revoked key.
+    const slots = [...doc.items.values()].filter((i) => i.PK.startsWith('SLOT#'));
+    const liveIds = new Set(live.map((k) => k.id));
+    const heldBy = slots.filter((s) => Date.parse(s.expiresAt) > NOW.getTime()).map((s) => s.keyId);
+    assert.deepEqual(new Set(heldBy.filter((id) => liveIds.has(id))), liveIds);
+    // Once the dust settles, the limit is exact.
+    while ((await listKeys(store)).filter((k) => k.operator.sub === SUB).length < MAX_LIVE_KEYS_PER_OPERATOR) {
+      await mint(store, 'fill');
+    }
+    await assert.rejects(() => mint(store, 'over'), KeyLimitError);
+  });
+
+  it('frees the slot of an adopted pre-slot key when it is revoked', async () => {
+    const doc = new FakeDoc();
+    for (let i = 0; i < MAX_LIVE_KEYS_PER_OPERATOR; i += 1) legacyKey(doc, `a00000000000000${i}`);
+    const store = new DynamoKeyStore('keys', doc);
+    await assert.rejects(() => mint(store, 'over'), KeyLimitError);
+    await revokeKey(store, 'a000000000000002');
+    const fresh = await mint(store, 'after revoke');
+    assert.notEqual(await verifyKey(store, fresh.key, NOW), null);
   });
 
   it('lists only keys, never slot rows, and keeps the slot out of what it shows', async () => {

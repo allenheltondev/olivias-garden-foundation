@@ -176,16 +176,27 @@ export class MemoryKeyStore {
     // `${owner}#${n}` -> { keyId, expiresAt }, as DynamoKeyStore's SLOT# items.
     this.slots = new Map();
   }
-  async createWithinLimit(record, { owner, limit, now }) {
-    if (this.rows.has(record.id)) throw new KeyError('id taken');
+  freeSlot(owner, limit, now) {
     for (let n = 0; n < limit; n += 1) {
       const slot = this.slots.get(`${owner}#${n}`);
-      if (slot && Date.parse(slot.expiresAt) > now.getTime()) continue;
-      this.slots.set(`${owner}#${n}`, { keyId: record.id, expiresAt: record.expiresAt });
-      this.rows.set(record.id, structuredClone({ ...record, slot: n }));
-      return;
+      if (!slot || Date.parse(slot.expiresAt) <= now.getTime()) return n;
     }
-    throw new KeyLimitError(`An operator may hold at most ${limit} live keys. Revoke one first.`);
+    return null;
+  }
+  async createWithinLimit(record, { owner, limit, now }) {
+    if (this.rows.has(record.id)) throw new KeyError('id taken');
+    // As DynamoKeyStore: live keys from before slots existed take a slot first.
+    for (const row of this.rows.values()) {
+      if (row.operator?.sub !== owner || row.slot !== undefined || Date.parse(row.expiresAt) <= now.getTime()) continue;
+      const n = this.freeSlot(owner, limit, now);
+      if (n === null) break;
+      this.slots.set(`${owner}#${n}`, { keyId: row.id, expiresAt: row.expiresAt });
+      row.slot = n;
+    }
+    const n = this.freeSlot(owner, limit, now);
+    if (n === null) throw new KeyLimitError(`An operator may hold at most ${limit} live keys. Revoke one first.`);
+    this.slots.set(`${owner}#${n}`, { keyId: record.id, expiresAt: record.expiresAt });
+    this.rows.set(record.id, structuredClone({ ...record, slot: n }));
   }
   async get(id) {
     const row = this.rows.get(id);
