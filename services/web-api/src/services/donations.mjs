@@ -1348,7 +1348,15 @@ async function processStripeEvent(event, correlationId) {
 // each gets a hard deadline well inside the 10-second Lambda timeout: a
 // stalled database or Stripe call is abandoned, logged and left to the
 // report's fallbacks.
-export const REPORTING_DEADLINES = { checkoutRecordMs: 1500, feeLookupMs: 2000, feeUpdateMs: 1500 };
+export const REPORTING_DEADLINES = {
+  checkoutRecordMs: 1500,
+  // Checkout reporting also leaves this much of the invocation for sending
+  // the response, and is skipped when less than the minimum would be left.
+  responseMarginMs: 1000,
+  minCheckoutRecordMs: 200,
+  feeLookupMs: 2000,
+  feeUpdateMs: 1500
+};
 
 /** Rejects if `promise` hasn't settled within `ms`; calls `onTimeout` (e.g. abort) first. */
 function withDeadline(promise, ms, label, onTimeout) {
@@ -1370,8 +1378,26 @@ function withDeadline(promise, ms, label, onTimeout) {
  * checkout.session.expired records the session again later, and a completed
  * session is in donation_events.
  */
-async function recordCheckoutSessionStarted({ checkoutSessionId, kind, seedRequestRef, amountCents }, correlationId) {
-  const ms = REPORTING_DEADLINES.checkoutRecordMs;
+async function recordCheckoutSessionStarted(
+  { checkoutSessionId, kind, seedRequestRef, amountCents },
+  correlationId,
+  getRemainingTimeMs
+) {
+  // Capped by what's left of the invocation (less a margin for the
+  // response), so slow work before this can't push the donor's checkout past
+  // the Lambda timeout.
+  const remaining = typeof getRemainingTimeMs === 'function' ? Number(getRemainingTimeMs()) : Number.POSITIVE_INFINITY;
+  const ms = Math.min(REPORTING_DEADLINES.checkoutRecordMs, remaining - REPORTING_DEADLINES.responseMarginMs);
+  if (!(ms >= REPORTING_DEADLINES.minCheckoutRecordMs)) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      checkoutSessionId,
+      remainingMs: remaining,
+      message: 'Skipped recording a started pay-it-forward checkout session: too little time left in the request'
+    }));
+    return;
+  }
   let client = null;
   const work = (async () => {
     client = await createDbClient({ connectionTimeoutMillis: ms, query_timeout: ms });
@@ -1483,7 +1509,17 @@ async function recordStripeFee(client, paymentIntentId, correlationId) {
   }
 }
 
-export async function createDonationCheckoutSession(payload, event, correlationId, { idempotencyKey = null } = {}) {
+/**
+ * @param {{ idempotencyKey?: string|null, getRemainingTimeMs?: () => number }} [options]
+ *   getRemainingTimeMs: the Lambda context's getRemainingTimeInMillis, which
+ *   bounds best-effort work after Stripe answers
+ */
+export async function createDonationCheckoutSession(
+  payload,
+  event,
+  correlationId,
+  { idempotencyKey = null, getRemainingTimeMs = null } = {}
+) {
   const authContext = await resolveOptionalAuthContext(event);
   const { kind } = validateCheckoutPayload(payload);
   const attemptKey = parseIdempotencyKey(idempotencyKey);
@@ -1546,7 +1582,8 @@ export async function createDonationCheckoutSession(payload, event, correlationI
   if (kind === 'pay_it_forward') {
     await recordCheckoutSessionStarted(
       { checkoutSessionId: stripePayload.id, kind, seedRequestRef: payload.seedRequestRef, amountCents: payload.amountCents },
-      correlationId
+      correlationId,
+      getRemainingTimeMs
     );
   }
 

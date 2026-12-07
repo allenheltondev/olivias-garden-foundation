@@ -982,6 +982,61 @@ describe('pay-it-forward reporting records', () => {
     }
   });
 
+  it('caps checkout reporting by the time left after a slow but successful Stripe call', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const budgetMs = 10_000;
+      const start = Date.now();
+      const getRemainingTimeMs = () => budgetMs - (Date.now() - start);
+      // Stripe answers after 8.8s, leaving 1.2s: reporting gets 1.2s - 1s margin.
+      vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => setTimeout(
+        () => resolve({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) }),
+        8_800
+      ))));
+      const stalled = { connect: vi.fn(() => new Promise(() => {})), query: vi.fn(), end: vi.fn(() => new Promise(() => {})) };
+      createDbClientMock.mockResolvedValueOnce(stalled);
+
+      let returnedAt = null;
+      const creating = createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234', getRemainingTimeMs })
+        .then((value) => { returnedAt = Date.now() - start; return value; });
+      await vi.advanceTimersByTimeAsync(8_800 + 199);
+      expect(returnedAt).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(creating).resolves.toEqual({ clientSecret: 'secret', checkoutSessionId: 'cs_pif' });
+      expect(returnedAt).toBe(9_000);
+      expect(returnedAt).toBeLessThanOrEqual(budgetMs - REPORTING_DEADLINES.responseMarginMs);
+      expect(createDbClientMock).toHaveBeenLastCalledWith({ connectionTimeoutMillis: 200, query_timeout: 200 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips checkout reporting when too little time is left', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) })));
+    const calls = createDbClientMock.mock.calls.length;
+
+    await expect(createDonationCheckoutSession(base, { headers: {} }, 'corr-1', {
+      idempotencyKey: 'attempt-1234',
+      getRemainingTimeMs: () => REPORTING_DEADLINES.responseMarginMs + REPORTING_DEADLINES.minCheckoutRecordMs - 1,
+    })).resolves.toEqual({ clientSecret: 'secret', checkoutSessionId: 'cs_pif' });
+
+    expect(createDbClientMock.mock.calls.length).toBe(calls);
+    expect(db.checkoutSessions.size).toBe(0);
+  });
+
+  it('uses the full reporting deadline when plenty of time is left', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) })));
+
+    await createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234', getRemainingTimeMs: () => 9_500 });
+
+    expect(createDbClientMock).toHaveBeenLastCalledWith({
+      connectionTimeoutMillis: REPORTING_DEADLINES.checkoutRecordMs,
+      query_timeout: REPORTING_DEADLINES.checkoutRecordMs,
+    });
+    expect(db.checkoutSessions.has('cs_pif')).toBe(true);
+  });
+
   it('returns the checkout within the deadline when the insert stalls', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
