@@ -34,23 +34,42 @@ access to that key separately.
    checkout with the issued reference. Do not rotate either key as part of
    the cutover.
 
-## Bootstrap or copy a value
+## Bootstrap fresh keys from an AWS profile
+
+From the repository root, with Node.js 24 and the workspace dependencies
+installed, run this once per environment. It works in PowerShell, Bash,
+or a regular Windows terminal; WSL is not needed.
+
+```powershell
+npm run seed-requests:bootstrap-keys -w services/okra-api -- --profile your-production-profile --environment prod
+```
+
+Use `--environment staging` and the appropriate profile for staging. If the
+profile uses SSO, sign in with `aws sso login --profile <profile>` first. The
+command defaults to `us-east-1`; use `--region` when needed, and
+`--account-id <12-digit-account-id>` to refuse writes into a different account.
+The profile needs `ssm:PutParameter` for the two target names, and
+`ssm:GetParameter` to check an existing parameter's type on retry. The command
+creates both keys with distinct values, never prints their values, and leaves
+existing parameters unchanged. Use it only when no prior Secrets Manager key
+needs to be preserved.
+
+## Copy an existing legacy key
 
 With an authenticated AWS CLI and Python 3 on a trusted machine, verify the
 target account and choose the environment and key. Run once per parameter.
-The optional `OLD_SECRET_ID` must be set to the previous secret if it existed.
+Set `OLD_SECRET_ID` to the previous secret's name or ARN.
 This sends the value via stdin and does not echo it, put it in shell history or
 pass it as a process argument. Do not use CLI debug logging.
 
 ```bash
 export ENVIRONMENT=staging AWS_REGION=us-east-1
 export KEY_NAME=seed-request-ip-hash-key  # or seed-request-ref-signing-key
-# export OLD_SECRET_ID=...   # required when migrating an existing key
+export OLD_SECRET_ID=...  # previous secret name or ARN
 
 python3 - <<'PY'
 import json
 import os
-import secrets
 import subprocess
 
 env = os.environ["ENVIRONMENT"]
@@ -60,17 +79,14 @@ if env not in ("staging", "prod") or key not in (
     "seed-request-ip-hash-key", "seed-request-ref-signing-key"
 ):
     raise SystemExit("Invalid environment or key name")
-old_id = os.getenv("OLD_SECRET_ID")
+old_id = os.environ["OLD_SECRET_ID"]
 aws = ["aws", "--region", region, "--no-cli-pager"]
-if old_id:
-    result = subprocess.check_output(
-        aws + ["secretsmanager", "get-secret-value", "--secret-id", old_id, "--output", "json"]
-    )
-    value = json.loads(result).get("SecretString")
-    if not value:
-        raise SystemExit("Existing secret has no string value; nothing was written")
-else:
-    value = secrets.token_urlsafe(48)
+result = subprocess.check_output(
+    aws + ["secretsmanager", "get-secret-value", "--secret-id", old_id, "--output", "json"]
+)
+value = json.loads(result).get("SecretString")
+if not value:
+    raise SystemExit("Existing secret has no string value; nothing was written")
 subprocess.run(
     aws + ["ssm", "put-parameter", "--cli-input-json", "file:///dev/stdin", "--query", "Version"],
     input=json.dumps({
@@ -85,8 +101,9 @@ subprocess.run(
 PY
 ```
 
-Use the correct old secret ID for each iteration, or unset it if the next key
-has no prior value. An existing parameter causes the command to fail without
+Use the correct old secret ID for each copy. If the other key did not exist, use
+the fresh-key command after copying the existing one. An existing parameter
+causes the copy command to fail without
 overwriting it. If an SSM read fails at runtime, Okra still accepts requests
 but skips the affected fingerprint or reference; Web API refuses to verify
 references without the configured key.
