@@ -74,6 +74,27 @@ describe('renderEvent', () => {
     expect(renderEvent('okra.seed-requests', 'seed-request.digest', {})).toBeNull();
   });
 
+  it('adds only donation aggregates and distinguishes zero from unavailable', () => {
+    const seedStats = {
+      windowStart: '2026-12-07T15:00:00.000Z', windowEnd: '2026-12-07T22:00:00.000Z',
+      newRequests: 0, openBacklog: 0, unknownReferrer: 0
+    };
+    const digest = (paidDonations) => renderEvent('okra.seed-requests', 'seed-request.digest', {
+      ...seedStats, paidDonations
+    }).slack.text;
+
+    expect(digest(undefined)).not.toContain('Paid donations:');
+    expect(digest([])).toContain('Paid donations: *0*');
+    expect(digest(null)).toContain('Paid donations: totals unavailable');
+    expect(digest([{ currency: '<!channel>', count: 1, totalCents: 100 }])).toContain('totals unavailable');
+    const text = digest([
+      { currency: 'cad', count: 1, totalCents: 500 },
+      { currency: 'usd', count: 2, totalCents: 1800, donorEmail: 'private@example.com' }
+    ]);
+    expect(text).toContain('Paid donations: *3* · *CAD 5.00 + USD 18.00* gross');
+    expect(text).not.toContain('private@example.com');
+  });
+
   it('renders donations with mode-specific labels and money formatting', () => {
     const oneTime = renderEvent('ogf.donations', 'donation.completed', {
       mode: 'one_time',
