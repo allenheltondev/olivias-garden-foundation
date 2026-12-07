@@ -78,9 +78,10 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
       <SectionHeading>
         <h2 id="admin-pif-title" className="og-section-heading-block__title">Gifts after seed requests</h2>
         <p className="og-section-heading-block__body">
-          The optional gift offered once a seed request is in. Conversion counts only requests that were offered the
-          gift, and follows requests made in this range with all their gifts. Money paid in the range is shown
-          separately.
+          The optional gift offered once a seed request is in, for requests made in this range and all their gifts.
+          Eligible means the request could be shown the gift; the server can't tell whether it was seen, so
+          conversion here is of eligible requests, and opening checkout is the only proof it was seen. Money paid in
+          the range is shown separately.
         </p>
       </SectionHeading>
 
@@ -94,24 +95,24 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
             <Button variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)}>Try again</Button>
           )}><p>We couldn't load gifts after seed requests for this range.</p></EmptyState>
         </Card>
-      ) : totals.offeredRequests === 0 && settlement.settledGifts === 0 ? (
+      ) : totals.eligibleRequests === 0 && settlement.settledGifts === 0 ? (
         <Card className="admin-finance__chart-card">
-          <EmptyState compact icon="journal" title="No gifts offered in this range">
-            <p>{totals.requests === 1 ? '1 seed request' : `${totals.requests} seed requests`} in this range, none offered the gift.</p>
+          <EmptyState compact icon="journal" title="No requests eligible for the gift in this range">
+            <p>{totals.requests === 1 ? '1 seed request' : `${totals.requests} seed requests`} in this range, none eligible for the gift.</p>
           </EmptyState>
         </Card>
       ) : (
         <>
           <div className="admin-finance__totals">
             <Card className="admin-finance__tile">
-              <p className="admin-finance__tile-label">Offered the gift</p>
-              <p className="admin-finance__tile-value">{totals.offeredRequests} of {totals.requests}</p>
-              <p className="admin-pif__tile-note">{totals.uniqueRequesters} people asked for seeds</p>
+              <p className="admin-finance__tile-label">Eligible for the gift</p>
+              <p className="admin-finance__tile-value">{totals.eligibleRequests} of {totals.requests}</p>
+              <p className="admin-pif__tile-note">{totals.requestsWithCheckout} opened checkout, {totals.uniqueRequesters} people asked</p>
             </Card>
             <Card className="admin-finance__tile">
-              <p className="admin-finance__tile-label">Gave</p>
-              <p className="admin-finance__tile-value">{percent(totals.conversionRate)}</p>
-              <p className="admin-pif__tile-note">{totals.convertedRequests} of {totals.offeredRequests} offered requests</p>
+              <p className="admin-finance__tile-label">Eligible requests that gave</p>
+              <p className="admin-finance__tile-value">{percent(totals.eligibleConversionRate)}</p>
+              <p className="admin-pif__tile-note">{totals.convertedRequests} of {totals.eligibleRequests}</p>
             </Card>
             <Card className="admin-finance__tile">
               <p className="admin-finance__tile-label">Checkouts completed</p>
@@ -126,7 +127,7 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
             <Card className="admin-finance__tile">
               <p className="admin-finance__tile-label">Net</p>
               <p className="admin-finance__tile-value">{money(totals.netCents)}</p>
-              <p className="admin-pif__tile-note">{money(totals.netPerOfferedRequestCents)} per offered request</p>
+              <p className="admin-pif__tile-note">{money(totals.netPerEligibleRequestCents)} per eligible request</p>
             </Card>
           </div>
 
@@ -153,13 +154,15 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
 
           <Card className="admin-finance__chart-card">
             <h3 className="admin-pif__table-title" id="admin-pif-channels">By where requests came from</h3>
+            <p className="admin-pif__note">From the referrer and campaign tags the visitor&apos;s browser reported; unverified.</p>
             <div className="admin-table-scroll" role="region" aria-labelledby="admin-pif-channels" tabIndex={0}>
               <table className="admin-pif__table">
                 <thead>
                   <tr>
                     <th scope="col">Channel</th>
                     <th scope="col">Requests</th>
-                    <th scope="col">Offered</th>
+                    <th scope="col">Eligible</th>
+                    <th scope="col">Opened checkout</th>
                     <th scope="col">Gave</th>
                     <th scope="col">Rate</th>
                     <th scope="col">Net</th>
@@ -170,9 +173,10 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
                     <tr key={row.channel}>
                       <th scope="row">{CHANNEL_LABELS[row.channel] ?? row.channel}</th>
                       <td>{row.requests}</td>
-                      <td>{row.offeredRequests}</td>
+                      <td>{row.eligibleRequests}</td>
+                      <td>{row.requestsWithCheckout}</td>
                       <td>{row.convertedRequests}</td>
-                      <td>{percent(row.conversionRate)}</td>
+                      <td>{percent(row.eligibleConversionRate)}</td>
                       <td>{money(row.netCents)}</td>
                     </tr>
                   ))}
@@ -190,7 +194,8 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
                     <tr>
                       <th scope="col">Period</th>
                       <th scope="col">Requests</th>
-                      <th scope="col">Offered</th>
+                      <th scope="col">Eligible</th>
+                      <th scope="col">Opened checkout</th>
                       <th scope="col">Gave</th>
                       <th scope="col">Rate</th>
                       <th scope="col">Net</th>
@@ -201,9 +206,10 @@ export function PayItForwardReport({ accessToken, from, to, granularity }: PayIt
                       <tr key={bucket.periodStart}>
                         <th scope="row">{periodLabel(bucket.periodStart, granularity)}</th>
                         <td>{bucket.requests}</td>
-                        <td>{bucket.offeredRequests}</td>
+                        <td>{bucket.eligibleRequests}</td>
+                        <td>{bucket.requestsWithCheckout}</td>
                         <td>{bucket.convertedRequests}</td>
-                        <td>{percent(bucket.conversionRate)}</td>
+                        <td>{percent(bucket.eligibleConversionRate)}</td>
                         <td>{money(bucket.netCents)}</td>
                       </tr>
                     ))}

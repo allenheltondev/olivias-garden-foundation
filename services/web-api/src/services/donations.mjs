@@ -638,30 +638,30 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     message: outcome.recorded ? 'Recorded donation checkout session' : 'Donation checkout session already recorded'
   }));
 
+  // A gift refunded in full before it settled is never announced. The
+  // announcement goes first: the fee below is reporting and must never cost
+  // a donor their notification.
+  if (outcome.settled && outcome.finalStatus === 'paid') {
+    await publishDonationCompletedEvent(
+      {
+        mode,
+        kind: donationKind,
+        amountCents,
+        currency,
+        donorName,
+        donorEmail,
+        dedicationName,
+        tShirtPreference,
+        anonymous: anonymousDonation,
+        stripeCheckoutSessionId: checkoutSessionId
+      },
+      correlationId
+    );
+  }
+
   if (outcome.settled && donationKind === 'pay_it_forward') {
     await recordStripeFee(client, outcome.paymentIntentId, correlationId);
   }
-
-  // A gift refunded in full before it settled is never announced.
-  if (!outcome.settled || outcome.finalStatus !== 'paid') {
-    return;
-  }
-
-  await publishDonationCompletedEvent(
-    {
-      mode,
-      kind: donationKind,
-      amountCents,
-      currency,
-      donorName,
-      donorEmail,
-      dedicationName,
-      tShirtPreference,
-      anonymous: anonymousDonation,
-      stripeCheckoutSessionId: checkoutSessionId
-    },
-    correlationId
-  );
 }
 
 async function lockPaymentIntent(client, paymentIntentId) {
@@ -1344,16 +1344,37 @@ async function processStripeEvent(event, correlationId) {
   }
 }
 
+// Reporting writes (#454) share a request with work a donor is waiting on, so
+// each gets a hard deadline well inside the 10-second Lambda timeout: a
+// stalled database or Stripe call is abandoned, logged and left to the
+// report's fallbacks.
+export const REPORTING_DEADLINES = { checkoutRecordMs: 1500, feeLookupMs: 2000, feeUpdateMs: 1500 };
+
+/** Rejects if `promise` hasn't settled within `ms`; calls `onTimeout` (e.g. abort) first. */
+function withDeadline(promise, ms, label, onTimeout) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Notes a pay-it-forward checkout session as started, for checkout-completion
- * reporting (#454). Reporting only, so a database error is logged and the
- * donor still gets their checkout; checkout.session.expired records the
- * session again later, and a completed session is in donation_events.
+ * reporting (#454). Reporting only: it never fails or holds up the checkout.
+ * The connection and insert together get REPORTING_DEADLINES.checkoutRecordMs;
+ * past that, or on any error, it logs and the donor gets their checkout.
+ * checkout.session.expired records the session again later, and a completed
+ * session is in donation_events.
  */
 async function recordCheckoutSessionStarted({ checkoutSessionId, kind, seedRequestRef, amountCents }, correlationId) {
+  const ms = REPORTING_DEADLINES.checkoutRecordMs;
   let client = null;
-  try {
-    client = await createDbClient();
+  const work = (async () => {
+    client = await createDbClient({ connectionTimeoutMillis: ms, query_timeout: ms });
     await client.connect();
     await client.query(
       `
@@ -1363,7 +1384,12 @@ async function recordCheckoutSessionStarted({ checkoutSessionId, kind, seedReque
       `,
       [checkoutSessionId, kind, seedRequestRef ?? null, amountCents ?? null]
     );
+  })();
+  try {
+    await withDeadline(work, ms, 'Recording the checkout session');
   } catch (error) {
+    // The abandoned attempt may still settle later; keep it from surfacing.
+    work.catch(() => {});
     console.warn(JSON.stringify({
       level: 'warn',
       correlationId,
@@ -1372,7 +1398,8 @@ async function recordCheckoutSessionStarted({ checkoutSessionId, kind, seedReque
       error: error instanceof Error ? error.message : String(error)
     }));
   } finally {
-    await client?.end().catch(() => {});
+    // Not awaited: closing a stalled connection must not hold up the checkout.
+    void Promise.resolve(client?.end()).catch(() => {});
   }
 }
 
@@ -1405,38 +1432,52 @@ async function persistCheckoutSessionExpired(client, eventId, object, correlatio
 
 /**
  * Stripe's fee for a settled gift, from the charge's balance transaction.
- * Reporting only (#454): when Stripe can't be reached the fee stays null and
- * reports show an estimate labelled as one, so this never fails the event.
+ * Reporting only (#454): it runs after the gift is recorded and announced,
+ * each step has a deadline, and on any failure or timeout the fee stays null
+ * and reports show an estimate labelled as one. It never fails the event.
  */
 async function recordStripeFee(client, paymentIntentId, correlationId) {
   const stripeSecretKey = process.env.STRIPE_SECRET_KEY?.trim();
   if (!stripeSecretKey || !paymentIntentId) return;
   try {
-    const response = await fetch(
-      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`,
-      { headers: stripeHeaders(stripeSecretKey) }
+    const controller = new AbortController();
+    const body = await withDeadline(
+      (async () => {
+        const response = await fetch(
+          `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`,
+          { headers: stripeHeaders(stripeSecretKey), signal: controller.signal }
+        );
+        if (!response.ok) {
+          throw new Error(`Stripe payment intent lookup failed (${response.status})`);
+        }
+        return response.json();
+      })(),
+      REPORTING_DEADLINES.feeLookupMs,
+      'Stripe fee lookup',
+      () => controller.abort()
     );
-    if (!response.ok) {
-      throw new Error(`Stripe payment intent lookup failed (${response.status})`);
-    }
-    const body = await response.json();
     const fee = body?.latest_charge?.balance_transaction?.fee;
     if (!Number.isInteger(fee) || fee < 0) return;
-    await client.query(
-      `
-        update donation_events
-           set stripe_fee_cents = $2
-         where stripe_payment_intent_id = $1
-           and stripe_fee_cents is null
-      `,
-      [paymentIntentId, fee]
+    await withDeadline(
+      client.query({
+        text: `
+          update donation_events
+             set stripe_fee_cents = $2
+           where stripe_payment_intent_id = $1
+             and stripe_fee_cents is null
+        `,
+        values: [paymentIntentId, fee],
+        query_timeout: REPORTING_DEADLINES.feeUpdateMs
+      }),
+      REPORTING_DEADLINES.feeUpdateMs,
+      'Recording the Stripe fee'
     );
   } catch (error) {
     console.warn(JSON.stringify({
       level: 'warn',
       correlationId,
       paymentIntentId,
-      message: 'Could not read the Stripe fee for a settled gift; reports will estimate it',
+      message: 'Could not record the Stripe fee for a settled gift; reports will estimate it',
       error: error instanceof Error ? error.message : String(error)
     }));
   }

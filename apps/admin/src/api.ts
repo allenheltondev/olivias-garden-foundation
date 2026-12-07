@@ -652,24 +652,26 @@ export interface PayItForwardMoney {
 
 export interface PayItForwardCohortMetrics extends PayItForwardMoney {
   requests: number;
-  offeredRequests: number;
+  eligibleRequests: number;
+  requestsWithCheckout: number;
   uniqueRequesters: number;
   checkoutsStarted: number;
   checkoutsCompleted: number;
   checkoutCompletionRate: number | null;
   convertedRequests: number;
-  conversionRate: number | null;
+  eligibleConversionRate: number | null;
   gifts: { pending: number; failed: number; paid: number; refunded: number };
-  netPerOfferedRequestCents: number | null;
+  netPerEligibleRequestCents: number | null;
   netPerRequestCents: number | null;
 }
 
 export interface PayItForwardChannelRow {
   channel: AcquisitionChannel;
   requests: number;
-  offeredRequests: number;
+  eligibleRequests: number;
+  requestsWithCheckout: number;
   convertedRequests: number;
-  conversionRate: number | null;
+  eligibleConversionRate: number | null;
   settledGifts: number;
   grossCents: number;
   netCents: number;

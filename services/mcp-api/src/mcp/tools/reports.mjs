@@ -60,7 +60,7 @@ export function registerReportTools(r, { backends, logger }) {
     'get_pay_it_forward_report',
     {
       title: 'Get pay-it-forward report',
-      description: 'How the optional gift asked for after a seed request is doing: requests offered the ask, conversion to paid gifts, checkout completion, average gift, gross and net revenue (after refunds and Stripe fees, estimated fees labelled), revenue per request, and a breakdown by acquisition channel with an unknown bucket. Cohort totals follow requests made in the range; settlement totals follow money paid in it. Aggregates only, no personal details. Defaults to the last 12 weeks by week.',
+      description: 'How the optional gift asked for after a seed request is doing: requests eligible for the gift, those that opened checkout (proof the gift was seen; whether it was displayed is not recorded server-side), conversion of eligible requests to paid gifts, checkout completion, average gift, gross and net revenue (after refunds and Stripe fees, estimated fees labelled), revenue per request, and a breakdown by self-reported acquisition channel with an unknown bucket. Cohort totals follow requests made in the range; settlement totals follow money paid in it. Aggregates only, no personal details. Defaults to the last 12 weeks by week.',
       inputSchema: z.object({
         from: day.optional(),
         to: day.optional().describe('Exclusive end of the range, YYYY-MM-DD (or a full ISO time).'),

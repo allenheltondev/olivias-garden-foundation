@@ -9,7 +9,7 @@ const empty: FinanceRevenueResponse = { range: { from: '2026-01-01', to: '2026-0
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }
 afterEach(cleanup);
 const money = { settledGifts: 0, grossCents: 0, refundedCents: 0, fees: { actualCents: 0, estimatedCents: 0, giftsWithEstimatedFee: 0 }, netCents: 0, averageGiftCents: null, uniqueDonors: 0 };
-const noGifts: PayItForwardReport = { range: empty.range, definitions: {}, cohort: { totals: { ...money, requests: 0, offeredRequests: 0, uniqueRequesters: 0, checkoutsStarted: 0, checkoutsCompleted: 0, checkoutCompletionRate: null, convertedRequests: 0, conversionRate: null, gifts: { pending: 0, failed: 0, paid: 0, refunded: 0 }, netPerOfferedRequestCents: null, netPerRequestCents: null }, buckets: [] }, settlement: { totals: money, buckets: [] }, channels: [] };
+const noGifts: PayItForwardReport = { range: empty.range, definitions: {}, cohort: { totals: { ...money, requests: 0, eligibleRequests: 0, requestsWithCheckout: 0, uniqueRequesters: 0, checkoutsStarted: 0, checkoutsCompleted: 0, checkoutCompletionRate: null, convertedRequests: 0, eligibleConversionRate: null, gifts: { pending: 0, failed: 0, paid: 0, refunded: 0 }, netPerEligibleRequestCents: null, netPerRequestCents: null }, buckets: [] }, settlement: { totals: money, buckets: [] }, channels: [] };
 beforeEach(() => {
   vi.mocked(getFinanceRevenue).mockReset();
   vi.mocked(getPayItForwardReport).mockReset().mockResolvedValue(noGifts);

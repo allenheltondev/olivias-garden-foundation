@@ -23,6 +23,7 @@ vi.mock('@aws-sdk/client-eventbridge', async () => {
 });
 
 const {
+  REPORTING_DEADLINES,
   createDonationCheckoutSession,
   handleEventBridgeEvent,
   parseIdempotencyKey,
@@ -52,7 +53,9 @@ function createFakeDb() {
   const user = { id: USER_ID, donation_total_cents: 0, donation_count: 0 };
   let nextId = 1;
 
-  const query = vi.fn(async (sql, params = []) => {
+  const query = vi.fn(async (sqlOrConfig, maybeParams = []) => {
+    const sql = typeof sqlOrConfig === 'string' ? sqlOrConfig : sqlOrConfig.text;
+    const params = typeof sqlOrConfig === 'string' ? maybeParams : sqlOrConfig.values;
     if (sql.includes('insert into donation_checkout_sessions')) {
       const prior = checkoutSessions.get(params[0]);
       if (sql.includes('expired_at')) {
@@ -879,6 +882,121 @@ describe('pay-it-forward reporting records', () => {
     expect(db.rows[0].payment_status).toBe('paid');
     expect(db.rows[0].stripe_fee_cents).toBeUndefined();
     expect(publishedDetailTypes()).toEqual(['donation.completed']);
+  });
+
+  // fetch that never answers on its own, but rejects once aborted, as real fetch does.
+  function stalledFetch() {
+    return vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+  }
+
+  it('announces the gift before it asks Stripe for the fee', async () => {
+    const order = [];
+    eventBridgeSendMock.mockImplementation(async () => { order.push('announce'); return { FailedEntryCount: 0 }; });
+    vi.stubGlobal('fetch', vi.fn(async () => { order.push('fee lookup'); return paymentIntentResponse(39); }));
+
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+
+    expect(order).toEqual(['announce', 'fee lookup']);
+    const feeUpdate = db.client.query.mock.calls.find(([q]) => typeof q === 'object');
+    expect(feeUpdate[0].query_timeout).toBe(REPORTING_DEADLINES.feeUpdateMs);
+  });
+
+  it('gives up on a stalled fee lookup within its deadline, after the gift is announced', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.stubGlobal('fetch', stalledFetch());
+      let finished = false;
+      const handling = handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }))
+        .then(() => { finished = true; });
+
+      await vi.advanceTimersByTimeAsync(REPORTING_DEADLINES.feeLookupMs - 1);
+      expect(publishedDetailTypes()).toEqual(['donation.completed']);
+      expect(finished).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await handling;
+
+      expect(vi.mocked(fetch).mock.calls[0][1].signal.aborted).toBe(true);
+      expect(db.rows[0].payment_status).toBe('paid');
+      expect(db.rows[0].stripe_fee_cents).toBeUndefined();
+      expect(db.client.end).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up on a stalled fee update within its deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => paymentIntentResponse(39)));
+      const original = db.client.query.getMockImplementation();
+      db.client.query.mockImplementation((q, params) => (typeof q === 'object' ? new Promise(() => {}) : original(q, params)));
+
+      const handling = handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+      await vi.advanceTimersByTimeAsync(REPORTING_DEADLINES.feeUpdateMs);
+      await handling;
+
+      expect(publishedDetailTypes()).toEqual(['donation.completed']);
+      expect(db.rows[0].stripe_fee_cents).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('records the fee of a gift refunded in full before it settled, without announcing it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => paymentIntentResponse(39)));
+
+    await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+
+    expect(db.rows[0]).toMatchObject({ payment_status: 'refunded', stripe_fee_cents: 39 });
+    expect(eventBridgeSendMock).not.toHaveBeenCalled();
+  });
+
+  it('returns the checkout within the deadline when the database connection stalls', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) })));
+      const stalled = { connect: vi.fn(() => new Promise(() => {})), query: vi.fn(), end: vi.fn(() => new Promise(() => {})) };
+      createDbClientMock.mockResolvedValueOnce(stalled);
+
+      let result = null;
+      const creating = createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234' })
+        .then((value) => { result = value; });
+      await vi.advanceTimersByTimeAsync(REPORTING_DEADLINES.checkoutRecordMs - 1);
+      expect(result).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await creating;
+
+      expect(result).toEqual({ clientSecret: 'secret', checkoutSessionId: 'cs_pif' });
+      expect(createDbClientMock).toHaveBeenLastCalledWith({
+        connectionTimeoutMillis: REPORTING_DEADLINES.checkoutRecordMs,
+        query_timeout: REPORTING_DEADLINES.checkoutRecordMs,
+      });
+      expect(stalled.query).not.toHaveBeenCalled();
+      // Closing is started but never waited on.
+      expect(stalled.end).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns the checkout within the deadline when the insert stalls', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_pif', client_secret: 'secret' }) })));
+      const stalled = { connect: vi.fn(async () => {}), query: vi.fn(() => new Promise(() => {})), end: vi.fn(async () => {}) };
+      createDbClientMock.mockResolvedValueOnce(stalled);
+
+      const creating = createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234' });
+      await vi.advanceTimersByTimeAsync(REPORTING_DEADLINES.checkoutRecordMs);
+
+      await expect(creating).resolves.toEqual({ clientSecret: 'secret', checkoutSessionId: 'cs_pif' });
+      expect(stalled.end).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not look up fees for standard gifts', async () => {

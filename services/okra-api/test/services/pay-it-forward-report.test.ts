@@ -28,15 +28,17 @@ function gift(overrides: Record<string, unknown>) {
   };
 }
 
-// Five requests across two weeks:
+// Six requests across two weeks:
 // - r1 (AI referral) and r2 (Facebook, same person asking again) in week 1
-// - r3 (no source recorded), r4 (never offered the ask), r5 (Google) in week 2
+// - r3 (no source recorded), r4 (not eligible: no gift ref), r5 (Google) and
+//   r6 (issued a ref that was never seen: no checkout, no gift) in week 2
 const requests = [
   { requestId: 'r1', createdAt: '2026-12-01T10:00:00.000Z', donationRef: 'ref_a', email: 'pat@example.com', submissionContext: { referrer: 'https://chatgpt.com' } },
   { requestId: 'r2', createdAt: '2026-12-02T10:00:00.000Z', donationRef: 'ref_b', email: 'PAT@example.com ', submissionContext: { utmSource: 'facebook', landingPage: '/okra' } },
   { requestId: 'r3', createdAt: '2026-12-08T10:00:00.000Z', donationRef: 'ref_c', email: 'sam@example.com' },
   { requestId: 'r4', createdAt: '2026-12-09T10:00:00.000Z', email: 'lee@example.com', submissionContext: { landingPage: '/okra', ipNetwork: '1.2.3.0/24' } },
   { requestId: 'r5', createdAt: '2026-12-10T10:00:00.000Z', donationRef: 'ref_e', email: 'kim@example.com', submissionContext: { referrer: 'https://www.google.com/search' } },
+  { requestId: 'r6', createdAt: '2026-12-11T10:00:00.000Z', donationRef: 'ref_f', email: 'ash@example.com' },
 ];
 
 const cohortGifts = [
@@ -74,18 +76,20 @@ function build() {
 }
 
 describe('buildPayItForwardReport', () => {
-  it('counts the cohort: offers, conversion, checkout completion and money net of refunds and fees', () => {
+  it('counts the cohort: eligibility, proven exposure, conversion, checkout completion and money net of refunds and fees', () => {
     const { cohort } = build();
 
     expect(cohort.totals).toEqual({
-      requests: 5,
-      offeredRequests: 4,
-      uniqueRequesters: 4,
+      requests: 6,
+      eligibleRequests: 5,
+      // r6's ref was issued but never led to a checkout: eligible, not proven seen.
+      requestsWithCheckout: 4,
+      uniqueRequesters: 5,
       checkoutsStarted: 7,
       checkoutsCompleted: 4,
       checkoutCompletionRate: 0.5714,
       convertedRequests: 2,
-      conversionRate: 0.5,
+      eligibleConversionRate: 0.4,
       gifts: { pending: 1, failed: 1, paid: 3, refunded: 1 },
       settledGifts: 4,
       grossCents: 4300,
@@ -94,8 +98,8 @@ describe('buildPayItForwardReport', () => {
       netCents: 2554,
       averageGiftCents: 1075,
       uniqueDonors: 2,
-      netPerOfferedRequestCents: 639,
-      netPerRequestCents: 511,
+      netPerEligibleRequestCents: 511,
+      netPerRequestCents: 426,
     });
   });
 
@@ -105,13 +109,13 @@ describe('buildPayItForwardReport', () => {
     expect(cohort.buckets.map((bucket) => ({
       periodStart: bucket.periodStart,
       requests: bucket.requests,
-      offeredRequests: bucket.offeredRequests,
+      eligibleRequests: bucket.eligibleRequests,
       convertedRequests: bucket.convertedRequests,
       grossCents: bucket.grossCents,
     }))).toEqual([
       // ref_a's second gift was paid on Dec 20 and still counts here.
-      { periodStart: '2026-11-30T00:00:00.000Z', requests: 2, offeredRequests: 2, convertedRequests: 1, grossCents: 1800 },
-      { periodStart: '2026-12-07T00:00:00.000Z', requests: 3, offeredRequests: 2, convertedRequests: 1, grossCents: 2500 },
+      { periodStart: '2026-11-30T00:00:00.000Z', requests: 2, eligibleRequests: 2, convertedRequests: 1, grossCents: 1800 },
+      { periodStart: '2026-12-07T00:00:00.000Z', requests: 4, eligibleRequests: 3, convertedRequests: 1, grossCents: 2500 },
     ]);
   });
 
@@ -120,12 +124,12 @@ describe('buildPayItForwardReport', () => {
     const byChannel = Object.fromEntries(channels.map((row) => [row.channel, row]));
 
     expect(channels.map((row) => row.channel)).toEqual(['ai', 'search', 'social', 'email', 'paid', 'referral', 'direct', 'unknown']);
-    expect(byChannel.ai).toMatchObject({ requests: 1, offeredRequests: 1, convertedRequests: 1, settledGifts: 2, grossCents: 800, netCents: 716 });
-    expect(byChannel.social).toMatchObject({ requests: 1, convertedRequests: 0, conversionRate: 0, grossCents: 1000, netCents: -59 });
+    expect(byChannel.ai).toMatchObject({ requests: 1, eligibleRequests: 1, requestsWithCheckout: 1, convertedRequests: 1, settledGifts: 2, grossCents: 800, netCents: 716 });
+    expect(byChannel.social).toMatchObject({ requests: 1, convertedRequests: 0, eligibleConversionRate: 0, grossCents: 1000, netCents: -59 });
     expect(byChannel.search).toMatchObject({ requests: 1, convertedRequests: 1, netCents: 1897 });
-    expect(byChannel.direct).toMatchObject({ requests: 1, offeredRequests: 0, conversionRate: null });
-    expect(byChannel.unknown).toMatchObject({ requests: 1, offeredRequests: 1, convertedRequests: 0, settledGifts: 0 });
-    expect(byChannel.email).toMatchObject({ requests: 0, conversionRate: null, netCents: 0 });
+    expect(byChannel.direct).toMatchObject({ requests: 1, eligibleRequests: 0, eligibleConversionRate: null });
+    expect(byChannel.unknown).toMatchObject({ requests: 2, eligibleRequests: 2, requestsWithCheckout: 1, convertedRequests: 0, settledGifts: 0 });
+    expect(byChannel.email).toMatchObject({ requests: 0, eligibleConversionRate: null, netCents: 0 });
 
     const sum = (key: string) => channels.reduce((total, row) => total + (row as any)[key], 0);
     expect(sum('requests')).toBe(cohort.totals.requests);
@@ -150,19 +154,27 @@ describe('buildPayItForwardReport', () => {
     ]);
   });
 
-  it('returns no rates rather than zeros when nothing was offered', () => {
+  it('returns no rates rather than zeros when nothing was eligible', () => {
     const report = buildPayItForwardReport({ range, requests: [], cohortGifts: [], sessions: [], settledGifts: [] });
 
     expect(report.cohort.totals).toMatchObject({
       requests: 0,
-      offeredRequests: 0,
-      conversionRate: null,
+      eligibleRequests: 0,
+      requestsWithCheckout: 0,
+      eligibleConversionRate: null,
       checkoutCompletionRate: null,
       averageGiftCents: null,
-      netPerOfferedRequestCents: null,
+      netPerEligibleRequestCents: null,
     });
     expect(report.cohort.buckets).toEqual([]);
     expect(report.channels).toHaveLength(8);
+  });
+
+  it('describes eligibility as eligibility, not exposure', () => {
+    const { definitions } = build();
+    expect(definitions.eligibleRequests).toContain('not exposure');
+    expect(definitions.eligibleConversionRate).toContain('Not a prompt-to-paid rate');
+    expect(definitions.channel).toContain('self-reported');
   });
 
   it('never returns emails, refs or session ids', () => {
@@ -214,8 +226,20 @@ describe('classifyChannel', () => {
     [{ landingPage: '/okra', firstSeenAt: '2026-12-01T00:00:00Z' }, 'direct'],
     [{ referrer: 'https://chatgpt.com' }, 'ai'],
     [{ utmSource: 'perplexity' }, 'ai'],
-    [{ referrer: 'https://claude.ai', utmMedium: 'cpc' }, 'ai'],
+    [{ utmSource: 'chatgpt.com', utmMedium: 'referral' }, 'ai'],
+    [{ referrer: 'https://gemini.google.com' }, 'ai'],
+    // Generic words are not AI products.
+    [{ utmSource: 'chat' }, 'referral'],
+    [{ utmSource: 'you' }, 'referral'],
+    [{ utmSource: 'poe' }, 'referral'],
+    [{ utmSource: 'meta' }, 'social'],
+    [{ utmSource: 'meta', utmMedium: 'paidsocial' }, 'paid'],
+    [{ utmSource: 'meta', utmMedium: 'paid_social', referrer: 'https://l.facebook.com' }, 'paid'],
+    // A tagged campaign is paid even when it ran on an AI product.
+    [{ referrer: 'https://claude.ai', utmMedium: 'cpc' }, 'paid'],
     [{ utmSource: 'google', utmMedium: 'cpc' }, 'paid'],
+    [{ utmSource: 'x' }, 'social'],
+    [{ utmSource: 'xyz' }, 'referral'],
     [{ utmSource: 'buttondown', utmMedium: 'email' }, 'email'],
     [{ utmSource: 'newsletter' }, 'email'],
     [{ referrer: 'https://l.facebook.com/l.php' }, 'social'],

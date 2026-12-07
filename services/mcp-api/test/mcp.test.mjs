@@ -293,13 +293,13 @@ describe('the endpoint', () => {
   });
 
   it('reads the pay-it-forward report from the okra admin API, passing the range through', async () => {
-    responder = () => ({ statusCode: 200, body: JSON.stringify({ cohort: { totals: { offeredRequests: 4, conversionRate: 0.5 } } }) });
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ cohort: { totals: { eligibleRequests: 4, eligibleConversionRate: 0.5 } } }) });
     const result = await call(await mint(['reports:read']), 'get_pay_it_forward_report', {
       from: '2026-11-30',
       to: '2026-12-14',
       granularity: 'week'
     });
-    assert.equal(result.structuredContent.cohort.totals.conversionRate, 0.5);
+    assert.equal(result.structuredContent.cohort.totals.eligibleConversionRate, 0.5);
     const [{ service, event }] = fake.calls;
     assert.equal(service, 'okra');
     assert.equal(event.httpMethod, 'GET');

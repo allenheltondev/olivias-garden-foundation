@@ -146,32 +146,40 @@ function giftCounts(gifts) {
  * @param {Map<string, Set<string>>} sessionsByRef checkout session ids started for each ref
  */
 function cohortMetrics(requests, giftsByRef, sessionsByRef) {
-  const offered = requests.filter((request) => request.donationRef);
-  const gifts = offered.flatMap((request) => giftsByRef.get(request.donationRef) ?? []);
-  const sessions = new Set(offered.flatMap((request) => [...(sessionsByRef.get(request.donationRef) ?? [])]));
-  // A completed session is in donation_events even if its start wasn't recorded.
-  for (const gift of gifts) {
-    if (gift.checkoutSessionId) sessions.add(gift.checkoutSessionId);
-  }
+  const eligible = requests.filter((request) => request.donationRef);
+  const gifts = eligible.flatMap((request) => giftsByRef.get(request.donationRef) ?? []);
+  const sessionsFor = (request) => {
+    const ids = new Set(sessionsByRef.get(request.donationRef) ?? []);
+    // A completed session is in donation_events even if its start wasn't recorded.
+    for (const gift of giftsByRef.get(request.donationRef) ?? []) {
+      if (gift.checkoutSessionId) ids.add(gift.checkoutSessionId);
+    }
+    return ids;
+  };
+  const sessions = new Set(eligible.flatMap((request) => [...sessionsFor(request)]));
+  // Opening checkout proves the ask was seen; it is the only exposure the
+  // server can prove, so this is a lower bound on requests that saw it.
+  const withCheckout = eligible.filter((request) => sessionsFor(request).size > 0);
   const completedSessions = new Set(
     gifts.filter((gift) => SETTLED.has(gift.paymentStatus) && gift.checkoutSessionId).map((gift) => gift.checkoutSessionId)
   );
-  const converted = offered.filter((request) =>
+  const converted = eligible.filter((request) =>
     (giftsByRef.get(request.donationRef) ?? []).some((gift) => gift.paymentStatus === 'paid'));
   const money = moneyOf(gifts);
 
   return {
     requests: requests.length,
-    offeredRequests: offered.length,
+    eligibleRequests: eligible.length,
+    requestsWithCheckout: withCheckout.length,
     uniqueRequesters: new Set(requests.map((request) => request.requesterKey).filter(Boolean)).size,
     checkoutsStarted: sessions.size,
     checkoutsCompleted: completedSessions.size,
     checkoutCompletionRate: rate(completedSessions.size, sessions.size),
     convertedRequests: converted.length,
-    conversionRate: rate(converted.length, offered.length),
+    eligibleConversionRate: rate(converted.length, eligible.length),
     gifts: giftCounts(gifts),
     ...money,
-    netPerOfferedRequestCents: perUnit(money.netCents, offered.length),
+    netPerEligibleRequestCents: perUnit(money.netCents, eligible.length),
     netPerRequestCents: perUnit(money.netCents, requests.length)
   };
 }
@@ -187,15 +195,16 @@ function groupBy(items, keyOf) {
 }
 
 export const DEFINITIONS = {
-  offeredRequests: 'Seed requests that were shown the optional gift ask (the server issued them a gift reference). Requests from before launch, or made while the ask was unavailable, are not offered and are left out of conversion.',
-  conversionRate: 'Offered requests with at least one gift that is paid and not fully refunded, divided by offered requests.',
+  eligibleRequests: 'Seed requests the server issued a gift reference, so the optional gift could be shown. This is eligibility, not exposure: a reference also goes to clients that never show the gift, and to responses that never reached the browser. Requests from before launch, or made while the gift was unavailable, are not eligible and are left out.',
+  requestsWithCheckout: 'Eligible requests that opened at least one checkout: proof the gift was seen, so a lower bound on exposure. Whether the gift was displayed is not recorded on the server; the browser reports it to analytics (pay_it_forward_prompt_viewed) where consent allows.',
+  eligibleConversionRate: 'Eligible requests with at least one gift that is paid and not fully refunded, divided by eligible requests. Not a prompt-to-paid rate: unseen prompts are in the denominator.',
   checkoutCompletionRate: 'Checkout sessions whose payment arrived (paid or later refunded), divided by checkout sessions started.',
   averageGiftCents: 'Gross amount of settled gifts (paid or refunded) divided by their number.',
   netCents: 'Gross minus refunds minus Stripe fees (actual where recorded, estimated otherwise).',
   fees: `Actual fees come from Stripe's balance transaction. Gifts without one are estimated at ${ESTIMATED_FEE.percent}% + ${ESTIMATED_FEE.fixedCents}¢ and counted in estimatedCents.`,
   cohort: 'Requests created in the range, with all their gifts whenever paid, bucketed by request date.',
   settlement: 'Gifts paid in the range, whatever request they came from, bucketed by payment date.',
-  channel: 'Where the request came from, read from the referrer and UTM tags the browser reported. unknown means nothing was recorded.'
+  channel: 'Where the request came from, read from the referrer and UTM tags the browser reported (self-reported, not verified). unknown means nothing was recorded.'
 };
 
 /**
@@ -232,9 +241,10 @@ export function buildPayItForwardReport({ range, requests, cohortGifts, sessions
     return {
       channel,
       requests: metrics.requests,
-      offeredRequests: metrics.offeredRequests,
+      eligibleRequests: metrics.eligibleRequests,
+      requestsWithCheckout: metrics.requestsWithCheckout,
       convertedRequests: metrics.convertedRequests,
-      conversionRate: metrics.conversionRate,
+      eligibleConversionRate: metrics.eligibleConversionRate,
       settledGifts: metrics.settledGifts,
       grossCents: metrics.grossCents,
       netCents: metrics.netCents

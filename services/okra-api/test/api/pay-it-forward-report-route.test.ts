@@ -121,9 +121,10 @@ describe('GET /okra-admin/reports/pay-it-forward', () => {
     expect(res.body.range).toEqual({ from: '2026-11-30T00:00:00.000Z', to: '2026-12-14T00:00:00.000Z', granularity: 'week' });
     expect(res.body.cohort.totals).toMatchObject({
       requests: 2,
-      offeredRequests: 1,
+      eligibleRequests: 1,
+      requestsWithCheckout: 1,
       convertedRequests: 1,
-      conversionRate: 1,
+      eligibleConversionRate: 1,
       checkoutsStarted: 1,
       checkoutsCompleted: 1,
       grossCents: 500,
@@ -131,11 +132,11 @@ describe('GET /okra-admin/reports/pay-it-forward', () => {
     });
     expect(res.body.settlement.totals).toMatchObject({ settledGifts: 1, grossCents: 500 });
     expect(res.body.channels.find((row: any) => row.channel === 'ai')).toMatchObject({ requests: 1, convertedRequests: 1 });
-    expect(res.body.channels.find((row: any) => row.channel === 'unknown')).toMatchObject({ requests: 1, offeredRequests: 0 });
+    expect(res.body.channels.find((row: any) => row.channel === 'unknown')).toMatchObject({ requests: 1, eligibleRequests: 0 });
     expect(JSON.stringify(res.body)).not.toMatch(/example\.com|ref_a|cs1/);
   });
 
-  it('skips the cohort queries when no request in the range was offered the ask', async () => {
+  it('skips the cohort queries when no request in the range was eligible', async () => {
     mockDynamoSend.mockReset();
     mockDynamoSend.mockResolvedValueOnce(pageTwo);
 
@@ -144,7 +145,7 @@ describe('GET /okra-admin/reports/pay-it-forward', () => {
     expect(res.statusCode).toBe(200);
     expect(mockQuery).toHaveBeenCalledTimes(1);
     expect(mockQuery.mock.calls[0][0]).toContain('paid_at >= $1');
-    expect(res.body.cohort.totals).toMatchObject({ requests: 1, offeredRequests: 0, conversionRate: null });
+    expect(res.body.cohort.totals).toMatchObject({ requests: 1, eligibleRequests: 0, eligibleConversionRate: null });
   });
 
   it.each([

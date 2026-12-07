@@ -32,17 +32,18 @@ scripts:
 
       pm.test("Cohort totals carry conversion, completion and money", function () {
           const t = body.cohort.totals;
-          ["requests", "offeredRequests", "uniqueRequesters", "checkoutsStarted", "checkoutsCompleted",
+          ["requests", "eligibleRequests", "requestsWithCheckout", "uniqueRequesters", "checkoutsStarted", "checkoutsCompleted",
            "convertedRequests", "settledGifts", "grossCents", "refundedCents", "netCents", "uniqueDonors"].forEach(function (key) {
               pm.expect(t[key], key).to.be.a("number");
           });
-          ["conversionRate", "checkoutCompletionRate", "averageGiftCents", "netPerOfferedRequestCents", "netPerRequestCents"].forEach(function (key) {
+          ["eligibleConversionRate", "checkoutCompletionRate", "averageGiftCents", "netPerEligibleRequestCents", "netPerRequestCents"].forEach(function (key) {
               pm.expect(t[key] === null || typeof t[key] === "number", key).to.eql(true);
           });
           pm.expect(t.fees).to.have.all.keys("actualCents", "estimatedCents", "giftsWithEstimatedFee");
           pm.expect(t.gifts).to.have.all.keys("pending", "failed", "paid", "refunded");
-          pm.expect(t.offeredRequests).to.be.at.most(t.requests);
-          pm.expect(t.convertedRequests).to.be.at.most(t.offeredRequests);
+          pm.expect(t.eligibleRequests).to.be.at.most(t.requests);
+          pm.expect(t.requestsWithCheckout).to.be.at.most(t.eligibleRequests);
+          pm.expect(t.convertedRequests).to.be.at.most(t.requestsWithCheckout);
           pm.expect(t.checkoutsCompleted).to.be.at.most(t.checkoutsStarted);
       });
 
