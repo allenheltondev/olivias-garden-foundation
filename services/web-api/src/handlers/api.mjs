@@ -84,7 +84,9 @@ app.post('/donations/checkout-session', async ({ req, event }) => {
   }
 
   try {
-    const checkoutSession = await createDonationCheckoutSession(payload, event, correlationId);
+    const idempotencyKey = Object.entries(event?.headers ?? {})
+      .find(([name]) => name.toLowerCase() === 'idempotency-key')?.[1];
+    const checkoutSession = await createDonationCheckoutSession(payload, event, correlationId, { idempotencyKey });
     return {
       statusCode: 200,
       headers: {

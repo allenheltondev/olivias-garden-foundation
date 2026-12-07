@@ -50,6 +50,137 @@ test.describe('analytics key events', () => {
     expect(events).toEqual([{ fulfillment_method: 'mail', country: 'US' }]);
   });
 
+  test.describe('pay it forward after a seed request', () => {
+    const donationRef = 'sr_playwrightPayItForward01';
+
+    async function submitSeedRequest(page: Page) {
+      await page.route(/\/requests$/, (route) => (
+        route.request().method() === 'POST'
+          ? route.fulfill({ status: 201, json: { requestId: 'req-1', createdAt: '2026-12-07T00:00:00Z', donationRef } })
+          : route.continue()
+      ));
+      await gotoAndWait(page, '/okra');
+      await page.getByRole('button', { name: 'Request free seeds' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Request free okra seeds' });
+      await dialog.getByLabel('Name', { exact: true }).fill('Pat Grower');
+      await dialog.getByLabel('Email', { exact: true }).fill('pat@example.com');
+      await dialog.getByLabel('Street address', { exact: true }).fill('123 Garden Row');
+      await dialog.getByLabel('City', { exact: true }).fill('McKinney');
+      await dialog.getByLabel('State / province', { exact: true }).fill('TX');
+      await dialog.getByLabel('Postal code', { exact: true }).fill('75069');
+      await dialog.getByLabel('Country').selectOption('US');
+      await dialog.getByRole('button', { name: 'Send my request' }).click();
+      await expect(dialog.getByRole('status')).toContainText('Request received');
+      return dialog;
+    }
+
+    test('the confirmation stays open with nothing preselected and counts the prompt once', async ({ page }) => {
+      const dialog = await submitSeedRequest(page);
+
+      await expect(dialog.getByRole('heading', { name: 'Help mail the next packet' })).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: 'Your seed request is in' })).toBeFocused();
+      for (const amount of ['$3', '$5', '$10', '$25', 'Other']) {
+        await expect(dialog.getByRole('radio', { name: amount, exact: true })).not.toBeChecked();
+      }
+      await expect(dialog.getByRole('button', { name: 'Pay it forward' })).toBeDisabled();
+      await expect(dialog.getByLabel('Name for the bee')).toHaveValue('Pat');
+
+      // The old confirmation closed itself after two seconds; this one waits.
+      await page.waitForTimeout(3000);
+      await expect(dialog).toBeVisible();
+      expect(await gaEvents(page, 'pay_it_forward_prompt_viewed')).toEqual([{ fulfillment_method: 'mail' }]);
+    });
+
+    test('choosing an amount and checking out sends the ref and one key per attempt, with no personal data in analytics', async ({ page }) => {
+      const checkoutRequests: { body: Record<string, unknown>; idempotencyKey: string | undefined }[] = [];
+      await page.route(/\/donations\/checkout-session$/, (route) => {
+        checkoutRequests.push({
+          body: route.request().postDataJSON() as Record<string, unknown>,
+          idempotencyKey: route.request().headers()['idempotency-key'],
+        });
+        return route.fulfill({ status: 503, json: { error: 'Checkout is resting in this test.' } });
+      });
+      const dialog = await submitSeedRequest(page);
+
+      await dialog.getByRole('radio', { name: '$5', exact: true }).check();
+      expect(await gaEvents(page, 'pay_it_forward_amount_selected')).toEqual([
+        { value: 5, currency: 'USD', amount_choice: 'preset' },
+      ]);
+
+      await dialog.getByRole('button', { name: 'Pay it forward' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('Checkout is resting in this test.');
+      await dialog.getByRole('button', { name: 'Pay it forward' }).click();
+      await expect.poll(() => checkoutRequests.length).toBe(2);
+
+      expect(checkoutRequests[0].body).toMatchObject({
+        mode: 'one_time',
+        kind: 'pay_it_forward',
+        seedRequestRef: donationRef,
+        amountCents: 500,
+        donorName: 'Pat Grower',
+        donorEmail: 'pat@example.com',
+        dedicationName: 'Pat',
+      });
+      expect(checkoutRequests[0].idempotencyKey).toBeTruthy();
+      // A retry of the same gift is the same attempt.
+      expect(checkoutRequests[1].idempotencyKey).toBe(checkoutRequests[0].idempotencyKey);
+
+      expect(await gaEvents(page, 'pay_it_forward_checkout_started')).toEqual([
+        { value: 5, currency: 'USD' },
+        { value: 5, currency: 'USD' },
+      ]);
+      const sent = JSON.stringify(await page.evaluate(() => (window as unknown as { dataLayer?: unknown[] }).dataLayer ?? []));
+      expect(sent).not.toContain('pat@example.com');
+      expect(sent).not.toContain('Pat Grower');
+      expect(sent).not.toContain(donationRef);
+    });
+
+    test('a custom amount under $3 cannot be submitted', async ({ page }) => {
+      const dialog = await submitSeedRequest(page);
+      await dialog.getByRole('radio', { name: 'Other', exact: true }).check();
+      await dialog.getByLabel('Other amount in dollars').fill('2.50');
+      await expect(dialog.getByRole('button', { name: 'Pay it forward' })).toBeDisabled();
+      await expect(dialog).toContainText('Enter at least $3');
+      await dialog.getByLabel('Other amount in dollars').fill('7.50');
+      await expect(dialog.getByRole('button', { name: 'Pay it forward' })).toBeEnabled();
+    });
+
+    test('"No thanks" closes the confirmation and counts one dismissal', async ({ page }) => {
+      const dialog = await submitSeedRequest(page);
+      await dialog.getByRole('button', { name: "No thanks, I'm all set" }).click();
+      await expect(dialog).toBeHidden();
+      expect(await gaEvents(page, 'pay_it_forward_dismissed')).toEqual([{ stage: 'prompt' }]);
+    });
+
+    test('a paid pay-it-forward return counts the completion once; an unpaid one does not', async ({ context, page }) => {
+      const sessionId = 'cs_test_pay_it_forward';
+      await context.addInitScript((id) => {
+        const key = `ogf:pending-donation:${id}`;
+        if (!window.localStorage.getItem(key)) {
+          window.localStorage.setItem(key, JSON.stringify({ mode: 'one_time', amountCents: 500, kind: 'pay_it_forward', savedAt: Date.now() }));
+        }
+      }, sessionId);
+      let paymentStatus = 'unpaid';
+      await page.route(/\/donations\/checkout-session-status/, (route) => route.fulfill({
+        status: 200,
+        json: { sessionId, status: 'complete', paymentStatus, customerEmail: null },
+      }));
+
+      await gotoAndWait(page, `/donate?session_id=${sessionId}`, { waitUntil: 'domcontentloaded' });
+      await expect(page.getByRole('heading', { name: 'Thank you. Your payment is still processing.' })).toBeVisible();
+      expect(await gaEvents(page, 'pay_it_forward_checkout_completed')).toEqual([]);
+
+      paymentStatus = 'paid';
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByText('Your gift is in.')).toBeVisible();
+      expect(await gaEvents(page, 'pay_it_forward_checkout_completed')).toEqual([{ value: 5, currency: 'USD' }]);
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByText('Your gift is in.')).toBeVisible();
+      expect(await gaEvents(page, 'pay_it_forward_checkout_completed')).toEqual([]);
+    });
+  });
+
   test.describe('donation completion', () => {
     const sessionId = 'cs_test_analytics';
 

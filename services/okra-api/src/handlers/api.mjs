@@ -44,6 +44,7 @@ import {
 import { getUserActivity } from '../services/user-activity.mjs';
 import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
 import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
+import { getDonationRefKey, issueDonationRef } from '../services/donation-ref.mjs';
 
 const seedRequestIdempotencyPersistence = new DynamoDBPersistenceLayer({
   tableName: process.env.SEED_REQUESTS_TABLE_NAME ?? '',
@@ -64,11 +65,14 @@ const processSeedRequestIdempotent = makeIdempotent(
     const sourceIp = event?.requestContext?.identity?.sourceIp ?? 'unknown';
     await enforceSeedRequestRateLimit(sourceIp);
     const submissionContext = buildSubmissionContext(event, payload.source, await getIpHashKey());
-    const created = await createSeedRequest(payload, contributor, submissionContext);
+    const donationRef = issueDonationRef(await getDonationRefKey());
+    const created = await createSeedRequest(payload, contributor, submissionContext, { donationRef });
     await publishSeedRequestCreatedEvent(created, correlationId);
     return {
       requestId: created.requestId,
-      createdAt: created.createdAt
+      createdAt: created.createdAt,
+      // Omitted when no signing key is available; the page then skips the ask.
+      ...(created.donationRef ? { donationRef: created.donationRef } : {})
     };
   },
   {

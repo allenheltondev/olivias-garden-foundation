@@ -53,6 +53,24 @@ beforeEach(() => {
 });
 
 describe('createSeedRequest', () => {
+  it('stores the donationRef it is given and none without one', async () => {
+    const request = { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'in_person', visitDetails: { approach: 'scheduled' } };
+    const created = await createSeedRequest(request, null, undefined, { donationRef: 'sr_nonce.tag' });
+    expect(mockSend.mock.calls[0][0].input.TransactItems[0].Put.Item.donationRef).toBe('sr_nonce.tag');
+    expect(created.donationRef).toBe('sr_nonce.tag');
+
+    await createSeedRequest(request, null, undefined);
+    expect(mockSend.mock.calls[1][0].input.TransactItems[0].Put.Item).not.toHaveProperty('donationRef');
+  });
+
+  it('keeps the donationRef out of the seed-request.created event', async () => {
+    await publishSeedRequestCreatedEvent(
+      { requestId: 'r1', createdAt: 'now', name: 'Pat', email: 'pat@example.com', fulfillmentMethod: 'mail', donationRef: 'sr_secretsecretsecretsecret' },
+      'corr'
+    );
+    expect(mockEventBridgeSend.mock.calls[0][0].input.Entries[0].Detail).not.toContain('sr_secret');
+  });
+
   it('omits contributorCognitoSub for anonymous requests', async () => {
     await createSeedRequest(
       {

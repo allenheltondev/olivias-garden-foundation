@@ -1,0 +1,48 @@
+$kind: http-request
+name: Create Pay It Forward Checkout Session - Ref Not Issued
+description: |-
+  A pay-it-forward gift (#454) must carry the donationRef okra-api issued with
+  a seed request. okra-api signs each ref; this one is well-formed but signed
+  with a key the environment doesn't use, so it is rejected before any Stripe
+  call. The accepted path (a real ref from a real request) is covered by the
+  staging Playwright seed request test and the web-api unit tests.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1100
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: 'postman-pif-{{$timestamp}}'
+  - key: X-Correlation-Id
+    value: postman-pay-it-forward-checkout
+body:
+  type: json
+  content: |-
+    {
+      "mode": "one_time",
+      "kind": "pay_it_forward",
+      "amountCents": 300,
+      "seedRequestRef": "sr_AAAAAAAAAAAAAAAAAAAAAAAA.BK_TaqMINTaDiG8OPPeltB",
+      "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}",
+      "donorName": "Postman Grower",
+      "donorEmail": "postman@example.org",
+      "dedicationName": "Postman"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("A ref okra-api did not issue is refused (503 if the signing key is not readable)", function () {
+          pm.expect([400, 503]).to.include(pm.response.code);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });
+
+      if (pm.response.code === 400) {
+          pm.test("The error names the ref", function () {
+              pm.expect(JSON.stringify(pm.response.json())).to.include("seedRequestRef was not issued");
+          });
+      }

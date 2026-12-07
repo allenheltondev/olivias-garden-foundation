@@ -43,6 +43,19 @@ test.describe('okra seed request flow (staging)', () => {
       { timeout: 30000 },
     );
 
+    // The confirmation stays open and offers an optional pay-it-forward gift
+    // (#454) with nothing preselected. The ref staging's okra-api issued for
+    // this request must be accepted by web-api, opening a $3 checkout.
+    await expect(dialog.getByRole('heading', { name: 'Help mail the next packet' })).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: '$3', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Pay it forward' })).toBeDisabled();
+    await dialog.getByRole('radio', { name: '$3', exact: true }).check();
+    await dialog.getByRole('button', { name: 'Pay it forward' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Secure checkout for your $3 gift' })).toBeVisible({ timeout: 30000 });
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+
     await assertNoBrowserErrors();
   });
 });

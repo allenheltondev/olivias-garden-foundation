@@ -1,0 +1,33 @@
+$kind: http-request
+name: Create Donation Checkout Session - Invalid Idempotency Key
+description: |-
+  Keys are 8-128 letters, digits, dashes, underscores or colons.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1170
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: 'bad key!'
+  - key: X-Correlation-Id
+    value: postman-donation-checkout-negative
+body:
+  type: json
+  content: |-
+    { "mode": "one_time", "amountCents": 500, "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}", "dedicationName": "Postman" }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("A malformed Idempotency-Key is rejected", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });
+
+      pm.test("The error explains the problem", function () {
+          pm.expect(JSON.stringify(pm.response.json())).to.include("Idempotency-Key must be");
+      });

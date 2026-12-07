@@ -378,6 +378,7 @@ export async function getProfileActivity(event) {
                dedication_name, t_shirt_preference, created_at
           from donation_events
          where user_id = $1::uuid
+           and payment_status = 'paid'
          order by created_at desc
          limit 200
       `,

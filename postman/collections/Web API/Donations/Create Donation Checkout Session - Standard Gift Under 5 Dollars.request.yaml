@@ -1,0 +1,31 @@
+$kind: http-request
+name: Create Donation Checkout Session - Standard Gift Under 5 Dollars
+description: |-
+  The $3 floor applies only to pay-it-forward gifts.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1160
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-donation-checkout-negative
+body:
+  type: json
+  content: |-
+    { "mode": "one_time", "amountCents": 400, "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}", "dedicationName": "Postman" }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Standard gifts keep their $5 minimum", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });
+
+      pm.test("The error explains the problem", function () {
+          pm.expect(JSON.stringify(pm.response.json())).to.include("amountCents must be at least 500");
+      });

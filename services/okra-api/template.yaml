@@ -143,6 +143,18 @@ Resources:
         PasswordLength: 48
         ExcludePunctuation: true
 
+  # Signs the donationRef given with each new seed request (donation-ref.mjs),
+  # so web-api can tell refs issued here from made-up ones. web-api reads it
+  # by this name (services/web-api/template.yaml), so the name is fixed.
+  SeedRequestRefSigningKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${AWS::StackName}/seed-request-ref-signing-key'
+      Description: HMAC key that signs seed request donationRefs for pay-it-forward gifts.
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+
   SeedRequestsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -193,6 +205,7 @@ Resources:
           # the function at runtime. Rotating it only stops new hashes
           # matching old ones.
           SEED_REQUEST_IP_HASH_SECRET_ARN: !Ref SeedRequestIpHashKey
+          SEED_REQUEST_REF_SIGNING_SECRET_ID: !Ref SeedRequestRefSigningKey
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -219,7 +232,9 @@ Resources:
             - Effect: Allow
               Action:
                 - secretsmanager:GetSecretValue
-              Resource: !Ref SeedRequestIpHashKey
+              Resource:
+                - !Ref SeedRequestIpHashKey
+                - !Ref SeedRequestRefSigningKey
             - Effect: Allow
               Action:
                 - dynamodb:PutItem

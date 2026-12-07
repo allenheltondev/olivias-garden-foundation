@@ -1,0 +1,27 @@
+$kind: http-request
+name: Create Pay It Forward Checkout Session - Malformed Seed Request Ref
+description: |-
+  The ref must be a signed donationRef from okra-api (sr_<nonce>.<tag>), never a request id.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1140
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-donation-checkout-negative
+body:
+  type: json
+  content: |-
+    { "mode": "one_time", "kind": "pay_it_forward", "amountCents": 500, "seedRequestRef": "b3a1c3c2-1d6f-4a1e-9a55-1f1f1f1f1f1f", "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}" }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Only the opaque donationRef format is accepted, not a request id", function () {
+          pm.response.to.have.status(422);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });

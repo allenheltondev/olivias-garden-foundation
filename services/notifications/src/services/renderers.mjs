@@ -139,9 +139,11 @@ function renderSeedRequestCreated(detail, context = {}) {
 }
 
 function renderDonationCompleted(detail) {
-  const mode = detail.mode === 'recurring' ? 'Garden Club' : 'One-time';
+  const payItForward = detail.kind === 'pay_it_forward';
+  const mode = detail.mode === 'recurring' ? 'Garden Club' : payItForward ? 'Pay it forward' : 'One-time';
   const amount = formatMoney(detail.amountCents, detail.currency);
   const lines = [':sunflower: New donation', `Mode: ${mode}`, `Amount: ${amount}`];
+  if (payItForward) lines.push('Given right after a seed request.');
   if (detail.anonymous) lines.push('Donor: Anonymous');
   if (detail.donorName) lines.push(`Donor: ${detail.donorName}`);
   if (detail.donorEmail) lines.push(`Email: ${detail.donorEmail}`);

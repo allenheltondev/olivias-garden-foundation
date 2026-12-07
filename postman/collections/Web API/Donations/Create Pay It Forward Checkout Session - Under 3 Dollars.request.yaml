@@ -1,0 +1,27 @@
+$kind: http-request
+name: Create Pay It Forward Checkout Session - Under 3 Dollars
+description: |-
+  The $3 floor is enforced on the server.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1120
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-donation-checkout-negative
+body:
+  type: json
+  content: |-
+    { "mode": "one_time", "kind": "pay_it_forward", "amountCents": 299, "seedRequestRef": "sr_AAAAAAAAAAAAAAAAAAAAAAAA.BK_TaqMINTaDiG8OPPeltB", "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}" }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("A pay-it-forward gift under $3 is rejected at validation", function () {
+          pm.response.to.have.status(422);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });

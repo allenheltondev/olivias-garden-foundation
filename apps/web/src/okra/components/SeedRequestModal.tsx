@@ -3,6 +3,7 @@ import type { AuthSession } from '../../auth/session';
 import { trackEvent } from '../../observability/analytics';
 import { getVisitSource } from '../../observability/visit-source';
 import { createCorrelationId, createOkraHeaders, okraApiUrl } from '../api';
+import { PayItForward, trackPayItForwardDismissed, type PayItForwardStage } from './PayItForward';
 import '../buttons.css';
 import './SubmissionModal.css';
 import './SeedRequestModal.css';
@@ -20,7 +21,7 @@ type FulfillmentMethod = 'mail' | 'in_person';
 type Country = 'US' | 'CA';
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], iframe, button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const HEARD_ABOUT_US_OPTIONS = [
   { value: 'search', label: 'Online search' },
@@ -84,13 +85,19 @@ export function SeedRequestModal({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  // Returned by okra-api with a new request; links an optional gift to it (#454).
+  const [donationRef, setDonationRef] = useState<string | null>(null);
+  const [payItForwardStage, setPayItForwardStage] = useState<PayItForwardStage>('prompt');
   const idempotencyKeyRef = useRef<string>('');
+  const successHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (open) {
       setForm(initialState(authSession));
       setSubmitError(null);
       setSubmitSuccess(false);
+      setDonationRef(null);
+      setPayItForwardStage('prompt');
       idempotencyKeyRef.current = createCorrelationId();
     }
   }, [open, authSession]);
@@ -120,8 +127,18 @@ export function SeedRequestModal({
 
   const handleClose = useCallback(() => {
     if (isSubmitting) return;
+    if (submitSuccess && donationRef) {
+      trackPayItForwardDismissed(donationRef, payItForwardStage);
+    }
     onClose();
-  }, [isSubmitting, onClose]);
+  }, [donationRef, isSubmitting, onClose, payItForwardStage, submitSuccess]);
+
+  // While checkout is open, a stray click outside must not throw away what
+  // the person has typed into the payment form; the close button still works.
+  const handleBackdropClick = useCallback(() => {
+    if (submitSuccess && payItForwardStage === 'checkout') return;
+    handleClose();
+  }, [handleClose, payItForwardStage, submitSuccess]);
 
   useEffect(() => {
     if (!open) return;
@@ -161,13 +178,12 @@ export function SeedRequestModal({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, handleClose]);
 
+  // The confirmation stays until the person closes it, so they can read it
+  // and decide about giving at their own pace. Focus moves to it so screen
+  // reader and keyboard users land on the result.
   useEffect(() => {
-    if (!submitSuccess) return;
-    const timer = setTimeout(() => {
-      onClose();
-    }, 2200);
-    return () => clearTimeout(timer);
-  }, [submitSuccess, onClose]);
+    if (submitSuccess) successHeadingRef.current?.focus();
+  }, [submitSuccess]);
 
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
@@ -229,6 +245,15 @@ export function SeedRequestModal({
         return;
       }
 
+      try {
+        const created = await response.json() as { donationRef?: unknown };
+        if (typeof created?.donationRef === 'string' && created.donationRef) {
+          setDonationRef(created.donationRef);
+        }
+      } catch {
+        // The request is in; without a ref the confirmation just skips the ask.
+      }
+
       trackEvent('seed_request_submitted', {
         fulfillment_method: form.fulfillmentMethod,
         country: form.fulfillmentMethod === 'mail' ? form.country : undefined,
@@ -244,7 +269,7 @@ export function SeedRequestModal({
   if (!open) return null;
 
   return (
-    <div className="submission-modal__backdrop" onClick={handleClose}>
+    <div className="submission-modal__backdrop" onClick={handleBackdropClick}>
       <div
         ref={dialogRef}
         className="submission-modal__dialog"
@@ -267,9 +292,29 @@ export function SeedRequestModal({
 
         <div className="submission-modal__body">
           {submitSuccess ? (
-            <div className="submission-modal__success" role="status">
-              <span className="submission-modal__success-icon">OK</span>
-              <p>Request received. We&apos;ll be in touch by email soon.</p>
+            <div className="seed-request__confirmation">
+              <div className="submission-modal__success" role="status">
+                <span className="submission-modal__success-icon" aria-hidden="true">OK</span>
+                <h3 ref={successHeadingRef} tabIndex={-1} className="seed-request__confirmation-title">
+                  Your seed request is in
+                </h3>
+                <p>Request received. We&apos;ll be in touch by email soon.</p>
+              </div>
+              {donationRef ? (
+                <PayItForward
+                  donationRef={donationRef}
+                  donorName={form.name}
+                  donorEmail={form.email}
+                  fulfillmentMethod={form.fulfillmentMethod}
+                  authSession={authSession}
+                  onStageChange={setPayItForwardStage}
+                  onDecline={handleClose}
+                />
+              ) : (
+                <button type="button" className="ok-btn ok-btn--primary" onClick={handleClose}>
+                  Done
+                </button>
+              )}
             </div>
           ) : (
             <>

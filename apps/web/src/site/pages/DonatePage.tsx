@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadStripe, type StripeEmbeddedCheckout } from '@stripe/stripe-js';
+import type { StripeEmbeddedCheckout } from '@stripe/stripe-js';
 import { Button, FormFeedback } from '@olivias/ui';
 import type { AuthSession } from '../../auth/session';
 import { trackEvent, trackEventOnce } from '../../observability/analytics';
@@ -7,185 +7,16 @@ import { CtaButton, PageHero } from '../chrome';
 import { NewsletterSignup } from '../components/NewsletterSignup';
 import { foundationOrganization } from '../organization';
 import { ResponsiveImage } from '../responsive-images';
-import { stripePublishableKey, webApiBase } from '../routes';
-
-type DonationMode = 'one_time' | 'recurring';
-
-type DonationCheckoutRequest = {
-  mode: DonationMode;
-  amountCents: number;
-  returnUrl: string;
-  anonymousDonation?: boolean;
-  donorName?: string;
-  donorEmail?: string;
-  dedicationName?: string;
-  tShirtPreference?: string;
-};
-
-type DonationCheckoutResponse = {
-  clientSecret: string;
-  checkoutSessionId: string;
-};
-
-type DonationCheckoutSessionStatus = {
-  sessionId: string;
-  status: string;
-  paymentStatus: string | null;
-  customerEmail: string | null;
-};
-
-const stripePromise = stripePublishableKey ? loadStripe(stripePublishableKey) : null;
-
-// Stripe returns to /donate?session_id=... after a full page load, so the gift
-// type and amount are stashed per checkout session for the completion event.
-// localStorage (not sessionStorage) so the details survive a return in another
-// tab; entries expire so abandoned checkouts don't pile up.
-const PENDING_DONATION_KEY_PREFIX = 'ogf:pending-donation:';
-const PENDING_DONATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-type PendingDonation = { mode: DonationMode; amountCents: number };
-
-function prunePendingDonations(now: number) {
-  for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
-    const key = window.localStorage.key(index);
-    if (!key?.startsWith(PENDING_DONATION_KEY_PREFIX)) continue;
-    try {
-      const { savedAt } = JSON.parse(window.localStorage.getItem(key) ?? '{}') as { savedAt?: number };
-      if (typeof savedAt !== 'number' || now - savedAt > PENDING_DONATION_TTL_MS) {
-        window.localStorage.removeItem(key);
-      }
-    } catch {
-      window.localStorage.removeItem(key);
-    }
-  }
-}
-
-function rememberPendingDonation(checkoutSessionId: string, donation: PendingDonation) {
-  try {
-    const now = Date.now();
-    prunePendingDonations(now);
-    window.localStorage.setItem(
-      `${PENDING_DONATION_KEY_PREFIX}${checkoutSessionId}`,
-      JSON.stringify({ ...donation, savedAt: now }),
-    );
-  } catch {
-    // Best-effort only; the completion event falls back to an unknown type.
-  }
-}
-
-function readPendingDonation(checkoutSessionId: string): PendingDonation | null {
-  try {
-    const raw = window.localStorage.getItem(`${PENDING_DONATION_KEY_PREFIX}${checkoutSessionId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PendingDonation>;
-    if ((parsed.mode === 'one_time' || parsed.mode === 'recurring') && typeof parsed.amountCents === 'number') {
-      return { mode: parsed.mode, amountCents: parsed.amountCents };
-    }
-  } catch {
-    // Ignore unreadable storage.
-  }
-  return null;
-}
-
-function donationEventParams(donation: PendingDonation | null) {
-  return {
-    donation_type: donation?.mode ?? 'unknown',
-    value: donation ? donation.amountCents / 100 : undefined,
-    currency: donation ? 'USD' : undefined,
-  };
-}
-
-function createCorrelationId() {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID();
-  }
-
-  return `ogf-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function webApiUrl(path: string) {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${webApiBase}${normalizedPath}`;
-}
-
-async function createDonationCheckoutSession(
-  payload: DonationCheckoutRequest,
-  authSession: AuthSession | null,
-): Promise<DonationCheckoutResponse> {
-  const headers = new Headers({
-    'Content-Type': 'application/json',
-    'X-Correlation-Id': createCorrelationId(),
-  });
-
-  if (authSession?.accessToken) {
-    headers.set('Authorization', `Bearer ${authSession.accessToken}`);
-  }
-
-  try {
-    const response = await fetch(webApiUrl('/donations/checkout-session'), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      let message = 'Unable to start donation checkout right now.';
-
-      try {
-        const body = await response.json() as { error?: string };
-        if (typeof body.error === 'string' && body.error.trim()) {
-          message = body.error;
-        }
-      } catch {
-        // Keep the generic fallback message.
-      }
-
-      throw new Error(message);
-    }
-
-    return await response.json() as DonationCheckoutResponse;
-  } catch (error) {
-    if (error instanceof Error && error.message.trim() && error.message !== 'Failed to fetch') {
-      throw error;
-    }
-
-    throw new Error('Unable to reach secure checkout right now. Please try again in a moment.');
-  }
-}
-
-async function getDonationCheckoutSessionStatus(sessionId: string): Promise<DonationCheckoutSessionStatus> {
-  try {
-    const response = await fetch(`${webApiUrl('/donations/checkout-session-status')}?session_id=${encodeURIComponent(sessionId)}`, {
-      method: 'GET',
-      headers: {
-        'X-Correlation-Id': createCorrelationId(),
-      },
-    });
-
-    if (!response.ok) {
-      let message = 'Unable to confirm donation status right now.';
-
-      try {
-        const body = await response.json() as { error?: string };
-        if (typeof body.error === 'string' && body.error.trim()) {
-          message = body.error;
-        }
-      } catch {
-        // Keep the generic fallback message.
-      }
-
-      throw new Error(message);
-    }
-
-    return await response.json() as DonationCheckoutSessionStatus;
-  } catch (error) {
-    if (error instanceof Error && error.message.trim() && error.message !== 'Failed to fetch') {
-      throw error;
-    }
-
-    throw new Error('We could not confirm your donation status right now. Please refresh or try again shortly.');
-  }
-}
+import {
+  createDonationCheckoutSession,
+  donationEventParams,
+  getDonationCheckoutSessionStatus,
+  getStripe,
+  readPendingDonation,
+  rememberPendingDonation,
+  type DonationCheckoutSessionStatus,
+  type DonationMode,
+} from '../../donations/checkout';
 
 export function DonatePage({
   onNavigate,
@@ -277,11 +108,20 @@ export function DonatePage({
         // pending (delayed methods). Only a paid session counts as a donation;
         // delayed successes are still recorded server-side in admin.
         if (status.status === 'complete' && status.paymentStatus === 'paid') {
+          const pending = readPendingDonation(status.sessionId);
           trackEventOnce(
             `donation_completed:${status.sessionId}`,
             'donation_completed',
-            donationEventParams(readPendingDonation(status.sessionId)),
+            donationEventParams(pending),
           );
+          // A gift made from the seed request confirmation (#454).
+          if (pending?.kind === 'pay_it_forward') {
+            trackEventOnce(
+              `pay_it_forward_checkout_completed:${status.sessionId}`,
+              'pay_it_forward_checkout_completed',
+              { value: pending.amountCents / 100, currency: 'USD' },
+            );
+          }
         }
       })
       .catch((statusError) => {
@@ -307,6 +147,7 @@ export function DonatePage({
       return;
     }
 
+    const stripePromise = getStripe();
     if (!stripePromise) {
       setError('Secure checkout is not configured for this environment yet.');
       setCheckoutClientSecret(null);

@@ -158,14 +158,16 @@ export function validateSeedRequest(payload) {
  * @param {object} payload validated request body
  * @param {object|null} contributor signed-in user, if any
  * @param {object|undefined} submissionContext from buildSubmissionContext: where the request came from
+ * @param {{ donationRef?: string }} [options] signed ref for an optional pay-it-forward gift (donation-ref.mjs)
  */
-export async function createSeedRequest(payload, contributor, submissionContext) {
+export async function createSeedRequest(payload, contributor, submissionContext, { donationRef } = {}) {
   const now = new Date();
   const requestId = randomUUID();
   const createdAt = now.toISOString();
   const item = {
     requestId,
     createdAt,
+    ...(donationRef ? { donationRef } : {}),
     name: normalizeName(payload.name),
     email: payload.email.trim().toLowerCase(),
     fulfillmentMethod: payload.fulfillmentMethod,
