@@ -187,6 +187,30 @@ describe('POST /requests', () => {
     expect(JSON.stringify(context)).not.toContain('203.0.113.5');
   });
 
+  it('returns a signed donationRef for a pay-it-forward gift when a signing key is set', async () => {
+    process.env.SEED_REQUEST_REF_SIGNING_KEY = 'test-signing-key';
+    mockCreateSeedRequest.mockImplementation(async (_p, _c, _s, options) => ({
+      requestId: 'req-uuid-1',
+      createdAt: '2026-04-21T12:00:00.000Z',
+      donationRef: options?.donationRef
+    }));
+    try {
+      const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-ref-1' }));
+      expect(res.statusCode).toBe(201);
+      const body = JSON.parse(res.body);
+      expect(body.donationRef).toMatch(/^sr_[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{22}$/);
+      expect(mockCreateSeedRequest.mock.calls[0][3]).toEqual({ donationRef: body.donationRef });
+    } finally {
+      delete process.env.SEED_REQUEST_REF_SIGNING_KEY;
+    }
+  });
+
+  it('omits donationRef when no signing key is available', async () => {
+    const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-ref-2' }));
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body)).not.toHaveProperty('donationRef');
+  });
+
   it('still records server-seen context when the client sends no source', async () => {
     const res = await handler(
       makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-source-2' })

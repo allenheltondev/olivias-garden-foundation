@@ -27,9 +27,17 @@ const {
   handleEventBridgeEvent,
   parseIdempotencyKey,
 } = await import('../src/services/donations.mjs');
+const {
+  getSeedRequestRefKey,
+  resetSeedRequestRefKeyCache,
+  verifySeedRequestRef,
+} = await import('../src/services/seed-request-ref.mjs');
 
 const USER_ID = 'cf399090-0f65-4d15-bd10-50944ce0ff9b';
-const SEED_REQUEST_REF = 'sr_AbCdEfGhIjKlMnOpQrSt';
+// Signed under 'test-signing-key'; the same vector okra-api's tests check.
+const SIGNING_KEY = 'test-signing-key';
+const SEED_REQUEST_REF = 'sr_AAAAAAAAAAAAAAAAAAAAAAAA.BK_TaqMINTaDiG8OPPeltB';
+const FORGED_REF = 'sr_AAAAAAAAAAAAAAAAAAAAAAAB.BK_TaqMINTaDiG8OPPeltB';
 
 /**
  * A small stand-in for the donation_events and users tables: enough SQL
@@ -38,6 +46,7 @@ const SEED_REQUEST_REF = 'sr_AbCdEfGhIjKlMnOpQrSt';
  */
 function createFakeDb() {
   const rows = [];
+  const refunds = new Map();
   const user = { id: USER_ID, donation_total_cents: 0, donation_count: 0 };
   let nextId = 1;
 
@@ -47,6 +56,18 @@ function createFakeDb() {
     }
     if (sql.includes('pg_advisory_xact_lock')) {
       return { rowCount: 1, rows: [] };
+    }
+    if (sql.includes('insert into donation_refunds')) {
+      const prior = refunds.get(params[0]);
+      refunds.set(params[0], {
+        amount_refunded_cents: Math.max(prior?.amount_refunded_cents ?? 0, params[1]),
+        fully_refunded: Boolean(prior?.fully_refunded) || params[2],
+      });
+      return { rowCount: 1, rows: [] };
+    }
+    if (sql.includes('from donation_refunds')) {
+      const found = refunds.get(params[0]);
+      return { rowCount: found ? 1 : 0, rows: found ? [found] : [] };
     }
     if (sql.includes('where stripe_checkout_session_id = $1')) {
       const found = rows.filter((row) => row.stripe_checkout_session_id === params[0]);
@@ -107,6 +128,7 @@ function createFakeDb() {
 
   return {
     rows,
+    refunds,
     user,
     client: {
       connect: vi.fn().mockResolvedValue(undefined),
@@ -257,6 +279,47 @@ describe('paid-only donation settlement', () => {
     expect(db.user).toMatchObject({ donation_total_cents: 0, donation_count: 0 });
   });
 
+  it('applies a full refund that arrives before the paid checkout: never counted, never announced', async () => {
+    await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+    await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0]).toMatchObject({ payment_status: 'refunded', refunded_amount_cents: 500 });
+    expect(db.user).toMatchObject({ donation_total_cents: 0, donation_count: 0 });
+    expect(eventBridgeSendMock).not.toHaveBeenCalled();
+  });
+
+  it('applies a full refund that arrives before a delayed payment succeeds', async () => {
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed'));
+    await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
+    expect(db.rows[0]).toMatchObject({ payment_status: 'pending', refunded_amount_cents: 0 });
+
+    await handleEventBridgeEvent(sessionEvent('evt_2', 'checkout.session.async_payment_succeeded', { payment_status: 'paid' }));
+    await handleEventBridgeEvent(sessionEvent('evt_2', 'checkout.session.async_payment_succeeded', { payment_status: 'paid' }));
+    await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
+
+    expect(db.rows[0]).toMatchObject({ payment_status: 'refunded', refunded_amount_cents: 500 });
+    expect(db.user).toMatchObject({ donation_total_cents: 0, donation_count: 0 });
+    expect(eventBridgeSendMock).not.toHaveBeenCalled();
+  });
+
+  it('applies a partial refund that arrives first, still counting and announcing the rest', async () => {
+    await handleEventBridgeEvent(refundEvent('evt_r1', 200, false));
+    await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed', { payment_status: 'paid' }));
+
+    expect(db.rows[0]).toMatchObject({ payment_status: 'paid', refunded_amount_cents: 200 });
+    expect(db.user).toMatchObject({ donation_total_cents: 300, donation_count: 1 });
+    expect(eventBridgeSendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a refund for an unrelated charge without failing or touching donations', async () => {
+    await expect(handleEventBridgeEvent(refundEvent('evt_store', 500, true))).resolves.toBeUndefined();
+    expect(db.rows).toHaveLength(0);
+    expect(db.refunds.get('pi_ach')).toEqual({ amount_refunded_cents: 500, fully_refunded: true });
+  });
+
   it('ignores a refund for a charge that is not a paid donation', async () => {
     await handleEventBridgeEvent(sessionEvent('evt_1', 'checkout.session.completed'));
     await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
@@ -278,45 +341,104 @@ describe('pay-it-forward checkout', () => {
     dedicationName: 'Pat',
   };
 
+  function stripeFetch({ customer = () => ({ ok: true, json: async () => ({ id: 'cus_1' }) }) } = {}) {
+    return vi.fn(async (url) => (
+      url.endsWith('/customers')
+        ? customer()
+        : { ok: true, json: async () => ({ id: 'cs_1', client_secret: 'secret_1' }) }
+    ));
+  }
+
   beforeEach(() => {
     process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+    process.env.SEED_REQUEST_REF_SIGNING_KEY = SIGNING_KEY;
     resolveOptionalAuthContextMock.mockResolvedValue(null);
-    vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'cus_1' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'cs_1', client_secret: 'secret_1' }) }));
+    vi.stubGlobal('fetch', stripeFetch());
     vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.SEED_REQUEST_REF_SIGNING_KEY;
   });
 
-  it('accepts $3, tags the session and sends one idempotency key per attempt to Stripe', async () => {
+  it('accepts $3 with an issued ref, tags the session and keys the Stripe call per attempt', async () => {
     const result = await createDonationCheckoutSession(base, { headers: {} }, 'corr-1', { idempotencyKey: 'attempt-1234' });
 
     expect(result).toEqual({ clientSecret: 'secret_1', checkoutSessionId: 'cs_1' });
-    const [[, customerOptions], [, checkoutOptions]] = vi.mocked(fetch).mock.calls;
-    expect(customerOptions.headers['idempotency-key']).toBe('donation-customer:attempt-1234');
+    // Keyed attempts skip the best-effort customer prefill: one Stripe call.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, checkoutOptions] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe('https://api.stripe.com/v1/checkout/sessions');
     expect(checkoutOptions.headers['idempotency-key']).toBe('donation-checkout:attempt-1234');
     const params = checkoutOptions.body;
     expect(params.get('line_items[0][price_data][unit_amount]')).toBe('300');
     expect(params.get('metadata[donation_kind]')).toBe('pay_it_forward');
     expect(params.get('metadata[seed_request_ref]')).toBe(SEED_REQUEST_REF);
+    expect(params.get('customer_email')).toBe('pat@example.com');
+    expect(params.get('customer_creation')).toBe('always');
     expect(params.get('mode')).toBe('payment');
     expect(params.get('line_items[0][price_data][product_data][description]')).toContain('permanent acrylic bee');
   });
 
-  it('keeps the $5 minimum and no ref for standard gifts', async () => {
+  it('sends Stripe the identical form when a keyed attempt is retried after a lost response', async () => {
+    // First try: the customer endpoint would fail transiently and the
+    // checkout response is lost on the way back. Neither may change what the
+    // retry sends under the same key.
+    let checkoutCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (url.endsWith('/customers')) return { ok: false, status: 500, json: async () => ({}) };
+      checkoutCalls += 1;
+      if (checkoutCalls === 1) throw new TypeError('socket hang up');
+      return { ok: true, json: async () => ({ id: 'cs_1', client_secret: 'secret_1' }) };
+    }));
+
+    await expect(createDonationCheckoutSession(base, { headers: {} }, 'c', { idempotencyKey: 'attempt-1234' })).rejects.toThrow();
+    await createDonationCheckoutSession(base, { headers: {} }, 'c', { idempotencyKey: 'attempt-1234' });
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls.map(([url]) => url)).toEqual([
+      'https://api.stripe.com/v1/checkout/sessions',
+      'https://api.stripe.com/v1/checkout/sessions',
+    ]);
+    expect(calls[1][1].body.toString()).toBe(calls[0][1].body.toString());
+    expect(calls[1][1].headers['idempotency-key']).toBe(calls[0][1].headers['idempotency-key']);
+  });
+
+  it('rejects a well-formed ref okra-api did not issue, before any Stripe call', async () => {
+    await expect(createDonationCheckoutSession({ ...base, seedRequestRef: FORGED_REF }, { headers: {} }, 'c'))
+      .rejects.toThrow('seedRequestRef was not issued for a seed request');
+    process.env.SEED_REQUEST_REF_SIGNING_KEY = 'another-environments-key';
+    await expect(createDonationCheckoutSession(base, { headers: {} }, 'c'))
+      .rejects.toThrow('seedRequestRef was not issued for a seed request');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses pay-it-forward checkout when the signing key is unavailable', async () => {
+    delete process.env.SEED_REQUEST_REF_SIGNING_KEY;
+    await expect(createDonationCheckoutSession(base, { headers: {} }, 'c')).rejects.toThrow('is not configured');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the $5 minimum and no ref for standard gifts, and still prefills their customer', async () => {
     await expect(createDonationCheckoutSession({ ...base, kind: undefined, seedRequestRef: undefined }, { headers: {} }, 'c'))
       .rejects.toThrow('amountCents must be at least 500');
     await expect(createDonationCheckoutSession({ ...base, kind: 'standard', amountCents: 500 }, { headers: {} }, 'c'))
       .rejects.toThrow('seedRequestRef is only accepted for pay-it-forward gifts');
     expect(fetch).not.toHaveBeenCalled();
+
+    await createDonationCheckoutSession({ ...base, kind: undefined, seedRequestRef: undefined, amountCents: 500 }, { headers: {} }, 'c');
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      'https://api.stripe.com/v1/customers',
+      'https://api.stripe.com/v1/checkout/sessions',
+    ]);
+    expect(vi.mocked(fetch).mock.calls[1][1].headers).not.toHaveProperty('idempotency-key');
   });
 
-  it('rejects pay-it-forward gifts under $3, monthly, or without a valid ref', async () => {
+  it('rejects pay-it-forward gifts under $3, monthly, or without a well-formed ref', async () => {
     const cases = [
       [{ amountCents: 299 }, 'amountCents must be at least 300'],
       [{ amountCents: 350.5 }, 'amountCents must be at least 300'],
@@ -329,11 +451,31 @@ describe('pay-it-forward checkout', () => {
     }
     expect(fetch).not.toHaveBeenCalled();
   });
+});
 
-  it('sends no idempotency header when the client gave none', async () => {
-    await createDonationCheckoutSession(base, { headers: {} }, 'corr-1');
-    const [, checkoutOptions] = vi.mocked(fetch).mock.calls[1];
-    expect(checkoutOptions.headers).not.toHaveProperty('idempotency-key');
+describe('seed request refs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetSeedRequestRefKeyCache();
+  });
+
+  it('verifies only refs signed with the shared key', () => {
+    expect(verifySeedRequestRef(SEED_REQUEST_REF, SIGNING_KEY)).toBe(true);
+    expect(verifySeedRequestRef(FORGED_REF, SIGNING_KEY)).toBe(false);
+    expect(verifySeedRequestRef(SEED_REQUEST_REF, 'other')).toBe(false);
+    expect(verifySeedRequestRef('sr_short.x', SIGNING_KEY)).toBe(false);
+    expect(verifySeedRequestRef(SEED_REQUEST_REF, undefined)).toBe(false);
+  });
+
+  it('reads the okra-api secret once per container and fails closed without it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ SecretString: 'k' }) };
+    const env = { SEED_REQUEST_REF_SIGNING_SECRET_ID: 'ogf-okra-staging/seed-request-ref-signing-key' };
+    await expect(getSeedRequestRefKey({ env, client })).rejects.toThrow('is not configured');
+    expect(await getSeedRequestRefKey({ env, client })).toBe('k');
+    expect(await getSeedRequestRefKey({ env, client })).toBe('k');
+    expect(client.send).toHaveBeenCalledTimes(2);
+    await expect(getSeedRequestRefKey({ env: {} })).rejects.toThrow('is not configured');
   });
 });
 

@@ -2,6 +2,12 @@ import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge
 import { createDbClient } from '../../scripts/db-client.mjs';
 import { resolveOptionalAuthContext } from './auth.mjs';
 import {
+  SEED_REQUEST_REF_PATTERN_SOURCE,
+  getSeedRequestRefKey,
+  isWellFormedSeedRequestRef,
+  verifySeedRequestRef
+} from './seed-request-ref.mjs';
+import {
   persistWorkshopCheckoutCompletion,
   persistWorkshopCheckoutExpiry,
   persistWorkshopRefund
@@ -13,12 +19,10 @@ export const STANDARD_MINIMUM_CENTS = 500;
 export const PAY_IT_FORWARD_MINIMUM_CENTS = 300;
 const DONATION_KINDS = ['standard', 'pay_it_forward'];
 
-// seedRequestRef is the opaque, random donationRef okra-api returns to the
-// person who just submitted a seed request (never the request id). It only
-// tags the gift for reporting: it reads nothing back and grants nothing, so
-// holding someone else's ref exposes nothing about their request.
-const SEED_REQUEST_REF_PATTERN_SOURCE = '^sr_[A-Za-z0-9_-]{16,64}$';
-const SEED_REQUEST_REF_PATTERN = new RegExp(SEED_REQUEST_REF_PATTERN_SOURCE);
+// seedRequestRef is the signed donationRef okra-api returns to the person who
+// just submitted a seed request (never the request id); see
+// seed-request-ref.mjs. It tags the gift for reporting, reads nothing back and
+// grants nothing beyond the pay-it-forward minimum for that one gift.
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_:-]{8,128}$/;
 
 // Stripe reports these when a completed session's money is in hand.
@@ -221,7 +225,7 @@ function validateCheckoutPayload(payload) {
     if (mode !== 'one_time') {
       throw new Error('Pay-it-forward gifts must be one-time');
     }
-    if (typeof payload.seedRequestRef !== 'string' || !SEED_REQUEST_REF_PATTERN.test(payload.seedRequestRef)) {
+    if (!isWellFormedSeedRequestRef(payload.seedRequestRef)) {
       throw new Error('seedRequestRef is required for pay-it-forward gifts and must be the ref from the seed request');
     }
   } else if (payload?.seedRequestRef !== undefined) {
@@ -274,7 +278,7 @@ function stripeHeaders(stripeSecretKey, idempotencyKey) {
   };
 }
 
-async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedicationName, authContext, correlationId, idempotencyKey = null) {
+async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedicationName, authContext, correlationId) {
   if (!donorEmail) {
     return null;
   }
@@ -295,7 +299,7 @@ async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedi
   try {
     const response = await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
-      headers: stripeHeaders(stripeSecretKey, idempotencyKey),
+      headers: stripeHeaders(stripeSecretKey),
       body: params
     });
 
@@ -509,7 +513,7 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
 
     const existingResult = await client.query(
       `
-        select id, payment_status
+        select id, payment_status, stripe_payment_intent_id
           from donation_events
          where stripe_checkout_session_id = $1
          order by created_at asc
@@ -518,6 +522,14 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
       [checkoutSessionId]
     );
     const existing = existingResult.rows?.[0] ?? null;
+
+    // Refunds for this payment are handled under the same lock, so a refund
+    // that arrives while this runs is either already stored (and applied
+    // below) or waits and then finds the settled gift.
+    const lockedPaymentIntentId = paymentIntentId ?? existing?.stripe_payment_intent_id ?? null;
+    if (lockedPaymentIntentId) {
+      await lockPaymentIntent(client, lockedPaymentIntentId);
+    }
 
     if (!existing) {
       const insertResult = await client.query(
@@ -556,14 +568,14 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
       );
 
       if (insertResult.rowCount === 0) {
-        return { recorded: false, settled: false, previousStatus: null };
+        return { recorded: false, settled: false, previousStatus: null, finalStatus: null };
       }
     } else {
       // Only a pending gift can move, and only to a final state. A replayed
       // completed event, or one that arrives after the async result, changes
       // nothing.
       if (existing.payment_status !== 'pending' || targetStatus === 'pending') {
-        return { recorded: false, settled: false, previousStatus: existing.payment_status };
+        return { recorded: false, settled: false, previousStatus: existing.payment_status, finalStatus: existing.payment_status };
       }
 
       const updateResult = await client.query(
@@ -580,11 +592,12 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
       );
 
       if (updateResult.rowCount === 0) {
-        return { recorded: false, settled: false, previousStatus: existing.payment_status };
+        return { recorded: false, settled: false, previousStatus: existing.payment_status, finalStatus: existing.payment_status };
       }
     }
 
     const settled = targetStatus === 'paid';
+    let finalStatus = targetStatus;
     if (settled && userId) {
       await applyUserDonationSummary(
         client,
@@ -596,8 +609,13 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
         tShirtPreference
       );
     }
+    if (settled && lockedPaymentIntentId) {
+      // A refund reported before the money settled is applied now.
+      const refund = await reconcileDonationRefund(client, lockedPaymentIntentId);
+      finalStatus = refund?.status ?? finalStatus;
+    }
 
-    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null };
+    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null, finalStatus };
   });
 
   console.info(JSON.stringify({
@@ -607,12 +625,13 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     eventType,
     checkoutSessionId,
     donationKind,
-    paymentStatus: outcome.recorded ? targetStatus : outcome.previousStatus,
+    paymentStatus: outcome.finalStatus,
     changed: outcome.recorded,
     message: outcome.recorded ? 'Recorded donation checkout session' : 'Donation checkout session already recorded'
   }));
 
-  if (!outcome.settled) {
+  // A gift refunded in full before it settled is never announced.
+  if (!outcome.settled || outcome.finalStatus !== 'paid') {
     return;
   }
 
@@ -633,11 +652,93 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
   );
 }
 
+async function lockPaymentIntent(client, paymentIntentId) {
+  await client.query('select pg_advisory_xact_lock(hashtext($1))', [`pi:${paymentIntentId}`]);
+}
+
 /**
- * charge.refunded for a donation: record the refunded amount (Stripe sends the
- * cumulative total, so replays are harmless) and take it back off the donor's
- * totals. A fully refunded gift becomes 'refunded' and no longer counts as a
- * gift. Charges that match no donation (store orders) are ignored.
+ * Bring a settled donation in line with the refunds stored for its payment
+ * intent: record the refunded amount and take the difference off the donor's
+ * totals; a full refund marks the gift refunded and no longer counts it.
+ * Idempotent: it applies only what has not been applied yet. Call under
+ * lockPaymentIntent in a transaction. Returns null when there is no stored
+ * refund or no settled gift to apply it to.
+ */
+async function reconcileDonationRefund(client, paymentIntentId) {
+  const refundResult = await client.query(
+    `
+      select amount_refunded_cents, fully_refunded
+        from donation_refunds
+       where stripe_payment_intent_id = $1
+    `,
+    [paymentIntentId]
+  );
+  const refund = refundResult.rows?.[0] ?? null;
+  if (!refund) {
+    return null;
+  }
+
+  const result = await client.query(
+    `
+      select id, user_id::text as user_id, amount_cents, refunded_amount_cents, payment_status
+        from donation_events
+       where stripe_payment_intent_id = $1
+         and payment_status in ('paid', 'refunded')
+       order by created_at asc
+       limit 1
+       for update
+    `,
+    [paymentIntentId]
+  );
+  const row = result.rows?.[0] ?? null;
+  if (!row) {
+    return null;
+  }
+
+  const amountCents = Number(row.amount_cents ?? 0);
+  const priorRefunded = Number(row.refunded_amount_cents ?? 0);
+  const nextRefunded = Math.min(amountCents, Math.max(priorRefunded, Number(refund.amount_refunded_cents ?? 0)));
+  const nextStatus = refund.fully_refunded === true || nextRefunded >= amountCents ? 'refunded' : 'paid';
+  const delta = nextRefunded - priorRefunded;
+  const becameRefunded = nextStatus === 'refunded' && row.payment_status !== 'refunded';
+
+  if (delta === 0 && !becameRefunded) {
+    return { id: row.id, changed: false, status: row.payment_status };
+  }
+
+  await client.query(
+    `
+      update donation_events
+         set refunded_amount_cents = $2,
+             payment_status = $3,
+             refunded_at = now()
+       where id = $1
+    `,
+    [row.id, nextRefunded, nextStatus]
+  );
+
+  if (row.user_id) {
+    await client.query(
+      `
+        update users
+           set donation_total_cents = greatest(0, donation_total_cents - $2),
+               donation_count = greatest(0, donation_count - $3),
+               updated_at = now()
+         where id = $1::uuid
+           and deleted_at is null
+      `,
+      [row.user_id, delta, becameRefunded ? 1 : 0]
+    );
+  }
+
+  return { id: row.id, changed: true, status: nextStatus };
+}
+
+/**
+ * charge.refunded (not a workshop charge): store the cumulative refund for the
+ * payment intent, then apply it if the gift has settled. If it has not (the
+ * refund arrived first, or the gift is still pending), settlement applies it
+ * later. Stripe reports the running total, so replays change nothing.
  */
 async function persistDonationRefund(client, eventId, charge, correlationId) {
   const paymentIntentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : null;
@@ -645,62 +746,22 @@ async function persistDonationRefund(client, eventId, charge, correlationId) {
     return;
   }
 
-  const refundedCents = Number(charge.amount_refunded ?? 0);
+  const refundedCents = Math.max(0, Number(charge.amount_refunded ?? 0));
   const outcome = await runInTransaction(client, async () => {
-    const result = await client.query(
-      `
-        select id, user_id::text as user_id, amount_cents, refunded_amount_cents, payment_status
-          from donation_events
-         where stripe_payment_intent_id = $1
-           and payment_status in ('paid', 'refunded')
-         order by created_at asc
-         limit 1
-         for update
-      `,
-      [paymentIntentId]
-    );
-    const row = result.rows?.[0] ?? null;
-    if (!row) {
-      return null;
-    }
-
-    const amountCents = Number(row.amount_cents ?? 0);
-    const priorRefunded = Number(row.refunded_amount_cents ?? 0);
-    const nextRefunded = Math.min(amountCents, Math.max(priorRefunded, refundedCents));
-    const nextStatus = charge.refunded === true || nextRefunded >= amountCents ? 'refunded' : 'paid';
-    const delta = nextRefunded - priorRefunded;
-    const becameRefunded = nextStatus === 'refunded' && row.payment_status !== 'refunded';
-
-    if (delta === 0 && !becameRefunded) {
-      return { id: row.id, changed: false, status: row.payment_status };
-    }
-
+    await lockPaymentIntent(client, paymentIntentId);
     await client.query(
       `
-        update donation_events
-           set refunded_amount_cents = $2,
-               payment_status = $3,
-               refunded_at = now()
-         where id = $1
+        insert into donation_refunds (stripe_payment_intent_id, amount_refunded_cents, fully_refunded, last_stripe_event_id)
+        values ($1, $2, $3, $4)
+        on conflict (stripe_payment_intent_id) do update
+           set amount_refunded_cents = greatest(donation_refunds.amount_refunded_cents, excluded.amount_refunded_cents),
+               fully_refunded = donation_refunds.fully_refunded or excluded.fully_refunded,
+               last_stripe_event_id = excluded.last_stripe_event_id,
+               updated_at = now()
       `,
-      [row.id, nextRefunded, nextStatus]
+      [paymentIntentId, refundedCents, charge.refunded === true, eventId]
     );
-
-    if (row.user_id) {
-      await client.query(
-        `
-          update users
-             set donation_total_cents = greatest(0, donation_total_cents - $2),
-                 donation_count = greatest(0, donation_count - $3),
-                 updated_at = now()
-           where id = $1::uuid
-             and deleted_at is null
-        `,
-        [row.user_id, delta, becameRefunded ? 1 : 0]
-      );
-    }
-
-    return { id: row.id, changed: true, status: nextStatus };
+    return reconcileDonationRefund(client, paymentIntentId);
   });
 
   console.info(JSON.stringify({
@@ -710,7 +771,9 @@ async function persistDonationRefund(client, eventId, charge, correlationId) {
     donationEventId: outcome?.id ?? null,
     paymentStatus: outcome?.status ?? null,
     changed: outcome?.changed ?? false,
-    message: outcome ? 'Recorded donation refund' : 'Ignoring charge.refunded that matches no paid donation'
+    message: outcome
+      ? 'Recorded donation refund'
+      : 'Stored refund with no settled donation yet; it applies if one settles'
   }));
 }
 
@@ -746,7 +809,11 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
   const dedicationName = priorIdentity?.dedication_name ?? null;
   const tShirtPreference = user?.garden_club_t_shirt_preference ?? priorIdentity?.t_shirt_preference ?? null;
 
+  const invoicePaymentIntentId = typeof object.payment_intent === 'string' ? object.payment_intent : null;
   const inserted = await runInTransaction(client, async () => {
+    if (invoicePaymentIntentId) {
+      await lockPaymentIntent(client, invoicePaymentIntentId);
+    }
     const insertResult = await client.query(
       `
         insert into donation_events (
@@ -769,7 +836,7 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
         donorEmail,
         dedicationName,
         tShirtPreference,
-        typeof object.payment_intent === 'string' ? object.payment_intent : null
+        invoicePaymentIntentId
       ]
     );
 
@@ -789,9 +856,17 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
       );
     }
 
+    if (invoicePaymentIntentId) {
+      const refund = await reconcileDonationRefund(client, invoicePaymentIntentId);
+      if (refund?.status === 'refunded') {
+        return false;
+      }
+    }
+
     return true;
   });
 
+  // Not announced when already recorded, or refunded in full before it arrived.
   if (!inserted) {
     return;
   }
@@ -1077,17 +1152,32 @@ export async function createDonationCheckoutSession(payload, event, correlationI
   const authContext = await resolveOptionalAuthContext(event);
   const { kind } = validateCheckoutPayload(payload);
   const attemptKey = parseIdempotencyKey(idempotencyKey);
+  if (kind === 'pay_it_forward') {
+    // Checked before any Stripe call: only a ref okra-api issued counts.
+    const refKey = await getSeedRequestRefKey();
+    if (!verifySeedRequestRef(payload.seedRequestRef, refKey)) {
+      console.warn(JSON.stringify({
+        level: 'warn',
+        correlationId,
+        message: 'Rejected pay-it-forward checkout with a seedRequestRef okra-api did not issue'
+      }));
+      throw new Error('seedRequestRef was not issued for a seed request');
+    }
+  }
 
   const stripeSecretKey = requiredEnvVar('STRIPE_SECRET_KEY');
   const anonymousDonation = isAnonymousDonation(payload);
-  const customerId = await createStripeCustomer(
+  // Customer prefill is best-effort, so whether it succeeds can differ between
+  // a first try and a retry. Under an Idempotency-Key the form sent to Stripe
+  // must be identical on every retry, so keyed attempts skip it and let
+  // Checkout create the customer from customer_email instead.
+  const customerId = attemptKey ? null : await createStripeCustomer(
     stripeSecretKey,
     anonymousDonation ? undefined : (payload.donorName?.trim() || authContext?.name || undefined),
     anonymousDonation ? undefined : (payload.donorEmail?.trim() || authContext?.email || undefined),
     payload.dedicationName?.trim() || undefined,
     authContext,
-    correlationId,
-    attemptKey ? `donation-customer:${attemptKey}` : null
+    correlationId
   );
   const form = buildCheckoutForm(payload, authContext, customerId);
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { MAP_DISCLOSURE_VERSION } from './seed-shipment-pins.mjs';
 import { normalizeAddress, normalizeName } from './normalize-text.mjs';
 import { submissionSourceSchema } from './submission-context.mjs';
@@ -155,28 +155,19 @@ export function validateSeedRequest(payload) {
 }
 
 /**
- * A random, unguessable reference for linking an optional pay-it-forward gift
- * to this request (#454). Only the person who submitted the request receives
- * it; it is not the request id and reads nothing back, so a gift can be
- * tied to a request in reporting without exposing the request to anyone.
- */
-export function newDonationRef() {
-  return `sr_${randomBytes(18).toString('base64url')}`;
-}
-
-/**
  * @param {object} payload validated request body
  * @param {object|null} contributor signed-in user, if any
  * @param {object|undefined} submissionContext from buildSubmissionContext: where the request came from
+ * @param {{ donationRef?: string }} [options] signed ref for an optional pay-it-forward gift (donation-ref.mjs)
  */
-export async function createSeedRequest(payload, contributor, submissionContext) {
+export async function createSeedRequest(payload, contributor, submissionContext, { donationRef } = {}) {
   const now = new Date();
   const requestId = randomUUID();
   const createdAt = now.toISOString();
   const item = {
     requestId,
     createdAt,
-    donationRef: newDonationRef(),
+    ...(donationRef ? { donationRef } : {}),
     name: normalizeName(payload.name),
     email: payload.email.trim().toLowerCase(),
     fulfillmentMethod: payload.fulfillmentMethod,

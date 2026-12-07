@@ -13,7 +13,7 @@ headers:
 body:
   type: json
   content: |-
-    { "mode": "one_time", "kind": "pay_it_forward", "amountCents": 299, "seedRequestRef": "sr_postmanContractTestRef01", "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}" }
+    { "mode": "one_time", "kind": "pay_it_forward", "amountCents": 299, "seedRequestRef": "sr_AAAAAAAAAAAAAAAAAAAAAAAA.BK_TaqMINTaDiG8OPPeltB", "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}" }
 scripts:
   - type: afterResponse
     language: text/javascript

@@ -40,6 +40,7 @@ describe('web-api donation handler', () => {
     delete process.env.OGF_USER_POOL_CLIENT_ID;
     delete process.env.FOUNDATION_ENVIRONMENT;
     delete process.env.ALLOWED_RETURN_URL_ORIGINS;
+    delete process.env.SEED_REQUEST_REF_SIGNING_KEY;
   });
 
   it('returns 422 for invalid donation amount', async () => {
@@ -65,13 +66,17 @@ describe('web-api donation handler', () => {
 
   describe('pay-it-forward and minimums (#454)', () => {
     const returnUrl = 'https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}';
-    const ref = 'sr_postmanContractTestRef01';
+    const ref = 'sr_AAAAAAAAAAAAAAAAAAAAAAAA.BK_TaqMINTaDiG8OPPeltB';
+    const forged = 'sr_AAAAAAAAAAAAAAAAAAAAAAAB.BK_TaqMINTaDiG8OPPeltB';
     const post = (body, headers) => handler(createApiGatewayEvent({ method: 'POST', path: '/donations/checkout-session', body, headers }));
 
     it('answers each invalid request with the status the Postman contract expects', async () => {
+      process.env.SEED_REQUEST_REF_SIGNING_KEY = 'test-signing-key';
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);
       const cases = [
+        [{ mode: 'one_time', kind: 'pay_it_forward', amountCents: 300, seedRequestRef: forged, returnUrl }, undefined, 400, 'seedRequestRef was not issued'],
+        [{ mode: 'one_time', kind: 'pay_it_forward', amountCents: 300, seedRequestRef: 'sr_postmanContractTestRef01', returnUrl }, undefined, 422],
         [{ mode: 'one_time', kind: 'pay_it_forward', amountCents: 299, seedRequestRef: ref, returnUrl }, undefined, 422],
         [{ mode: 'one_time', kind: 'pay_it_forward', amountCents: 500, returnUrl }, undefined, 400, 'seedRequestRef is required'],
         [{ mode: 'one_time', kind: 'pay_it_forward', amountCents: 500, seedRequestRef: 'b3a1c3c2-1d6f-4a1e-9a55-1f1f1f1f1f1f', returnUrl }, undefined, 422],
@@ -89,6 +94,7 @@ describe('web-api donation handler', () => {
 
     it('passes the Idempotency-Key header through to Stripe', async () => {
       process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+      process.env.SEED_REQUEST_REF_SIGNING_KEY = 'test-signing-key';
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ id: 'cs_pif', client_secret: 'cs_pif_secret' })

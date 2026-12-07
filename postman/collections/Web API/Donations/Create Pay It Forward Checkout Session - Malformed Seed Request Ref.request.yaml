@@ -1,7 +1,7 @@
 $kind: http-request
 name: Create Pay It Forward Checkout Session - Malformed Seed Request Ref
 description: |-
-  The ref must be the random donationRef okra-api returned, never a request id.
+  The ref must be a signed donationRef from okra-api (sr_<nonce>.<tag>), never a request id.
 method: POST
 url: '{{webBaseUrl}}/donations/checkout-session'
 order: 1140

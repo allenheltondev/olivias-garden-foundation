@@ -43,7 +43,7 @@ vi.mock('@aws-sdk/client-eventbridge', async () => {
   };
 });
 
-import { createSeedRequest, newDonationRef, publishSeedRequestCreatedEvent } from '../../src/services/seed-requests.mjs';
+import { createSeedRequest, publishSeedRequestCreatedEvent } from '../../src/services/seed-requests.mjs';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -53,17 +53,14 @@ beforeEach(() => {
 });
 
 describe('createSeedRequest', () => {
-  it('stores a random donationRef, separate from the request id, for a pay-it-forward gift', async () => {
-    const created = await createSeedRequest(
-      { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'in_person', visitDetails: { approach: 'scheduled' } },
-      null
-    );
+  it('stores the donationRef it is given and none without one', async () => {
+    const request = { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'in_person', visitDetails: { approach: 'scheduled' } };
+    const created = await createSeedRequest(request, null, undefined, { donationRef: 'sr_nonce.tag' });
+    expect(mockSend.mock.calls[0][0].input.TransactItems[0].Put.Item.donationRef).toBe('sr_nonce.tag');
+    expect(created.donationRef).toBe('sr_nonce.tag');
 
-    const putItem = mockSend.mock.calls[0][0].input.TransactItems[0].Put.Item;
-    expect(putItem.donationRef).toMatch(/^sr_[A-Za-z0-9_-]{24}$/);
-    expect(putItem.donationRef).not.toContain(putItem.requestId);
-    expect(created.donationRef).toBe(putItem.donationRef);
-    expect(newDonationRef()).not.toBe(newDonationRef());
+    await createSeedRequest(request, null, undefined);
+    expect(mockSend.mock.calls[1][0].input.TransactItems[0].Put.Item).not.toHaveProperty('donationRef');
   });
 
   it('keeps the donationRef out of the seed-request.created event', async () => {

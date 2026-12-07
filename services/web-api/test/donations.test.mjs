@@ -253,8 +253,9 @@ describe('donations service', () => {
     expect(client.end).toHaveBeenCalledOnce();
     expect(queryMock).toHaveBeenNthCalledWith(1, 'BEGIN');
     expect(queryMock).toHaveBeenNthCalledWith(2, 'select pg_advisory_xact_lock(hashtext($1))', ['cs_123']);
+    expect(queryMock).toHaveBeenNthCalledWith(4, 'select pg_advisory_xact_lock(hashtext($1))', ['pi:pi_123']);
     expect(queryMock).toHaveBeenNthCalledWith(
-      4,
+      5,
       expect.stringContaining('insert into donation_events'),
       [
         'evt_123',
@@ -275,7 +276,7 @@ describe('donations service', () => {
         null,
       ],
     );
-    expect(queryMock).toHaveBeenNthCalledWith(5, 'COMMIT');
+    expect(queryMock).toHaveBeenLastCalledWith('COMMIT');
     expect(eventBridgeSendMock).toHaveBeenCalledTimes(1);
     const command = eventBridgeSendMock.mock.calls[0][0];
     const entry = command.input.Entries[0];
