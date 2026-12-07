@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectDigest, digestWindow, runDigest } from '../../src/handlers/seed-request-digest.mjs';
+import { collectDigest, collectPaidDonations, digestWindow, runDigest } from '../../src/handlers/seed-request-digest.mjs';
 
 const morning = '2026-12-07T15:02:00Z';
 const window = {
@@ -48,19 +48,64 @@ describe('seed request digest', () => {
     expect(JSON.stringify(digest)).not.toContain('private');
   });
 
+  it('queries only paid donations in the same half-open window and keeps currencies separate', async () => {
+    const client = {
+      connect: vi.fn().mockResolvedValue(undefined),
+      end: vi.fn().mockResolvedValue(undefined),
+      query: vi.fn().mockResolvedValue({
+        rows: [
+          { currency: 'cad', count: '1', total_cents: '500' },
+          { currency: 'usd', count: '2', total_cents: '1800' }
+        ]
+      })
+    };
+    const makeClient = vi.fn().mockResolvedValue(client);
+    expect(await collectPaidDonations(window, makeClient)).toEqual([
+      { currency: 'cad', count: 1, totalCents: 500 },
+      { currency: 'usd', count: 2, totalCents: 1800 }
+    ]);
+    expect(client.query).toHaveBeenCalledWith(
+      expect.stringMatching(/payment_status = 'paid'\s+and paid_at >= \$1 and paid_at < \$2\s+group by lower\(currency\)/),
+      [window.windowStart, window.windowEnd]
+    );
+    expect(client.end).toHaveBeenCalledOnce();
+    client.query.mockRejectedValueOnce(new Error('database offline'));
+    await expect(collectPaidDonations(window, makeClient)).rejects.toThrow('database offline');
+    expect(client.end).toHaveBeenCalledTimes(2);
+  });
+
   it('skips inactive ticks and publishes one aggregate event per active invocation', async () => {
     const documentClient = { send: vi.fn().mockResolvedValue({ Items: [] }) };
     const eventsClient = { send: vi.fn().mockResolvedValue({ FailedEntryCount: 0 }) };
-    const deps = { tableName: 'requests', documentClient, eventsClient };
+    const loadDonations = vi.fn().mockResolvedValue([{ currency: 'usd', count: 1, totalCents: 300 }]);
+    const deps = { tableName: 'requests', documentClient, eventsClient, loadDonations };
     await runDigest({ time: '2026-12-07T14:02:00Z' }, deps);
     expect(documentClient.send).not.toHaveBeenCalled();
+    expect(loadDonations).not.toHaveBeenCalled();
     await runDigest({ time: morning }, deps);
     const entry = eventsClient.send.mock.calls[0][0].input.Entries[0];
     expect(entry['DetailType']).toBe('seed-request.digest');
+    expect(loadDonations).toHaveBeenCalledWith(window);
     expect(JSON.parse(entry.Detail)).toEqual({
-      ...window, occurredAt: window.windowEnd, newRequests: 0, openBacklog: 0, unknownReferrer: 0, topReferrers: []
+      ...window, occurredAt: window.windowEnd, newRequests: 0, openBacklog: 0, unknownReferrer: 0, topReferrers: [],
+      paidDonations: [{ currency: 'usd', count: 1, totalCents: 300 }]
     });
     eventsClient.send.mockResolvedValueOnce({ FailedEntryCount: 1 });
     await expect(runDigest({ time: morning }, deps)).rejects.toThrow('EventBridge rejected');
+  });
+
+  it('still emits the seed digest when donation totals are unavailable', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const documentClient = { send: vi.fn().mockResolvedValue({ Items: [] }) };
+      const eventsClient = { send: vi.fn().mockResolvedValue({ FailedEntryCount: 0 }) };
+      const loadDonations = vi.fn().mockRejectedValue(new Error('database offline'));
+      await runDigest({ time: morning }, { tableName: 'requests', documentClient, eventsClient, loadDonations });
+      const detail = JSON.parse(eventsClient.send.mock.calls[0][0].input.Entries[0].Detail);
+      expect(detail).toMatchObject({ newRequests: 0, paidDonations: null });
+      expect(warn).toHaveBeenCalledWith('Paid donation totals unavailable for Slack digest', { windowEnd: window.windowEnd });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

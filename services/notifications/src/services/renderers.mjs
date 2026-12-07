@@ -124,6 +124,21 @@ function renderSeedRequestDigest(detail) {
     .slice(0, 5) : [];
   if (top.length) lines.push('Top referrers: ' + top.map(({ host, count }) => `\`${host}\` (${count})`).join(', '));
   if (unknownReferrer) lines.push(`No referrer recorded: ${unknownReferrer}`);
+  // Older in-flight digests can omit this field. Null means the database
+  // was unavailable, while an empty array means there were no paid gifts.
+  const donations = detail.paidDonations;
+  if (donations !== undefined) {
+    const count = Array.isArray(donations) ? donations.reduce((sum, row) => sum + (row?.count ?? 0), 0) : null;
+    if (!Array.isArray(donations) || !isCount(count) || !donations.every((row) => isCount(row?.count) && row.count > 0 &&
+      isCount(row.totalCents) && typeof row.currency === 'string' && /^[a-z]{3}$/.test(row.currency))) {
+      lines.push('Paid donations: totals unavailable');
+    } else if (count === 0) {
+      lines.push('Paid donations: *0*');
+    } else {
+      const totals = donations.map(({ totalCents, currency }) => formatMoney(totalCents, currency)).join(' + ');
+      lines.push(`Paid donations: *${count}* · *${totals}* gross`);
+    }
+  }
   const queueUrl = adminUrl('/seed-requests');
   if (queueUrl) lines.push(`<${queueUrl}|Open the seed request queue>`);
   return {

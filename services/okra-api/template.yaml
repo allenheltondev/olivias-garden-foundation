@@ -334,7 +334,7 @@ Resources:
     Properties:
       CodeUri: ./
       Handler: src/handlers/seed-request-digest.handler
-      Description: Sends twice-daily aggregated seed request statistics for Slack.
+      Description: Sends twice-daily aggregate seed request and paid donation statistics for Slack.
       Architectures:
         - arm64
       Timeout: 60
