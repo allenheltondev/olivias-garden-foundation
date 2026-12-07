@@ -9,6 +9,21 @@ import {
 
 const eventBridge = new EventBridgeClient({});
 
+export const STANDARD_MINIMUM_CENTS = 500;
+export const PAY_IT_FORWARD_MINIMUM_CENTS = 300;
+const DONATION_KINDS = ['standard', 'pay_it_forward'];
+
+// seedRequestRef is the opaque, random donationRef okra-api returns to the
+// person who just submitted a seed request (never the request id). It only
+// tags the gift for reporting: it reads nothing back and grants nothing, so
+// holding someone else's ref exposes nothing about their request.
+const SEED_REQUEST_REF_PATTERN_SOURCE = '^sr_[A-Za-z0-9_-]{16,64}$';
+const SEED_REQUEST_REF_PATTERN = new RegExp(SEED_REQUEST_REF_PATTERN_SOURCE);
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_:-]{8,128}$/;
+
+// Stripe reports these when a completed session's money is in hand.
+const SETTLED_CHECKOUT_PAYMENT_STATUSES = new Set(['paid', 'no_payment_required']);
+
 export const donationCheckoutSessionSchema = {
   type: 'object',
   required: ['mode', 'amountCents', 'returnUrl'],
@@ -18,9 +33,19 @@ export const donationCheckoutSessionSchema = {
       type: 'string',
       enum: ['one_time', 'recurring']
     },
+    // The floor here is the lowest any kind allows; validateCheckoutPayload
+    // applies each kind's own minimum (standard 500, pay_it_forward 300).
     amountCents: {
       type: 'integer',
-      minimum: 500
+      minimum: PAY_IT_FORWARD_MINIMUM_CENTS
+    },
+    kind: {
+      type: 'string',
+      enum: ['standard', 'pay_it_forward']
+    },
+    seedRequestRef: {
+      type: 'string',
+      pattern: SEED_REQUEST_REF_PATTERN_SOURCE
     },
     returnUrl: {
       type: 'string',
@@ -138,6 +163,7 @@ async function publishDonationCompletedEvent(donation, correlationId) {
           DetailType: 'donation.completed',
           Detail: JSON.stringify({
             mode: donation.mode,
+            kind: donation.kind ?? 'standard',
             amountCents: donation.amountCents,
             currency: donation.currency,
             donorName: donation.donorName ?? null,
@@ -171,24 +197,67 @@ async function publishDonationCompletedEvent(donation, correlationId) {
   }
 }
 
-function validateCheckoutPayload(payload) {
-  normalizeMode(payload?.mode);
+function normalizeKind(kind) {
+  if (kind === undefined || kind === null) {
+    return 'standard';
+  }
+  if (DONATION_KINDS.includes(kind)) {
+    return kind;
+  }
 
-  if (!Number.isFinite(payload?.amountCents) || payload.amountCents < 500) {
-    throw new Error('amountCents must be at least 500');
+  throw new Error('kind must be one of: standard, pay_it_forward');
+}
+
+function validateCheckoutPayload(payload) {
+  const mode = normalizeMode(payload?.mode);
+  const kind = normalizeKind(payload?.kind);
+  const minimum = kind === 'pay_it_forward' ? PAY_IT_FORWARD_MINIMUM_CENTS : STANDARD_MINIMUM_CENTS;
+
+  if (!Number.isInteger(payload?.amountCents) || payload.amountCents < minimum) {
+    throw new Error(`amountCents must be at least ${minimum}`);
+  }
+
+  if (kind === 'pay_it_forward') {
+    if (mode !== 'one_time') {
+      throw new Error('Pay-it-forward gifts must be one-time');
+    }
+    if (typeof payload.seedRequestRef !== 'string' || !SEED_REQUEST_REF_PATTERN.test(payload.seedRequestRef)) {
+      throw new Error('seedRequestRef is required for pay-it-forward gifts and must be the ref from the seed request');
+    }
+  } else if (payload?.seedRequestRef !== undefined) {
+    throw new Error('seedRequestRef is only accepted for pay-it-forward gifts');
   }
 
   parseAndValidateReturnUrl(payload?.returnUrl);
+  return { mode, kind };
+}
+
+/**
+ * The client's Idempotency-Key for one checkout attempt, or null when none was
+ * sent. Stripe replays the same session for a repeated key, so a double click
+ * or a retried request cannot open two checkouts for one attempt.
+ */
+export function parseIdempotencyKey(value) {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+  if (typeof value !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(value)) {
+    throw new Error('Idempotency-Key must be 8-128 letters, digits, dashes, underscores or colons');
+  }
+
+  return value;
 }
 
 function isAnonymousDonation(payload) {
   return payload?.anonymousDonation === true;
 }
 
-function buildCheckoutDescription(mode, dedicationName) {
+function buildCheckoutDescription(mode, dedicationName, kind = 'standard') {
   const baseDescription = mode === 'recurring'
     ? 'Monthly Garden Club membership with a permanent bee in the garden and a free t-shirt.'
-    : 'One-time gift with a permanent acrylic bee placed in the garden.';
+    : kind === 'pay_it_forward'
+      ? 'Pay-it-forward gift that helps mail free okra seeds to the next grower, with a permanent acrylic bee placed in the garden.'
+      : 'One-time gift with a permanent acrylic bee placed in the garden.';
 
   if (!dedicationName) {
     return baseDescription;
@@ -197,7 +266,15 @@ function buildCheckoutDescription(mode, dedicationName) {
   return `${baseDescription} Bee dedication: ${dedicationName}.`;
 }
 
-async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedicationName, authContext, correlationId) {
+function stripeHeaders(stripeSecretKey, idempotencyKey) {
+  return {
+    authorization: `Basic ${Buffer.from(`${stripeSecretKey}:`).toString('base64')}`,
+    'content-type': 'application/x-www-form-urlencoded',
+    ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {})
+  };
+}
+
+async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedicationName, authContext, correlationId, idempotencyKey = null) {
   if (!donorEmail) {
     return null;
   }
@@ -218,10 +295,7 @@ async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedi
   try {
     const response = await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
-      headers: {
-        authorization: `Basic ${Buffer.from(`${stripeSecretKey}:`).toString('base64')}`,
-        'content-type': 'application/x-www-form-urlencoded'
-      },
+      headers: stripeHeaders(stripeSecretKey, idempotencyKey),
       body: params
     });
 
@@ -250,6 +324,7 @@ async function createStripeCustomer(stripeSecretKey, donorName, donorEmail, dedi
 
 function buildCheckoutForm(payload, authContext, customerId = null) {
   const mode = normalizeMode(payload.mode);
+  const kind = normalizeKind(payload.kind);
   const returnUrl = parseAndValidateReturnUrl(payload.returnUrl);
   const anonymousDonation = isAnonymousDonation(payload);
   const donorName = anonymousDonation ? undefined : (payload.donorName?.trim() || authContext?.name || undefined);
@@ -272,11 +347,15 @@ function buildCheckoutForm(payload, authContext, customerId = null) {
   );
   params.set(
     'line_items[0][price_data][product_data][description]',
-    buildCheckoutDescription(mode, dedicationName)
+    buildCheckoutDescription(mode, dedicationName, kind)
   );
   params.set('line_items[0][price_data][unit_amount]', String(payload.amountCents));
   params.set('metadata[donation_mode]', mode);
   params.set('metadata[anonymous_donation]', anonymousDonation ? 'true' : 'false');
+  params.set('metadata[donation_kind]', kind);
+  if (kind === 'pay_it_forward') {
+    params.set('metadata[seed_request_ref]', payload.seedRequestRef);
+  }
 
   if (mode === 'recurring') {
     params.set('line_items[0][price_data][recurring][interval]', 'month');
@@ -363,7 +442,29 @@ async function findDonationIdentity(client, subscriptionId, customerId) {
   return result.rows[0] ?? null;
 }
 
-async function persistCheckoutCompletion(client, eventId, object, correlationId) {
+function checkoutTargetStatus(eventType, object) {
+  if (eventType === 'checkout.session.async_payment_succeeded') {
+    return 'paid';
+  }
+  if (eventType === 'checkout.session.async_payment_failed') {
+    return 'failed';
+  }
+
+  return SETTLED_CHECKOUT_PAYMENT_STATUSES.has(object.payment_status) ? 'paid' : 'pending';
+}
+
+/**
+ * Record a donation checkout session, counting it only once it is paid (#424).
+ *
+ * checkout.session.completed records the gift: 'paid' when Stripe already has
+ * the money, otherwise 'pending' (a bank debit or other delayed method).
+ * checkout.session.async_payment_succeeded / _failed then move a pending gift
+ * to 'paid' or 'failed'. Events can arrive more than once and in any order, so
+ * each session is handled under a transaction-scoped advisory lock: at most
+ * one row per session, a settled row never changes back, and the donor's
+ * totals and the donation.completed event happen only on the move to 'paid'.
+ */
+async function settleCheckoutSession(client, eventId, eventType, object, correlationId) {
   const metadata = object.metadata ?? null;
   const mode = extractMode(metadata);
 
@@ -377,11 +478,18 @@ async function persistCheckoutCompletion(client, eventId, object, correlationId)
       level: 'info',
       correlationId,
       eventId,
-      message: 'Skipping checkout.session.completed without donation_mode metadata'
+      eventType,
+      message: 'Skipping checkout session event without donation_mode metadata'
     }));
     return;
   }
 
+  const checkoutSessionId = object.id ?? null;
+  if (!checkoutSessionId) {
+    throw new Error('Stripe checkout session event missing session id');
+  }
+
+  const targetStatus = checkoutTargetStatus(eventType, object);
   const anonymousDonation = extractAnonymousDonation(metadata);
   const amountCents = Number(object.amount_total ?? 0);
   const currency = object.currency ?? 'usd';
@@ -389,45 +497,95 @@ async function persistCheckoutCompletion(client, eventId, object, correlationId)
   const donorEmail = readMetadata(metadata, 'donor_email');
   const dedicationName = readMetadata(metadata, 'dedication_name');
   const tShirtPreference = readMetadata(metadata, 't_shirt_preference');
+  const donationKind = readMetadata(metadata, 'donation_kind') === 'pay_it_forward' ? 'pay_it_forward' : 'standard';
+  const seedRequestRef = donationKind === 'pay_it_forward' ? readMetadata(metadata, 'seed_request_ref') : null;
   const userId = parseOptionalUuid(readMetadata(metadata, 'user_id'));
-  const checkoutSessionId = object.id ?? null;
   const paymentIntentId = object.payment_intent ?? null;
   const customerId = object.customer ?? null;
   const subscriptionId = object.subscription ?? null;
 
-  const inserted = await runInTransaction(client, async () => {
-    const insertResult = await client.query(
-      `
-        insert into donation_events (
-          stripe_event_id, stripe_checkout_session_id, stripe_payment_intent_id,
-          stripe_customer_id, stripe_subscription_id, user_id, donation_mode, amount_cents,
-          currency, donor_name, donor_email, dedication_name, t_shirt_preference
-        )
-        values ($1, $2, $3, $4, $5, $6::uuid, $7, $8, $9, $10, $11, $12, $13)
-        on conflict (stripe_event_id) where stripe_event_id is not null do nothing
-      `,
-      [
-        eventId,
-        checkoutSessionId,
-        paymentIntentId,
-        customerId,
-        subscriptionId,
-        userId,
-        mode,
-        amountCents,
-        currency,
-        donorName,
-        donorEmail,
-        dedicationName,
-        tShirtPreference
-      ]
-    );
+  const outcome = await runInTransaction(client, async () => {
+    await client.query('select pg_advisory_xact_lock(hashtext($1))', [checkoutSessionId]);
 
-    if (insertResult.rowCount === 0) {
-      return false;
+    const existingResult = await client.query(
+      `
+        select id, payment_status
+          from donation_events
+         where stripe_checkout_session_id = $1
+         order by created_at asc
+         limit 1
+      `,
+      [checkoutSessionId]
+    );
+    const existing = existingResult.rows?.[0] ?? null;
+
+    if (!existing) {
+      const insertResult = await client.query(
+        `
+          insert into donation_events (
+            stripe_event_id, stripe_checkout_session_id, stripe_payment_intent_id,
+            stripe_customer_id, stripe_subscription_id, user_id, donation_mode, amount_cents,
+            currency, donor_name, donor_email, dedication_name, t_shirt_preference,
+            payment_status, paid_at, failed_at, donation_kind, seed_request_ref
+          )
+          values (
+            $1, $2, $3, $4, $5, $6::uuid, $7, $8, $9, $10, $11, $12, $13,
+            $14, case when $14 = 'paid' then now() end, case when $14 = 'failed' then now() end,
+            $15, $16
+          )
+          on conflict (stripe_event_id) where stripe_event_id is not null do nothing
+        `,
+        [
+          eventId,
+          checkoutSessionId,
+          paymentIntentId,
+          customerId,
+          subscriptionId,
+          userId,
+          mode,
+          amountCents,
+          currency,
+          donorName,
+          donorEmail,
+          dedicationName,
+          tShirtPreference,
+          targetStatus,
+          donationKind,
+          seedRequestRef
+        ]
+      );
+
+      if (insertResult.rowCount === 0) {
+        return { recorded: false, settled: false, previousStatus: null };
+      }
+    } else {
+      // Only a pending gift can move, and only to a final state. A replayed
+      // completed event, or one that arrives after the async result, changes
+      // nothing.
+      if (existing.payment_status !== 'pending' || targetStatus === 'pending') {
+        return { recorded: false, settled: false, previousStatus: existing.payment_status };
+      }
+
+      const updateResult = await client.query(
+        `
+          update donation_events
+             set payment_status = $2,
+                 paid_at = case when $2 = 'paid' then now() else paid_at end,
+                 failed_at = case when $2 = 'failed' then now() else failed_at end,
+                 stripe_payment_intent_id = coalesce(stripe_payment_intent_id, $3)
+           where id = $1
+             and payment_status = 'pending'
+        `,
+        [existing.id, targetStatus, paymentIntentId]
+      );
+
+      if (updateResult.rowCount === 0) {
+        return { recorded: false, settled: false, previousStatus: existing.payment_status };
+      }
     }
 
-    if (userId) {
+    const settled = targetStatus === 'paid';
+    if (settled && userId) {
       await applyUserDonationSummary(
         client,
         userId,
@@ -439,16 +597,29 @@ async function persistCheckoutCompletion(client, eventId, object, correlationId)
       );
     }
 
-    return true;
+    return { recorded: true, settled, previousStatus: existing?.payment_status ?? null };
   });
 
-  if (!inserted) {
+  console.info(JSON.stringify({
+    level: 'info',
+    correlationId,
+    eventId,
+    eventType,
+    checkoutSessionId,
+    donationKind,
+    paymentStatus: outcome.recorded ? targetStatus : outcome.previousStatus,
+    changed: outcome.recorded,
+    message: outcome.recorded ? 'Recorded donation checkout session' : 'Donation checkout session already recorded'
+  }));
+
+  if (!outcome.settled) {
     return;
   }
 
   await publishDonationCompletedEvent(
     {
       mode,
+      kind: donationKind,
       amountCents,
       currency,
       donorName,
@@ -460,6 +631,87 @@ async function persistCheckoutCompletion(client, eventId, object, correlationId)
     },
     correlationId
   );
+}
+
+/**
+ * charge.refunded for a donation: record the refunded amount (Stripe sends the
+ * cumulative total, so replays are harmless) and take it back off the donor's
+ * totals. A fully refunded gift becomes 'refunded' and no longer counts as a
+ * gift. Charges that match no donation (store orders) are ignored.
+ */
+async function persistDonationRefund(client, eventId, charge, correlationId) {
+  const paymentIntentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : null;
+  if (!paymentIntentId) {
+    return;
+  }
+
+  const refundedCents = Number(charge.amount_refunded ?? 0);
+  const outcome = await runInTransaction(client, async () => {
+    const result = await client.query(
+      `
+        select id, user_id::text as user_id, amount_cents, refunded_amount_cents, payment_status
+          from donation_events
+         where stripe_payment_intent_id = $1
+           and payment_status in ('paid', 'refunded')
+         order by created_at asc
+         limit 1
+         for update
+      `,
+      [paymentIntentId]
+    );
+    const row = result.rows?.[0] ?? null;
+    if (!row) {
+      return null;
+    }
+
+    const amountCents = Number(row.amount_cents ?? 0);
+    const priorRefunded = Number(row.refunded_amount_cents ?? 0);
+    const nextRefunded = Math.min(amountCents, Math.max(priorRefunded, refundedCents));
+    const nextStatus = charge.refunded === true || nextRefunded >= amountCents ? 'refunded' : 'paid';
+    const delta = nextRefunded - priorRefunded;
+    const becameRefunded = nextStatus === 'refunded' && row.payment_status !== 'refunded';
+
+    if (delta === 0 && !becameRefunded) {
+      return { id: row.id, changed: false, status: row.payment_status };
+    }
+
+    await client.query(
+      `
+        update donation_events
+           set refunded_amount_cents = $2,
+               payment_status = $3,
+               refunded_at = now()
+         where id = $1
+      `,
+      [row.id, nextRefunded, nextStatus]
+    );
+
+    if (row.user_id) {
+      await client.query(
+        `
+          update users
+             set donation_total_cents = greatest(0, donation_total_cents - $2),
+                 donation_count = greatest(0, donation_count - $3),
+                 updated_at = now()
+           where id = $1::uuid
+             and deleted_at is null
+        `,
+        [row.user_id, delta, becameRefunded ? 1 : 0]
+      );
+    }
+
+    return { id: row.id, changed: true, status: nextStatus };
+  });
+
+  console.info(JSON.stringify({
+    level: 'info',
+    correlationId,
+    eventId,
+    donationEventId: outcome?.id ?? null,
+    paymentStatus: outcome?.status ?? null,
+    changed: outcome?.changed ?? false,
+    message: outcome ? 'Recorded donation refund' : 'Ignoring charge.refunded that matches no paid donation'
+  }));
 }
 
 async function persistInvoicePaid(client, eventId, object, correlationId) {
@@ -500,9 +752,9 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
         insert into donation_events (
           stripe_event_id, stripe_invoice_id, stripe_customer_id, stripe_subscription_id,
           user_id, donation_mode, amount_cents, currency, donor_name, donor_email,
-          dedication_name, t_shirt_preference
+          dedication_name, t_shirt_preference, stripe_payment_intent_id, payment_status, paid_at
         )
-        values ($1, $2, $3, $4, $5::uuid, 'recurring', $6, $7, $8, $9, $10, $11)
+        values ($1, $2, $3, $4, $5::uuid, 'recurring', $6, $7, $8, $9, $10, $11, $12, 'paid', now())
         on conflict (stripe_invoice_id) where stripe_invoice_id is not null do nothing
       `,
       [
@@ -516,7 +768,8 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
         donorName,
         donorEmail,
         dedicationName,
-        tShirtPreference
+        tShirtPreference,
+        typeof object.payment_intent === 'string' ? object.payment_intent : null
       ]
     );
 
@@ -775,8 +1028,17 @@ async function processStripeEvent(event, correlationId) {
       return;
     }
 
-    if (eventType === 'checkout.session.completed') {
-      await persistCheckoutCompletion(client, eventId, object, correlationId);
+    if (
+      eventType === 'checkout.session.completed'
+      || eventType === 'checkout.session.async_payment_succeeded'
+      || eventType === 'checkout.session.async_payment_failed'
+    ) {
+      await settleCheckoutSession(client, eventId, eventType, object, correlationId);
+      return;
+    }
+
+    if (eventType === 'charge.refunded') {
+      await persistDonationRefund(client, eventId, object, correlationId);
       return;
     }
 
@@ -811,9 +1073,10 @@ async function processStripeEvent(event, correlationId) {
   }
 }
 
-export async function createDonationCheckoutSession(payload, event, correlationId) {
+export async function createDonationCheckoutSession(payload, event, correlationId, { idempotencyKey = null } = {}) {
   const authContext = await resolveOptionalAuthContext(event);
-  validateCheckoutPayload(payload);
+  const { kind } = validateCheckoutPayload(payload);
+  const attemptKey = parseIdempotencyKey(idempotencyKey);
 
   const stripeSecretKey = requiredEnvVar('STRIPE_SECRET_KEY');
   const anonymousDonation = isAnonymousDonation(payload);
@@ -823,15 +1086,13 @@ export async function createDonationCheckoutSession(payload, event, correlationI
     anonymousDonation ? undefined : (payload.donorEmail?.trim() || authContext?.email || undefined),
     payload.dedicationName?.trim() || undefined,
     authContext,
-    correlationId
+    correlationId,
+    attemptKey ? `donation-customer:${attemptKey}` : null
   );
   const form = buildCheckoutForm(payload, authContext, customerId);
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
-    headers: {
-      authorization: `Basic ${Buffer.from(`${stripeSecretKey}:`).toString('base64')}`,
-      'content-type': 'application/x-www-form-urlencoded'
-    },
+    headers: stripeHeaders(stripeSecretKey, attemptKey ? `donation-checkout:${attemptKey}` : null),
     body: form
   });
 
@@ -852,6 +1113,8 @@ export async function createDonationCheckoutSession(payload, event, correlationI
     correlationId,
     checkoutSessionId: stripePayload.id,
     authenticated: Boolean(authContext),
+    donationKind: kind,
+    idempotent: Boolean(attemptKey),
     message: 'Created Stripe donation checkout session'
   }));
 

@@ -138,3 +138,134 @@
 .seed-request__account summary { cursor: pointer; color: var(--og-color-moss, #426b3f); text-underline-offset: 0.2em; }
 .seed-request__account summary:focus-visible { outline: 2px solid var(--og-color-moss, #426b3f); outline-offset: 4px; }
 .seed-request__account .submission-modal__auth-actions { margin-top: 0.75rem; }
+
+/* Confirmation and the optional pay-it-forward ask (#454) */
+.seed-request__confirmation {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.seed-request__confirmation .submission-modal__success {
+  padding: 1.25rem 1rem 0.5rem;
+}
+
+.seed-request__confirmation-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--color-neutral-800);
+}
+
+.seed-request__confirmation-title:focus {
+  outline: none;
+}
+
+.seed-request__confirmation-title:focus-visible {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
+.pay-it-forward {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  border: 1px solid rgba(76, 52, 38, 0.14);
+  border-radius: 0.75rem;
+  background: var(--color-neutral-100);
+}
+
+.pay-it-forward__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-neutral-800);
+}
+
+.pay-it-forward__text {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--color-neutral-800);
+}
+
+.pay-it-forward__text--muted,
+.pay-it-forward__hint {
+  font-size: 0.85rem;
+  color: var(--color-neutral-700);
+}
+
+.pay-it-forward__hint {
+  margin: 0;
+}
+
+.pay-it-forward__amounts {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pay-it-forward__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pay-it-forward__chip {
+  position: relative;
+  display: inline-flex;
+}
+
+.pay-it-forward__chip input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.pay-it-forward__chip span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid rgba(76, 52, 38, 0.25);
+  border-radius: 999px;
+  background: #fff;
+  font-weight: 700;
+  color: var(--color-neutral-800);
+}
+
+.pay-it-forward__chip input:checked + span {
+  background: var(--color-primary-600);
+  border-color: var(--color-primary-600);
+  color: #fff;
+}
+
+.pay-it-forward__chip input:focus-visible + span {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
+.pay-it-forward__chip input:disabled + span {
+  opacity: 0.6;
+}
+
+.pay-it-forward__custom {
+  max-width: 14rem;
+}
+
+.pay-it-forward__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.pay-it-forward__checkout {
+  min-height: 12rem;
+}

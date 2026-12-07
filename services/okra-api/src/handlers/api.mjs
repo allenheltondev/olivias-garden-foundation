@@ -68,7 +68,8 @@ const processSeedRequestIdempotent = makeIdempotent(
     await publishSeedRequestCreatedEvent(created, correlationId);
     return {
       requestId: created.requestId,
-      createdAt: created.createdAt
+      createdAt: created.createdAt,
+      donationRef: created.donationRef
     };
   },
   {

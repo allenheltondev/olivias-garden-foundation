@@ -43,7 +43,7 @@ vi.mock('@aws-sdk/client-eventbridge', async () => {
   };
 });
 
-import { createSeedRequest, publishSeedRequestCreatedEvent } from '../../src/services/seed-requests.mjs';
+import { createSeedRequest, newDonationRef, publishSeedRequestCreatedEvent } from '../../src/services/seed-requests.mjs';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -53,6 +53,27 @@ beforeEach(() => {
 });
 
 describe('createSeedRequest', () => {
+  it('stores a random donationRef, separate from the request id, for a pay-it-forward gift', async () => {
+    const created = await createSeedRequest(
+      { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'in_person', visitDetails: { approach: 'scheduled' } },
+      null
+    );
+
+    const putItem = mockSend.mock.calls[0][0].input.TransactItems[0].Put.Item;
+    expect(putItem.donationRef).toMatch(/^sr_[A-Za-z0-9_-]{24}$/);
+    expect(putItem.donationRef).not.toContain(putItem.requestId);
+    expect(created.donationRef).toBe(putItem.donationRef);
+    expect(newDonationRef()).not.toBe(newDonationRef());
+  });
+
+  it('keeps the donationRef out of the seed-request.created event', async () => {
+    await publishSeedRequestCreatedEvent(
+      { requestId: 'r1', createdAt: 'now', name: 'Pat', email: 'pat@example.com', fulfillmentMethod: 'mail', donationRef: 'sr_secretsecretsecretsecret' },
+      'corr'
+    );
+    expect(mockEventBridgeSend.mock.calls[0][0].input.Entries[0].Detail).not.toContain('sr_secret');
+  });
+
   it('omits contributorCognitoSub for anonymous requests', async () => {
     await createSeedRequest(
       {

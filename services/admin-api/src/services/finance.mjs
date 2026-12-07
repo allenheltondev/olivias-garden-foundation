@@ -88,12 +88,15 @@ export async function getRevenueSummary({ from, to, granularity, queryFn = query
   const donationsResult = await queryFn(
     `
       select
-        date_trunc($3, received_at) as period_start,
+        date_trunc($3, coalesce(paid_at, received_at)) as period_start,
         donation_mode,
-        sum(amount_cents)::bigint as cents
+        sum(amount_cents - refunded_amount_cents)::bigint as cents
       from donation_events
-      where received_at >= $1
-        and received_at < $2
+      -- Only money that arrived counts (#424): pending and failed gifts are
+      -- left out and refunds come off. A fully refunded gift nets to zero.
+      where payment_status in ('paid', 'refunded')
+        and coalesce(paid_at, received_at) >= $1
+        and coalesce(paid_at, received_at) < $2
       group by 1, 2
       order by 1 asc
     `,

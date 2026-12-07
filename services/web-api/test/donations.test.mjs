@@ -233,6 +233,7 @@ describe('donations service', () => {
           object: {
             id: 'cs_123',
             payment_intent: 'pi_123',
+            payment_status: 'paid',
             customer: 'cus_123',
             subscription: null,
             amount_total: 5000,
@@ -251,8 +252,9 @@ describe('donations service', () => {
     expect(client.connect).toHaveBeenCalledOnce();
     expect(client.end).toHaveBeenCalledOnce();
     expect(queryMock).toHaveBeenNthCalledWith(1, 'BEGIN');
+    expect(queryMock).toHaveBeenNthCalledWith(2, 'select pg_advisory_xact_lock(hashtext($1))', ['cs_123']);
     expect(queryMock).toHaveBeenNthCalledWith(
-      2,
+      4,
       expect.stringContaining('insert into donation_events'),
       [
         'evt_123',
@@ -268,9 +270,12 @@ describe('donations service', () => {
         'donor@example.com',
         'Grandma June',
         null,
+        'paid',
+        'standard',
+        null,
       ],
     );
-    expect(queryMock).toHaveBeenNthCalledWith(3, 'COMMIT');
+    expect(queryMock).toHaveBeenNthCalledWith(5, 'COMMIT');
     expect(eventBridgeSendMock).toHaveBeenCalledTimes(1);
     const command = eventBridgeSendMock.mock.calls[0][0];
     const entry = command.input.Entries[0];
@@ -311,6 +316,7 @@ describe('donations service', () => {
           object: {
             id: 'cs_456',
             payment_intent: 'pi_456',
+            payment_status: 'paid',
             customer: 'cus_456',
             subscription: null,
             amount_total: 2500,

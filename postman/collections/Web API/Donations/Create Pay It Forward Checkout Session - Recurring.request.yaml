@@ -1,0 +1,31 @@
+$kind: http-request
+name: Create Pay It Forward Checkout Session - Recurring
+description: |-
+  Monthly giving stays on the Garden Club flow.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1150
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-donation-checkout-negative
+body:
+  type: json
+  content: |-
+    { "mode": "recurring", "kind": "pay_it_forward", "amountCents": 500, "seedRequestRef": "sr_postmanContractTestRef01", "tShirtPreference": "M", "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}" }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Pay-it-forward gifts are one-time only", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });
+
+      pm.test("The error explains the problem", function () {
+          pm.expect(JSON.stringify(pm.response.json())).to.include("Pay-it-forward gifts must be one-time");
+      });

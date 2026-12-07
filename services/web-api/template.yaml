@@ -267,6 +267,11 @@ Resources:
             Pattern:
               detail-type:
                 - checkout.session.completed
+                # A completed session paid by a delayed method (bank debit)
+                # settles later: donations record it as pending until one of
+                # these arrives (#424).
+                - checkout.session.async_payment_succeeded
+                - checkout.session.async_payment_failed
                 - checkout.session.expired
                 - customer.subscription.deleted
                 - customer.subscription.updated
@@ -275,7 +280,9 @@ Resources:
                 # charge.refunded fires when an admin refunds a workshop
                 # (or donation) charge in the Stripe dashboard. The
                 # workshop handler keys off metadata.workshop_id and
-                # flips the matching signup row to payment_status='refunded'.
+                # flips the matching signup row to payment_status='refunded';
+                # the donation handler matches the payment intent and records
+                # the refunded amount.
                 - charge.refunded
 
 Outputs:

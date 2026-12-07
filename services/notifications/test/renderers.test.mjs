@@ -119,6 +119,20 @@ describe('renderEvent', () => {
     expect(result.slack.text).toContain('Bee nameplate: Anonymous donor');
   });
 
+  it('labels pay-it-forward gifts made after a seed request', () => {
+    const result = renderEvent('ogf.donations', 'donation.completed', {
+      mode: 'one_time',
+      kind: 'pay_it_forward',
+      amountCents: 300,
+      currency: 'usd',
+      donorName: 'Pat Grower',
+      dedicationName: 'Pat'
+    });
+    expect(result.summary).toBe('Pay it forward donation: USD 3.00 (Pat Grower)');
+    expect(result.slack.text).toContain('Given right after a seed request.');
+    expect(result.slack.text).toContain('Bee nameplate: Pat');
+  });
+
   it('renders signups using the consumer FOUNDATION_ENVIRONMENT', () => {
     const result = renderEvent('ogf.signups', 'user.signed-up', {
       userId: 'user-1',

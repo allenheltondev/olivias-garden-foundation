@@ -43,6 +43,14 @@ test.describe('okra seed request flow (staging)', () => {
       { timeout: 30000 },
     );
 
+    // The confirmation stays open and offers an optional pay-it-forward gift
+    // (#454): nothing is preselected and declining closes it.
+    await expect(dialog.getByRole('heading', { name: 'Help mail the next packet' })).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: '$3', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Pay it forward' })).toBeDisabled();
+    await dialog.getByRole('button', { name: "No thanks, I'm all set" }).click();
+    await expect(dialog).toBeHidden();
+
     await assertNoBrowserErrors();
   });
 });
