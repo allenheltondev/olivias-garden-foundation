@@ -46,42 +46,32 @@ describe('renderEvent', () => {
     expect(result.slack.blocks.some((b) => b.type === 'actions')).toBe(false);
   });
 
-  it('does not leak contributor identifiers in seed-request rendering', () => {
+  it('keeps individual requests in Activity without a Slack payload', () => {
     const result = renderEvent('okra.seed-requests', 'seed-request.created', {
-      name: 'Olivia',
-      email: 'olivia@example.com',
-      fulfillmentMethod: 'mail',
-      shippingAddress: { line1: '100 Garden Ln', city: 'Austin', region: 'TX', postalCode: '73301', country: 'US' },
-      contributorCognitoSub: 'cog-123'
+      name: 'Olivia', email: 'olivia@example.com'
     });
 
-    expect(result.summary).toBe('New seed request from Olivia');
-    expect(result.slack.text).toContain('Fulfillment: Mail');
-    expect(result.slack.text).toContain('Address: 100 Garden Ln, Austin, TX 73301, US');
-    expect(result.slack.text).not.toContain('cog-123');
+    expect(result).toEqual({ summary: 'New seed request from Olivia', slack: null });
   });
 
-  it('includes how the requester heard about us when provided', () => {
-    const detail = { name: 'Olivia', email: 'o@example.com', fulfillmentMethod: 'in_person' };
-    const withSource = renderEvent('okra.seed-requests', 'seed-request.created', { ...detail, heardAboutUs: 'social_media' });
-    expect(withSource.slack.text).toContain('Heard about us: Social media');
-    const without = renderEvent('okra.seed-requests', 'seed-request.created', { ...detail, heardAboutUs: null });
-    expect(without.slack.text).not.toContain('Heard about us');
-  });
+  it('renders aggregate-only digest counts, safe referrers, and the admin link', () => {
+    const result = renderEvent('okra.seed-requests', 'seed-request.digest', {
+      windowStart: '2026-12-07T15:00:00.000Z',
+      windowEnd: '2026-12-07T22:00:00.000Z',
+      newRequests: 7,
+      openBacklog: 19,
+      unknownReferrer: 2,
+      topReferrers: [{ host: 'google.com', count: 5 }, { host: '<!channel>', count: 2 }],
+      email: 'private@example.com'
+    });
 
-  it('adds hardiness zone and okra planting window to mailed seed requests when known', () => {
-    const detail = {
-      name: 'Olivia',
-      email: 'olivia@example.com',
-      fulfillmentMethod: 'mail',
-      shippingAddress: { line1: '100 Garden Ln', city: 'Austin', region: 'TX', postalCode: '73301', country: 'US' }
-    };
-    const withZone = renderEvent('okra.seed-requests', 'seed-request.created', detail, { hardinessZone: '9a' });
-    expect(withZone.slack.text).toContain('Hardiness zone: 9a');
-    expect(withZone.slack.text).toContain('Clemson Spineless okra planting: March to May');
-
-    const withoutZone = renderEvent('okra.seed-requests', 'seed-request.created', detail, { hardinessZone: null });
-    expect(withoutZone.slack.text).not.toContain('Hardiness zone');
+    expect(result.slack.text).toContain('New requests: *7* · Open backlog: *19*');
+    expect(result.slack.text).toContain('google.com');
+    expect(result.slack.text).toContain('No referrer recorded: 2');
+    expect(result.slack.text).toContain('<https://admin.example.com/seed-requests|Open the seed request queue>');
+    expect(result.slack.text).not.toContain('<!channel>');
+    expect(result.slack.text).not.toContain('private@example.com');
+    expect(renderEvent('okra.seed-requests', 'seed-request.digest', {})).toBeNull();
   });
 
   it('renders donations with mode-specific labels and money formatting', () => {

@@ -103,3 +103,21 @@ Okra deployment integration should be folded into the monorepo workflow set rath
 - Default backend toolchain: SAM + esbuild + eslint + unit tests.
 
 See [seed request key setup](seed-request-keys.md) for the Parameter Store rollout.
+
+## Slack seed request digests
+
+Production posts one aggregate to the existing Slack destination shortly
+after **9 a.m. and 4 p.m. Central**. Each covers new requests since the prior
+boundary, the current open queue, and the top recorded referring domains.
+Missing referrers are counted separately. The digest contains no requester
+names, email addresses, postal addresses, or referrer URLs. Individual
+requests still appear in Activity and the admin queue. Paid donation
+notifications are unchanged.
+
+The Okra function scans a limited projection of the existing seed request
+table, then publishes a digest event to the notifications service. The
+consumer deduplicates by window. The timetable follows Central daylight time;
+nonmatching UTC triggers exit before reading DynamoDB. The first live digest
+arrives at the next scheduled slot after both stacks deploy. Use the
+admin queue for individual requests and Operator MCP for a deeper source
+breakdown.
