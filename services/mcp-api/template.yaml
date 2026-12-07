@@ -125,7 +125,7 @@ Resources:
         - Version: '2012-10-17'
           Statement:
             # Read a key, record its last use. Minting and revoking are done
-            # with an operator's own AWS credentials (scripts/keys.mjs), never here.
+            # by KeysFunction (admin app) or scripts/keys.mjs, never here.
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
@@ -168,7 +168,83 @@ Resources:
             Path: /{proxy+}
             Method: ANY
 
+  # The admin app's "MCP keys" page (src/keys/api.mjs): list, mint and revoke
+  # keys with an admin's Cognito session. Its own function because it writes
+  # the keys table, which the MCP server's role may only read.
+  KeysFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        Minify: true
+        OutExtension:
+          - .js=.mjs
+        Target: es2022
+        Sourcemap: false
+        EntryPoints:
+          - src/handlers/keys.mjs
+        Banner:
+          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/keys.handler
+      Description: Operator MCP keys for the admin app (list, mint, revoke)
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          MCP_KEYS_TABLE: !Ref McpKeysTable
+          USER_POOL_ID: !ImportValue OGF-UserPoolId
+          USER_POOL_CLIENT_ID: !ImportValue OGF-UserPoolClientId
+          ADMIN_APP_ORIGIN: !If
+            - DeploySharedApiBasePathMapping
+            - !Sub "https://admin.${DomainName}"
+            - "*"
+          MCP_SERVER_URL: !If
+            - DeploySharedApiBasePathMapping
+            - !Sub "https://api.${DomainName}/mcp"
+            - !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/api/"
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+                - dynamodb:Scan
+              Resource: !GetAtt McpKeysTable.Arn
+            # Is the caller still an admin, and what is their email?
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminGetUser
+                - cognito-idp:AdminListGroupsForUser
+              Resource: !Sub
+                - 'arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}'
+                - UserPoolId: !ImportValue OGF-UserPoolId
+      Events:
+        Keys:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /keys
+            Method: ANY
+        Key:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /keys/{id}
+            Method: ANY
+
 Outputs:
+  McpKeysUrl:
+    Description: The admin app's MCP keys endpoint
+    Value: !If
+      - DeploySharedApiBasePathMapping
+      - !Sub "https://api.${DomainName}/mcp/keys"
+      - !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/api/keys"
   McpServerUrl:
     Description: The operator MCP endpoint
     Value: !If

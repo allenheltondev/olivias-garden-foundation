@@ -76,6 +76,19 @@ const navItems: AdminNavItem[] = [
     ),
   },
   {
+    id: 'ai-assistant',
+    path: '/ai-assistant',
+    label: 'AI assistant',
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path
+          d="M12 2a1 1 0 0 1 1 1v1.06A7 7 0 0 1 19 11v5l2 2v1H3v-1l2-2v-5a7 7 0 0 1 6-6.94V3a1 1 0 0 1 1-1Zm-3 10a1.25 1.25 0 1 0 0 2.5A1.25 1.25 0 0 0 9 12Zm6 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM10 20h4a2 2 0 0 1-4 0Z"
+          fill="currentColor"
+        />
+      </svg>
+    ),
+  },
+  {
     id: 'okra-queue',
     path: '/okra-queue',
     label: 'Okra',

@@ -14,20 +14,48 @@ spec revision **2026-07-28** over Streamable HTTP, served statelessly by
 
 - **Endpoint:** `POST https://api.<domain>/mcp` (stack output `McpServerUrl` of
   `ogf-mcp-<env>`). One per environment: a staging key does nothing on prod.
-- **Auth:** `Authorization: Bearer ogfmcp_…`, a key from `npm run mcp:keys`.
+- **Auth:** `Authorization: Bearer ogfmcp_…`, a key from the admin app's
+  **AI assistant** page (`https://admin.<domain>/ai-assistant`) or `npm run mcp:keys`.
 - **Code:** `services/mcp-api/`: `src/mcp/handler.mjs` (key, operator and origin
   checks, the SDK), `src/mcp/server.mjs` (assembly and scopes), `src/mcp/tools/*.mjs`
   (one module per area), `src/mcp/keys.mjs` (minting and checking keys),
   `src/mcp/backends.mjs` (how tools reach the services). The Lambda adapter is
-  `src/handlers/mcp.mjs`.
+  `src/handlers/mcp.mjs`. The admin app's key endpoints are `src/keys/api.mjs`
+  behind `src/handlers/keys.mjs`.
 
 ## Connecting a client
 
-```bash
-# Claude Code
-claude mcp add --transport http ogf https://api.<domain>/mcp \
-  --header "Authorization: Bearer ogfmcp_…"
+**Claude Code in this repository** picks the server up from the checked-in
+[`.mcp.json`](../.mcp.json) as `ogf-operator`. It holds no key: set yours in the
+environment before starting Claude Code, and approve the project server when
+asked.
+
+```powershell
+# Once, as a user environment variable (Windows). Paste the key at the prompt so it
+# stays out of your command history, then restart Claude (the desktop app too).
+[Environment]::SetEnvironmentVariable('OGF_MCP_KEY', (Read-Host 'Paste your MCP key'), 'User')
 ```
+
+```bash
+# macOS / Linux, in your shell profile
+export OGF_MCP_KEY='ogfmcp_…'
+```
+
+It points at prod (`https://api.oliviasgarden.org/mcp`). For staging, also set
+`OGF_MCP_URL` to the `McpServerUrl` output of `ogf-mcp-staging`, with a staging
+key. Without `OGF_MCP_KEY` the server shows as failing to connect and nothing
+else is affected. Check it with `claude mcp list`, then ask *"whoami"*.
+
+**Anywhere else**, add it yourself:
+
+```bash
+# Claude Code, outside this repository (PowerShell: $env:OGF_MCP_KEY)
+claude mcp add --transport http --scope user ogf-operator https://api.<domain>/mcp \
+  --header "Authorization: Bearer $OGF_MCP_KEY"
+```
+
+The admin app's AI assistant page shows these same steps, for Windows or
+macOS/Linux, right after it creates a key.
 
 Any client that speaks Streamable HTTP and can send a header works the same way.
 Then ask, for example: *"What's pending?"*, *"Mark the Austin seed request done,
@@ -36,6 +64,47 @@ spring workshop"*.
 
 ## Keys
 
+### From the admin app
+
+The **AI assistant** page (`/ai-assistant`) lists every key (label, whose it
+is, scopes, expiry, last use; never the key), creates a key, and revokes any
+key. It calls `https://api.<domain>/mcp/keys` (stack output `McpKeysUrl`)
+with the admin's Cognito access token:
+
+| | |
+|---|---|
+| `GET /keys` | Every key, the server address, the areas, the per-admin limit, and `mintAllowedUntil` (null: sign in again before minting). |
+| `POST /keys` | `{ label, scopes, days }` → `201 { key, info, serverUrl }`. The key is in this response only. |
+| `DELETE /keys/{id}` | `204`, also when the key is already gone. Any admin may revoke any key. |
+
+Errors are `{ error, message }`: `401 unauthorized`, `403 forbidden` (not an
+admin, by the token's groups and by Cognito now), `403 reauth_required`,
+`409 key_limit`, and `400` for a bad label, scope or lifetime.
+
+Because a key outlives the session that made it, minting is held to more than
+reading:
+
+- **A recent sign-in.** Only a session signed in within the last 15 minutes
+  (the access token's `auth_time`) may mint. Otherwise the page offers **Sign
+  in again**, which signs out of the admin app and sends the person to the
+  foundation's `/login?reauth=1`. That drops the foundation's stored session
+  too, so the new token comes from a real sign-in. (Google sign-in may be
+  renewed by the hosted UI without a password; that still counts.)
+- **Only as yourself.** The key's operator is the caller (sub and username from
+  the token, email from Cognito); the request body cannot name anyone else.
+- **At most 5 live keys per admin.** Expired keys don't count.
+
+`KeysFunction` is separate from the MCP server's function: it may write the
+keys table, which the MCP server's role may only read, and has no other
+permissions than that table and looking the caller up in Cognito.
+
+The page works where the admin API is on the shared domain
+(`https://api.<domain>/admin`), from which it derives the keys URL;
+`VITE_MCP_KEYS_URL` sets it explicitly. Elsewhere (staging's execute-api URLs)
+it says keys aren't available there; use the CLI.
+
+### From the command line
+
 | | |
 |---|---|
 | Mint | `npm run mcp:keys -w services/mcp-api -- create --env prod --label "laptop claude" --operator you@example.org --scope all:write [--days 90]` |
@@ -43,11 +112,13 @@ spring workshop"*.
 | Revoke | `npm run mcp:keys -w services/mcp-api -- revoke --env prod <id>`. The next request with it is refused. |
 
 Run with your AWS credentials against the environment's keys table (the
-`McpKeysTableName` output of `ogf-mcp-<env>`; `--table` overrides it). Being able to write that table is what lets someone mint a key: nothing
-reachable over the internet can, and a key cannot mint another.
+`McpKeysTableName` output of `ogf-mcp-<env>`; `--table` overrides it). The CLI
+can mint for any admin; the admin app only for the signed-in admin. No MCP tool
+can mint a key, and a key cannot mint another: the keys endpoints accept only a
+Cognito session.
 
-**A key acts as an operator.** `--operator` names an admin user by email; the CLI
-finds them in the Cognito user pool and refuses anyone not in the `admin` group.
+**A key acts as an operator.** From the admin app that is whoever mints it. With
+the CLI, `--operator` names an admin user by email; the CLI finds them in the Cognito user pool and refuses anyone not in the `admin` group.
 On **every** request the server checks the key's row (so revoking is immediate)
 and then asks Cognito whether that person is still an admin (so removing someone
 from the admin group switches off all their keys at once; if Cognito cannot
@@ -234,4 +305,9 @@ script deletes such a stack (it holds nothing) and creates it again.
   endpoint end-to-end through the SDK with fake services, scopes, merge-updates.
 - API tests: `postman/collections/Operator MCP`. The Auth folder (every request
   without a live key is refused the same way) runs on every staging validation.
-  The Tools folder runs only when `mcpKey` is set to a live staging key.
+  The Tools folder runs only when `mcpKey` is set to a live staging key. The
+  Keys folder pins that the admin app's key endpoints refuse every request
+  without an admin session and answer CORS preflights; its List Keys request
+  runs only when `adminAccessToken` is set.
+- Admin app: `apps/admin/src/pages/McpKeysPage.test.tsx` (minting, the one-time
+  key, re-sign-in, limits, revoking, setup steps).

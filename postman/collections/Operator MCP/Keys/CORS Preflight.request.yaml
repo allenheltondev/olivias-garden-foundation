@@ -1,0 +1,34 @@
+$kind: http-request
+name: CORS Preflight
+description: |-
+  The admin app calls this endpoint from the browser, so a preflight is answered without a session and allows the Authorization header.
+method: OPTIONS
+url: '{{mcpKeysUrl}}'
+order: 3040
+headers:
+  - key: Origin
+    value: 'https://admin.example.org'
+  - key: Access-Control-Request-Method
+    value: POST
+  - key: Access-Control-Request-Headers
+    value: 'authorization,content-type'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      // {{mcpUrl}} is https://api.<domain>/mcp, or an execute-api URL ending /api/.
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 204", function () {
+          pm.response.to.have.status(204);
+      });
+
+      pm.test("Allows the methods and headers the admin app sends", function () {
+          pm.expect(pm.response.headers.get("Access-Control-Allow-Origin")).to.be.a("string").that.is.not.empty;
+          pm.expect(pm.response.headers.get("Access-Control-Allow-Methods")).to.include("POST");
+          pm.expect(pm.response.headers.get("Access-Control-Allow-Methods")).to.include("DELETE");
+          pm.expect(pm.response.headers.get("Access-Control-Allow-Headers")).to.include("Authorization");
+      });

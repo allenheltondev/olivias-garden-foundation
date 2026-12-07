@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ogf-operator": {
+      "type": "http",
+      "url": "${OGF_MCP_URL:-https://api.oliviasgarden.org/mcp}",
+      "headers": {
+        "Authorization": "Bearer ${OGF_MCP_KEY:-}"
+      }
+    }
+  }
+}

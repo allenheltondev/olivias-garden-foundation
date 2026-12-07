@@ -1,0 +1,20 @@
+$kind: http-request
+name: Revoke Without Session - 401
+description: |-
+  Revoking needs an admin session too.
+method: DELETE
+url: '{{mcpKeysUrl}}/0000000000000000'
+order: 3030
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      // {{mcpUrl}} is https://api.<domain>/mcp, or an execute-api URL ending /api/.
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.response.to.have.status(401);
+      });

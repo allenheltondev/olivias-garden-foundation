@@ -13,8 +13,9 @@
  * a tool makes is attributed to that person in the owning service's audit
  * trail, exactly as if they had clicked the button in the admin app.
  *
- * Minted only by someone with AWS credentials (`npm run mcp:keys`), never
- * over the internet: no tool can mint a key, and a key cannot mint another.
+ * Minted by an admin from the admin app (../keys/api.mjs: a recent sign-in,
+ * and only as themselves) or with AWS credentials (`npm run mcp:keys`). No
+ * MCP tool can mint a key, and a key cannot mint another.
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';

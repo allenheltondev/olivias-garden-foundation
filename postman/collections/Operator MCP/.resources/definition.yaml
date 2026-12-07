@@ -8,6 +8,10 @@ description: |-
   that the endpoint refuses every request without a live key, the same way.
   The Tools folder runs only when `mcpKey` is set to a live staging key
   (npm run mcp:keys -w services/mcp-api -- create --env staging ...).
+
+  The Keys folder covers the admin app's key endpoints at {{mcpUrl}}/keys.
+  Its refusals need no session and always run; List Keys runs only when
+  `adminAccessToken` is set to an admin's Cognito access token.
 variables:
   - key: mcpUrl
     value: 'https://api.example.com/mcp'
@@ -18,3 +22,6 @@ variables:
   - key: protocolVersion
     value: '2026-07-28'
     description: MCP protocol revision the server serves
+  - key: adminAccessToken
+    value: ''
+    description: Optional admin Cognito access token; without one List Keys is skipped

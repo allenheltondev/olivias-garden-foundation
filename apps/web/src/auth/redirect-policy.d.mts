@@ -9,4 +9,6 @@ export function resolveAuthRedirect(
 
 export function readAuthMode(search: string): AuthMode | null;
 
+export function readReauth(search: string): boolean;
+
 export function buildLoginPath(options?: { mode?: AuthMode; redirect?: string }): string;

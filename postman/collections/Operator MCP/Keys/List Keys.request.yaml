@@ -1,0 +1,39 @@
+$kind: http-request
+name: List Keys
+description: |-
+  With an admin's access token (adminAccessToken), lists every key without its secret, plus the server address and whether this session may mint. Skipped without one.
+method: GET
+url: '{{mcpKeysUrl}}'
+order: 3050
+headers:
+  - key: Authorization
+    value: 'Bearer {{adminAccessToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const base = String(pm.variables.get("mcpUrl") || "").replace(/\/+$/, "");
+      pm.variables.set("mcpKeysUrl", base + "/keys");
+      if (!pm.variables.get("adminAccessToken")) {
+          console.log("adminAccessToken not set; skipping authenticated keys request.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Lists keys without secrets or Cognito ids", function () {
+          const body = pm.response.json();
+          pm.expect(body.keys).to.be.an("array");
+          pm.expect(body.areas).to.eql(["store", "workshops", "content", "queues", "reports"]);
+          pm.expect(body.maxActiveKeys).to.be.a("number");
+          pm.expect(body).to.have.property("mintAllowedUntil");
+          pm.expect(body.serverUrl).to.be.a("string");
+          for (const key of body.keys) {
+              pm.expect(key).to.have.all.keys("id", "label", "scopes", "operatorEmail", "mine", "createdAt", "expiresAt", "lastUsedAt", "expired");
+          }
+          pm.expect(pm.response.text()).to.not.include("secretHash");
+      });
