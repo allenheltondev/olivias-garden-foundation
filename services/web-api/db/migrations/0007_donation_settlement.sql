@@ -51,3 +51,15 @@ create table if not exists donation_refunds (
   last_stripe_event_id text,
   updated_at timestamptz not null default now()
 );
+
+-- A Garden Club checkout session has no payment intent of its own: the
+-- subscription's first invoice holds the payment. The first invoice's payment
+-- intent is kept here by subscription so it can be linked to the checkout
+-- donation whichever event arrives first, letting refunds of the first month
+-- find it.
+create table if not exists donation_subscription_first_payments (
+  stripe_subscription_id text primary key,
+  stripe_payment_intent_id text not null,
+  stripe_invoice_id text,
+  created_at timestamptz not null default now()
+);

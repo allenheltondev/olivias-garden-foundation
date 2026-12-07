@@ -47,6 +47,7 @@ const FORGED_REF = 'sr_AAAAAAAAAAAAAAAAAAAAAAAB.BK_TaqMINTaDiG8OPPeltB';
 function createFakeDb() {
   const rows = [];
   const refunds = new Map();
+  const firstPayments = new Map();
   const user = { id: USER_ID, donation_total_cents: 0, donation_count: 0 };
   let nextId = 1;
 
@@ -56,6 +57,19 @@ function createFakeDb() {
     }
     if (sql.includes('pg_advisory_xact_lock')) {
       return { rowCount: 1, rows: [] };
+    }
+    if (sql.includes('insert into donation_subscription_first_payments')) {
+      if (!firstPayments.has(params[0])) firstPayments.set(params[0], params[1]);
+      return { rowCount: 1, rows: [] };
+    }
+    if (sql.includes('from donation_subscription_first_payments')) {
+      const found = firstPayments.get(params[0]);
+      return { rowCount: found ? 1 : 0, rows: found ? [{ stripe_payment_intent_id: found }] : [] };
+    }
+    if (sql.includes('set stripe_payment_intent_id = $2')) {
+      const matched = rows.filter((r) => r.stripe_subscription_id === params[0] && r.stripe_checkout_session_id && !r.stripe_payment_intent_id);
+      for (const row of matched) row.stripe_payment_intent_id = params[1];
+      return { rowCount: matched.length, rows: [] };
     }
     if (sql.includes('insert into donation_refunds')) {
       const prior = refunds.get(params[0]);
@@ -82,6 +96,7 @@ function createFakeDb() {
         stripe_event_id: params[0],
         stripe_checkout_session_id: params[1],
         stripe_payment_intent_id: params[2],
+        stripe_subscription_id: params[4],
         user_id: params[5],
         donation_mode: params[6],
         amount_cents: params[7],
@@ -167,6 +182,31 @@ function sessionEvent(eventId, type, overrides = {}) {
       },
     },
   };
+}
+
+function gardenClubCheckout(eventId) {
+  return sessionEvent(eventId, 'checkout.session.completed', {
+    id: 'cs_club',
+    // Subscription-mode sessions carry no payment intent; the first invoice does.
+    payment_intent: null,
+    subscription: 'sub_club',
+    payment_status: 'paid',
+    amount_total: 500,
+    metadata: { donation_mode: 'recurring', user_id: USER_ID, t_shirt_preference: 'M' },
+  });
+}
+
+function firstInvoice(eventId, shape = 'legacy') {
+  const invoice = shape === 'legacy'
+    ? { id: 'in_first', billing_reason: 'subscription_create', subscription: 'sub_club', payment_intent: 'pi_ach', amount_paid: 500 }
+    : {
+        id: 'in_first',
+        billing_reason: 'subscription_create',
+        parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_club' } },
+        payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_ach' } }] },
+        amount_paid: 500,
+      };
+  return { id: `bridge-${eventId}`, 'detail-type': 'invoice.paid', detail: { id: eventId, type: 'invoice.paid', data: { object: invoice } } };
 }
 
 function refundEvent(eventId, amountRefunded, refunded) {
@@ -325,6 +365,89 @@ describe('paid-only donation settlement', () => {
     await handleEventBridgeEvent(refundEvent('evt_r1', 500, true));
 
     expect(db.rows[0]).toMatchObject({ payment_status: 'pending', refunded_amount_cents: 0 });
+  });
+});
+
+describe('first Garden Club payment refunds', () => {
+  let db;
+
+  beforeEach(() => {
+    eventBridgeSendMock.mockReset();
+    eventBridgeSendMock.mockResolvedValue({ FailedEntryCount: 0, Entries: [] });
+    db = createFakeDb();
+    createDbClientMock.mockResolvedValue(db.client);
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const permutations = [
+    ['checkout, first invoice, refund', ['checkout', 'invoice', 'refund'], 1],
+    ['first invoice, checkout, refund', ['invoice', 'checkout', 'refund'], 1],
+    ['refund, first invoice, checkout', ['refund', 'invoice', 'checkout'], 0],
+    ['first invoice, refund, checkout', ['invoice', 'refund', 'checkout'], 0],
+    ['checkout, refund, first invoice', ['checkout', 'refund', 'invoice'], 1],
+    ['refund, checkout, first invoice', ['refund', 'checkout', 'invoice'], 1],
+  ];
+
+  for (const shape of ['legacy', 'current']) {
+    for (const [label, order, announcements] of permutations) {
+      it(`refunds the first month when events arrive ${label} (${shape} invoice shape), with replays`, async () => {
+        const send = {
+          checkout: () => handleEventBridgeEvent(gardenClubCheckout('evt_club')),
+          invoice: () => handleEventBridgeEvent(firstInvoice('evt_inv', shape)),
+          refund: () => handleEventBridgeEvent(refundEvent('evt_r', 500, true)),
+        };
+        for (const step of [...order, ...order]) await send[step]();
+
+        expect(db.rows).toHaveLength(1);
+        expect(db.rows[0]).toMatchObject({
+          donation_mode: 'recurring',
+          stripe_payment_intent_id: 'pi_ach',
+          payment_status: 'refunded',
+          refunded_amount_cents: 500,
+        });
+        expect(db.user).toMatchObject({ donation_total_cents: 0, donation_count: 0 });
+        // Announced at most once: only when the checkout settled before the
+        // refund could be tied to it.
+        expect(publishedDetailTypes()).toEqual(Array(announcements).fill('donation.completed'));
+      });
+    }
+  }
+
+  it('looks the payment up in Stripe when the invoice event leaves payments out', async () => {
+    process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_ach' } }] }),
+    })));
+    try {
+      const invoice = firstInvoice('evt_inv', 'current');
+      delete invoice.detail.data.object.payments;
+      await handleEventBridgeEvent(gardenClubCheckout('evt_club'));
+      await handleEventBridgeEvent(invoice);
+      await handleEventBridgeEvent(refundEvent('evt_r', 500, true));
+
+      expect(vi.mocked(fetch).mock.calls[0][0]).toBe('https://api.stripe.com/v1/invoice_payments?invoice=in_first&limit=10');
+      expect(db.rows[0]).toMatchObject({ stripe_payment_intent_id: 'pi_ach', payment_status: 'refunded' });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.STRIPE_SECRET_KEY;
+    }
+  });
+
+  it('keeps an unrefunded first month paid and counted once', async () => {
+    await handleEventBridgeEvent(firstInvoice('evt_inv'));
+    await handleEventBridgeEvent(gardenClubCheckout('evt_club'));
+    await handleEventBridgeEvent(firstInvoice('evt_inv'));
+
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0]).toMatchObject({ payment_status: 'paid', stripe_payment_intent_id: 'pi_ach' });
+    expect(db.user).toMatchObject({ donation_total_cents: 500, donation_count: 1 });
+    expect(publishedDetailTypes()).toEqual(['donation.completed']);
   });
 });
 

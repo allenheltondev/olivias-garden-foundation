@@ -523,10 +523,18 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     );
     const existing = existingResult.rows?.[0] ?? null;
 
+    // A Garden Club session's payment lives on the subscription's first
+    // invoice; if that invoice was seen first, its payment intent is waiting.
+    let firstInvoicePaymentIntentId = null;
+    if (!paymentIntentId && !existing?.stripe_payment_intent_id && subscriptionId) {
+      await lockSubscription(client, subscriptionId);
+      firstInvoicePaymentIntentId = await findFirstSubscriptionPaymentIntent(client, subscriptionId);
+    }
+
     // Refunds for this payment are handled under the same lock, so a refund
     // that arrives while this runs is either already stored (and applied
     // below) or waits and then finds the settled gift.
-    const lockedPaymentIntentId = paymentIntentId ?? existing?.stripe_payment_intent_id ?? null;
+    const lockedPaymentIntentId = paymentIntentId ?? existing?.stripe_payment_intent_id ?? firstInvoicePaymentIntentId;
     if (lockedPaymentIntentId) {
       await lockPaymentIntent(client, lockedPaymentIntentId);
     }
@@ -550,7 +558,7 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
         [
           eventId,
           checkoutSessionId,
-          paymentIntentId,
+          lockedPaymentIntentId,
           customerId,
           subscriptionId,
           userId,
@@ -588,7 +596,7 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
            where id = $1
              and payment_status = 'pending'
         `,
-        [existing.id, targetStatus, paymentIntentId]
+        [existing.id, targetStatus, lockedPaymentIntentId]
       );
 
       if (updateResult.rowCount === 0) {
@@ -777,12 +785,146 @@ async function persistDonationRefund(client, eventId, charge, correlationId) {
   }));
 }
 
-async function persistInvoicePaid(client, eventId, object, correlationId) {
-  if (object.billing_reason === 'subscription_create') {
+async function lockSubscription(client, subscriptionId) {
+  await client.query('select pg_advisory_xact_lock(hashtext($1))', [`sub:${subscriptionId}`]);
+}
+
+async function findFirstSubscriptionPaymentIntent(client, subscriptionId) {
+  const result = await client.query(
+    `
+      select stripe_payment_intent_id
+        from donation_subscription_first_payments
+       where stripe_subscription_id = $1
+    `,
+    [subscriptionId]
+  );
+  return result.rows?.[0]?.stripe_payment_intent_id ?? null;
+}
+
+function stripeId(value) {
+  if (typeof value === 'string' && value) return value;
+  if (value && typeof value === 'object' && typeof value.id === 'string') return value.id;
+  return null;
+}
+
+// Invoices carry their subscription and payment differently by Stripe API
+// version: older versions put `subscription` and `payment_intent` on the
+// invoice; newer ones use `parent.subscription_details.subscription` and a
+// `payments` list. Read either.
+function invoiceSubscriptionId(invoice) {
+  return stripeId(invoice.subscription) ?? stripeId(invoice.parent?.subscription_details?.subscription);
+}
+
+function invoicePaymentIntentFromPayload(invoice) {
+  const direct = stripeId(invoice.payment_intent);
+  if (direct) return direct;
+  const payments = Array.isArray(invoice.payments?.data) ? invoice.payments.data : [];
+  const paid = payments.find((entry) => entry?.payment?.type === 'payment_intent' && entry?.status !== 'canceled');
+  return stripeId(paid?.payment?.payment_intent);
+}
+
+/**
+ * The payment intent that paid an invoice: from the event when it carries
+ * one, else from Stripe's invoice payments (newer API versions leave
+ * `payments` out of events). Null when it can't be found.
+ */
+async function resolveInvoicePaymentIntent(invoice, correlationId) {
+  const fromPayload = invoicePaymentIntentFromPayload(invoice);
+  if (fromPayload || !invoice.id || !process.env.STRIPE_SECRET_KEY) {
+    return fromPayload;
+  }
+
+  try {
+    const response = await fetch(
+      `https://api.stripe.com/v1/invoice_payments?invoice=${encodeURIComponent(invoice.id)}&limit=10`,
+      { headers: stripeHeaders(process.env.STRIPE_SECRET_KEY) }
+    );
+    if (!response.ok) {
+      throw new Error(`Stripe invoice payments lookup failed (${response.status})`);
+    }
+    const body = await response.json();
+    const payments = Array.isArray(body?.data) ? body.data : [];
+    const paid = payments.find((entry) => entry?.status === 'paid' && entry?.payment?.type === 'payment_intent')
+      ?? payments.find((entry) => entry?.payment?.type === 'payment_intent');
+    return stripeId(paid?.payment?.payment_intent);
+  } catch (error) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      invoiceId: invoice.id,
+      message: 'Could not find the payment intent for an invoice',
+      error: error instanceof Error ? error.message : String(error)
+    }));
+    return null;
+  }
+}
+
+/**
+ * invoice.paid for a subscription's first invoice. The Garden Club checkout
+ * already records that first gift (the invoice adds no second row), but the
+ * payment, and so any refund of it, belongs to this invoice. Link the
+ * invoice's payment intent to the checkout donation, or keep it until the
+ * checkout event arrives, then apply any refund already reported. Both paths
+ * take the subscription lock, so whichever comes second finds the other.
+ */
+async function linkFirstSubscriptionPayment(client, eventId, invoice, correlationId) {
+  const subscriptionId = invoiceSubscriptionId(invoice);
+  const paymentIntentId = await resolveInvoicePaymentIntent(invoice, correlationId);
+  if (!subscriptionId || !paymentIntentId) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      eventId,
+      invoiceId: invoice.id ?? null,
+      hasSubscription: Boolean(subscriptionId),
+      message: 'First subscription invoice has no subscription or payment intent to link; its refunds cannot be matched'
+    }));
     return;
   }
 
-  const subscriptionId = object.subscription ?? null;
+  const outcome = await runInTransaction(client, async () => {
+    await lockSubscription(client, subscriptionId);
+    await lockPaymentIntent(client, paymentIntentId);
+    await client.query(
+      `
+        insert into donation_subscription_first_payments (stripe_subscription_id, stripe_payment_intent_id, stripe_invoice_id)
+        values ($1, $2, $3)
+        on conflict (stripe_subscription_id) do nothing
+      `,
+      [subscriptionId, paymentIntentId, invoice.id ?? null]
+    );
+    const linked = await client.query(
+      `
+        update donation_events
+           set stripe_payment_intent_id = $2
+         where stripe_subscription_id = $1
+           and stripe_checkout_session_id is not null
+           and stripe_payment_intent_id is null
+      `,
+      [subscriptionId, paymentIntentId]
+    );
+    const refund = await reconcileDonationRefund(client, paymentIntentId);
+    return { linked: linked.rowCount ?? 0, status: refund?.status ?? null };
+  });
+
+  console.info(JSON.stringify({
+    level: 'info',
+    correlationId,
+    eventId,
+    subscriptionId,
+    linkedDonations: outcome.linked,
+    paymentStatus: outcome.status,
+    message: 'Linked first subscription invoice payment to its Garden Club donation'
+  }));
+}
+
+async function persistInvoicePaid(client, eventId, object, correlationId) {
+  if (object.billing_reason === 'subscription_create') {
+    await linkFirstSubscriptionPayment(client, eventId, object, correlationId);
+    return;
+  }
+
+  const subscriptionId = invoiceSubscriptionId(object);
   if (!subscriptionId) {
     return;
   }
@@ -809,7 +951,7 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
   const dedicationName = priorIdentity?.dedication_name ?? null;
   const tShirtPreference = user?.garden_club_t_shirt_preference ?? priorIdentity?.t_shirt_preference ?? null;
 
-  const invoicePaymentIntentId = typeof object.payment_intent === 'string' ? object.payment_intent : null;
+  const invoicePaymentIntentId = await resolveInvoicePaymentIntent(object, correlationId);
   const inserted = await runInTransaction(client, async () => {
     if (invoicePaymentIntentId) {
       await lockPaymentIntent(client, invoicePaymentIntentId);
