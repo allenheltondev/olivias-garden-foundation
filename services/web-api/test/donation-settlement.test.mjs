@@ -1081,14 +1081,17 @@ describe('seed request refs', () => {
     expect(verifySeedRequestRef(SEED_REQUEST_REF, undefined)).toBe(false);
   });
 
-  it('reads the okra-api secret once per container and fails closed without it', async () => {
+  it('reads the shared SSM parameter once per container and fails closed without it', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ SecretString: 'k' }) };
-    const env = { SEED_REQUEST_REF_SIGNING_SECRET_ID: 'ogf-okra-staging/seed-request-ref-signing-key' };
+    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ Parameter: { Value: 'k' } }) };
+    const env = { SEED_REQUEST_REF_SIGNING_PARAMETER_NAME: '/ogf/okra/staging/seed-request-ref-signing-key' };
     await expect(getSeedRequestRefKey({ env, client })).rejects.toThrow('is not configured');
     expect(await getSeedRequestRefKey({ env, client })).toBe('k');
     expect(await getSeedRequestRefKey({ env, client })).toBe('k');
     expect(client.send).toHaveBeenCalledTimes(2);
+    expect(client.send.mock.calls[0][0].input).toEqual({
+      Name: env.SEED_REQUEST_REF_SIGNING_PARAMETER_NAME, WithDecryption: true
+    });
     await expect(getSeedRequestRefKey({ env: {} })).rejects.toThrow('is not configured');
   });
 });

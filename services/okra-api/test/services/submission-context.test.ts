@@ -84,19 +84,19 @@ describe('getIpHashKey', () => {
     expect(client.send).not.toHaveBeenCalled();
   });
 
-  it('reads the secret once per container', async () => {
-    const client = { send: vi.fn().mockResolvedValue({ SecretString: 'from-secret' }) };
-    const env = { SEED_REQUEST_IP_HASH_SECRET_ARN: 'arn:secret' };
-    expect(await getIpHashKey({ env, client })).toBe('from-secret');
-    expect(await getIpHashKey({ env, client })).toBe('from-secret');
+  it('reads the SSM parameter once per container', async () => {
+    const client = { send: vi.fn().mockResolvedValue({ Parameter: { Value: 'from-parameter' } }) };
+    const env = { SEED_REQUEST_IP_HASH_PARAMETER_NAME: '/ogf/okra/staging/seed-request-ip-hash-key' };
+    expect(await getIpHashKey({ env, client })).toBe('from-parameter');
+    expect(await getIpHashKey({ env, client })).toBe('from-parameter');
     expect(client.send).toHaveBeenCalledOnce();
-    expect(client.send.mock.calls[0][0].input).toEqual({ SecretId: 'arn:secret' });
+    expect(client.send.mock.calls[0][0].input).toEqual({ Name: '/ogf/okra/staging/seed-request-ip-hash-key', WithDecryption: true });
   });
 
-  it('returns undefined without throwing when the secret cannot be read, and retries next time', async () => {
+  it('returns undefined without throwing when the SSM parameter cannot be read, and retries next time', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ SecretString: 'k' }) };
-    const env = { SEED_REQUEST_IP_HASH_SECRET_ARN: 'arn:secret' };
+    const client = { send: vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue({ Parameter: { Value: 'k' } }) };
+    const env = { SEED_REQUEST_IP_HASH_PARAMETER_NAME: '/ogf/okra/staging/seed-request-ip-hash-key' };
     expect(await getIpHashKey({ env, client })).toBeUndefined();
     expect(await getIpHashKey({ env, client })).toBe('k');
   });

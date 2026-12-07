@@ -8,7 +8,7 @@
  * ref can't claim the lower pay-it-forward minimum or an orphan attribution.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 export const SEED_REQUEST_REF_PATTERN_SOURCE = '^sr_[A-Za-z0-9_-]{24}\\.[A-Za-z0-9_-]{22}$';
 const SEED_REQUEST_REF_PATTERN = new RegExp(SEED_REQUEST_REF_PATTERN_SOURCE);
@@ -29,22 +29,22 @@ let cachedKey = null;
 
 /**
  * The signing key: SEED_REQUEST_REF_SIGNING_KEY if set (local runs, tests),
- * else the okra-api secret named by SEED_REQUEST_REF_SIGNING_SECRET_ID, read
+ * else the shared SecureString parameter named by SEED_REQUEST_REF_SIGNING_PARAMETER_NAME, read
  * once per container. Throws when none is available, so pay-it-forward
  * checkout answers 503 rather than accepting refs it cannot check.
  */
 export async function getSeedRequestRefKey({ env = process.env, client } = {}) {
   if (env.SEED_REQUEST_REF_SIGNING_KEY) return env.SEED_REQUEST_REF_SIGNING_KEY;
-  const secretId = env.SEED_REQUEST_REF_SIGNING_SECRET_ID;
-  if (!secretId) {
+  const parameterName = env.SEED_REQUEST_REF_SIGNING_PARAMETER_NAME;
+  if (!parameterName) {
     throw new Error('Seed request ref signing key is not configured');
   }
   if (!cachedKey) {
-    cachedKey = (client ?? new SecretsManagerClient({}))
-      .send(new GetSecretValueCommand({ SecretId: secretId }))
+    cachedKey = (client ?? new SSMClient({}))
+      .send(new GetParameterCommand({ Name: parameterName, WithDecryption: true }))
       .then((out) => {
-        if (!out.SecretString) throw new Error('empty secret');
-        return out.SecretString;
+        if (!out.Parameter?.Value) throw new Error('empty parameter');
+        return out.Parameter?.Value;
       })
       .catch((error) => {
         cachedKey = null;
