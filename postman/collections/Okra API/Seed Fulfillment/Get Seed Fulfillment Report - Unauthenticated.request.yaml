@@ -1,0 +1,16 @@
+$kind: http-request
+name: Get Seed Fulfillment Report - Unauthenticated
+description: Seed fulfillment costs and budget (#455) are for admins only.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/seed-fulfillment'
+order: 1000
+headers:
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-unauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("GET /reports/seed-fulfillment rejects unauthenticated requests", function () {
+          pm.expect(pm.response.code).to.be.oneOf([401, 403]);
+      });

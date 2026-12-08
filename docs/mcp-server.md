@@ -175,13 +175,17 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `whats_pending` | `queues:read` | Open seed requests, okra photos to review, API access requests to decide: counts and the few waiting longest. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
 | `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
-| `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). |
+| `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). Optional `actual_cost_cents` records what mailing it really cost. |
+| `list_seed_waitlist` | `queues:read` | The optional seed request waitlist in release order (first come, first served; donations never change it), with positions and whether it is on. |
+| `release_seed_waitlist` | `queues:write` | Move the oldest waitlisted requests into the open queue, through a named request (`through_id`, safe to retry) or the next `count`. |
 | `add_seed_request_map_pin` | `queues:write` | Pin a done request that has none: one done before pins existed, or whose city could not be found. |
-| `cancel_seed_request` / `reopen_seed_request` | `queues:write` | Close without sending; move back to open (undoing "done" un-counts it and removes the pin). |
+| `cancel_seed_request` / `reopen_seed_request` | `queues:write` | Close an open or waitlisted request without sending; move back to open (undoing "done" un-counts it and removes the pin; one cancelled from the waitlist goes back to its place there). |
 | `review_okra_submission` | `queues:write` | Approve onto the map, or deny with a reason. |
 | `decide_api_access_request` | `queues:write` | Approve or deny Good Roots Network API access. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
+| `get_seed_fulfillment_report` | `reports:read` | Seed mailing costs (#455): received, fulfilled, outstanding and waitlisted requests; estimated incurred cost (actuals where recorded), outstanding committed and waitlisted (uncommitted) cost; net seed-associated donations, coverage and funding gap; the current budget month with a labelled projection, remaining budget and thresholds. By day, week or month in the budget time zone. Aggregates only. |
+| `estimate_seed_mailing_cost` | `reports:read` | What mailing N packets is estimated to cost, now or under the cost in effect at a past date. |
 
 Writes that the services make idempotent (store products) take an optional
 `idempotency_key`; reuse it when retrying the same change.

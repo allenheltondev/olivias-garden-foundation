@@ -3,8 +3,10 @@ import { Button, Card, FormFeedback, PageHeading, EmptyState } from '@olivias/ui
 import {
   addSeedRequestMapPin,
   cancelSeedRequest,
+  getSeedWaitlist,
   listSeedRequestQueue,
   markSeedRequestHandled,
+  releaseSeedWaitlist,
   removeSeedRequestMapPin,
   reopenSeedRequest,
   setSeedRequestPinAddress,
@@ -39,6 +41,7 @@ const STATUS_TABS: { id: SeedRequestStatus; label: string }[] = [
   { id: 'open', label: 'Open' },
   { id: 'handled', label: 'Done' },
   { id: 'cancelled', label: 'Cancelled' },
+  { id: 'waitlisted', label: 'Waitlist' },
 ];
 
 const TAB_COPY: Record<SeedRequestStatus, { title: string; body: string; empty: string }> = {
@@ -57,7 +60,23 @@ const TAB_COPY: Record<SeedRequestStatus, { title: string; body: string; empty: 
     body: 'Requests closed without sending seeds. Reopen one to put it back in the open queue.',
     empty: 'No cancelled requests.',
   },
+  waitlisted: {
+    title: 'Seed request waitlist',
+    body: 'Requests waiting because the optional waitlist was on. They are not committed yet, and they are served first come, first served: donations never change the order. Releasing moves requests into the open queue, oldest first, up to the one you pick. Turning the waitlist off only stops new requests joining; everyone here stays in line until released or cancelled.',
+    empty: 'Nobody is on the waitlist.',
+  },
 };
+
+function formatCents(cents: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(cents / 100);
+}
+
+/** Mailing cost kept when the request was marked done (#455). */
+function describeMailingCost(request: SeedRequestQueueItem): string | null {
+  if (request.fulfillmentMethod !== 'mail' || request.estimatedCostCents == null) return null;
+  const estimate = `${formatCents(request.estimatedCostCents)} estimated`;
+  return request.actualCostCents == null ? estimate : `${formatCents(request.actualCostCents)} actual (${estimate})`;
+}
 
 type Notice = { tone: 'success' | 'info'; message: string };
 
@@ -78,6 +97,9 @@ function formatDate(value: string | null | undefined): string {
 function statusDate(request: SeedRequestQueueItem, status: SeedRequestStatus): string {
   if (status === 'handled') return `Done ${formatDate(request.handledAt)}`;
   if (status === 'cancelled') return `Cancelled ${formatDate(request.cancelledAt)}`;
+  if (status === 'waitlisted' && request.waitlistPosition) {
+    return `#${request.waitlistPosition} in line · ${formatDate(request.createdAt)}`;
+  }
   return formatDate(request.createdAt);
 }
 
@@ -92,6 +114,7 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [waitlistEnabled, setWaitlistEnabled] = useState<boolean | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const copy = TAB_COPY[status];
@@ -100,11 +123,18 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
     async (targetStatus: SeedRequestStatus, targetPage: number, isActive: () => boolean = () => true) => {
       setLoading(true);
       try {
-        const next = await listSeedRequestQueue(session.accessToken, {
-          status: targetStatus,
-          page: targetPage,
-          limit: PAGE_SIZE,
-        });
+        // The waitlist comes in release order (oldest first) with positions.
+        const next = targetStatus === 'waitlisted'
+          ? await getSeedWaitlist(session.accessToken).then((waitlist) => {
+              if (isActive()) setWaitlistEnabled(waitlist.waitlistEnabled);
+              const start = (targetPage - 1) * PAGE_SIZE;
+              return { data: waitlist.data.slice(start, start + PAGE_SIZE), total: waitlist.total };
+            })
+          : await listSeedRequestQueue(session.accessToken, {
+              status: targetStatus,
+              page: targetPage,
+              limit: PAGE_SIZE,
+            });
         if (!isActive()) return;
         setRequests(next.data);
         setTotal(next.total);
@@ -227,9 +257,36 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
 
   const handleReopen = (request: SeedRequestQueueItem) =>
     runAction(request, async () => {
-      await reopenSeedRequest(session.accessToken, request.id);
+      const result = await reopenSeedRequest(session.accessToken, request.id);
+      if (result.requestStatus === 'waitlisted') {
+        return { tone: 'success', message: `Put ${firstName(request.name)}'s request back in its place on the waitlist.` };
+      }
       return { tone: 'success', message: `Reopened ${firstName(request.name)}'s request.` };
     }, 'Unable to reopen request.');
+
+  const handleRelease = async (request: SeedRequestQueueItem) => {
+    const position = request.waitlistPosition ?? 1;
+    const who = position === 1
+      ? `${firstName(request.name)}'s request`
+      : `the ${position} oldest requests, through ${firstName(request.name)}'s`;
+    if (!window.confirm(`Release ${who} into the open queue? They will be sent through the usual flow.`)) return;
+    setBusyId(request.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await releaseSeedWaitlist(session.accessToken, request.id);
+      const count = result.released.length;
+      setNotice(count > 0
+        ? { tone: 'success', message: `Released ${count} request${count === 1 ? '' : 's'} into the open queue. ${result.remaining} still waiting.` }
+        : { tone: 'info', message: 'Nothing to release: those requests already left the waitlist.' });
+      setPage(1);
+      await load(status, 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to release requests from the waitlist.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleAddToMap = (request: SeedRequestQueueItem) =>
     runAction(request, async () => {
@@ -343,6 +400,20 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
         </>
       );
     }
+    if (status === 'waitlisted') {
+      return (
+        <>
+          <Button onClick={() => void handleRelease(request)} loading={loadingThis} disabled={disabled}>
+            {request.waitlistPosition && request.waitlistPosition > 1
+              ? `Release the first ${request.waitlistPosition}`
+              : 'Release'}
+          </Button>
+          <Button variant="ghost" onClick={() => void handleCancel(request)} disabled={disabled}>
+            Cancel request
+          </Button>
+        </>
+      );
+    }
     if (status === 'handled') {
       return (
         <>
@@ -397,6 +468,14 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
           </Button>
         ))}
       </div>
+
+      {status === 'waitlisted' && waitlistEnabled !== null ? (
+        <FormFeedback tone="info" className="admin-load-error">
+          {waitlistEnabled
+            ? 'The waitlist is on: new mailed requests join it. Turn it off on the Finance page.'
+            : 'The waitlist is off: new requests go straight to the open queue.'}
+        </FormFeedback>
+      ) : null}
 
       {error ? (
         <FormFeedback tone="error" className="admin-load-error">{error}</FormFeedback>
@@ -480,13 +559,19 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
                       <dd>{request.reviewNotes}</dd>
                     </div>
                   ) : null}
+                  {status === 'handled' && describeMailingCost(request) ? (
+                    <div>
+                      <dt>Mailing cost</dt>
+                      <dd>{describeMailingCost(request)}</dd>
+                    </div>
+                  ) : null}
                   {request.fulfillmentMethod === 'in_person' && request.pinAddress ? (
                     <div>
                       <dt>Map address (private)</dt>
                       <dd>{formatPinAddress(request.pinAddress)}</dd>
                     </div>
                   ) : null}
-                  {status !== 'cancelled' ? (
+                  {status !== 'cancelled' && status !== 'waitlisted' ? (
                     <div>
                       <dt>Okra map</dt>
                       <dd>

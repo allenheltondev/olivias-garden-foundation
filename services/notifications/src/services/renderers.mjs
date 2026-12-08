@@ -147,6 +147,37 @@ function renderSeedRequestDigest(detail) {
   };
 }
 
+const BUDGET_BASIS_LABELS = {
+  committed: 'committed expense (sent this month plus open requests)',
+  projected: 'projected end-of-month expense'
+};
+
+function isCents(value) {
+  return Number.isSafeInteger(value);
+}
+
+// Seed mailing budget threshold crossed (okra-api, #455). Amounts are
+// estimates; the basis says which figure crossed the line.
+function renderSeedBudgetThresholdCrossed(detail) {
+  const percent = Number.isSafeInteger(detail.thresholdPercent) ? detail.thresholdPercent : '?';
+  const month = typeof detail.budgetMonth === 'string' && /^\d{4}-\d{2}$/.test(detail.budgetMonth) ? detail.budgetMonth : 'this month';
+  const basis = Array.isArray(detail.basis) ? detail.basis.filter((b) => b in BUDGET_BASIS_LABELS) : [];
+  const money = (value) => (isCents(value) ? formatMoney(value, 'usd') : 'unknown');
+  const lines = [
+    `:warning: Seed mailing budget: ${percent}% threshold crossed for ${month}`,
+    `Triggered by: ${basis.length ? basis.map((b) => BUDGET_BASIS_LABELS[b]).join(' and ') : 'unknown'}`,
+    `Budget: ${money(detail.monthlyBudgetCents)} (threshold ${money(detail.thresholdCents)})`,
+    `Committed: ${money(detail.committedCents)} · Projected end of month: ${money(detail.projectedEndOfMonthCents)} (projection)`,
+    'Estimates, not accounting figures. Requests are not blocked and the waitlist is not changed automatically.'
+  ];
+  const reportUrl = adminUrl('/finance');
+  if (reportUrl) lines.push(`<${reportUrl}|Open the fulfillment report>`);
+  return {
+    summary: `Seed mailing budget ${percent}% threshold crossed for ${month} (${basis.join(' + ') || 'unknown basis'})`,
+    slack: { text: lines.join('\n') }
+  };
+}
+
 function renderDonationCompleted(detail) {
   const payItForward = detail.kind === 'pay_it_forward';
   const mode = detail.mode === 'recurring' ? 'Garden Club' : payItForward ? 'Pay it forward' : 'One-time';
@@ -332,6 +363,7 @@ const renderers = new Map([
   ['okra.submissions|submission.created', renderOkraSubmissionCreated],
   ['okra.seed-requests|seed-request.created', renderSeedRequestCreated],
   ['okra.seed-requests|seed-request.digest', renderSeedRequestDigest],
+  ['okra.seed-requests|seed-budget.threshold-crossed', renderSeedBudgetThresholdCrossed],
   ['ogf.donations|donation.completed', renderDonationCompleted],
   ['ogf.donations|garden-club.cancellation_scheduled', renderGardenClubCancellationScheduled],
   ['ogf.donations|garden-club.cancellation_reverted', renderGardenClubCancellationReverted],

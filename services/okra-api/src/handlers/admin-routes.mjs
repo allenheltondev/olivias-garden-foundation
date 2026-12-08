@@ -12,6 +12,7 @@ import {
   getPayItForwardReport,
 } from '../services/pay-it-forward-report.mjs';
 import { registerSeedRequestAdminRoutes } from './seed-request-admin-routes.mjs';
+import { registerSeedFulfillmentAdminRoutes } from './seed-fulfillment-admin-routes.mjs';
 
 const s3 = new S3Client({});
 const eventBridge = new EventBridgeClient({});
@@ -92,6 +93,7 @@ async function resolveAdminUserId(client, authorizer) {
 
 export function registerAdminRoutes(app) {
   registerSeedRequestAdminRoutes(app, { validateLimit, validatePage });
+  registerSeedFulfillmentAdminRoutes(app);
 
   // ─── GET /submissions ───────────────────────────────────────────
   // Canonical REST listing. Omit `status` to return every submission. Pass

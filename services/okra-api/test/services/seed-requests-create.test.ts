@@ -53,6 +53,24 @@ beforeEach(() => {
 });
 
 describe('createSeedRequest', () => {
+  it('stores a request exactly as before while the waitlist is off (#455)', async () => {
+    const request = { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'mail', shippingAddress: { line1: '1 Main', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' } };
+    await createSeedRequest(request, null, undefined, { donationRef: 'sr_nonce.tag' });
+    const item = mockSend.mock.calls[0][0].input.TransactItems[0].Put.Item;
+    expect(item).not.toHaveProperty('requestStatus');
+    expect(item).not.toHaveProperty('waitlistedAt');
+  });
+
+  it('starts a request waitlisted, recording the settings version, when the waitlist is on (#455)', async () => {
+    const request = { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'mail', shippingAddress: { line1: '1 Main', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' } };
+    const created = await createSeedRequest(request, null, undefined, { waitlistSettingsVersion: 3 });
+    const tx = mockSend.mock.calls[0][0].input.TransactItems;
+    expect(tx[0].Put.Item).toMatchObject({ requestStatus: 'waitlisted', waitlistedAt: created.createdAt, waitlistSettingsVersion: 3 });
+    // Still counted as a request received, and still guarded against duplicates.
+    expect(tx[0].Put.ConditionExpression).toBe('attribute_not_exists(requestId)');
+    expect(tx[1].Update.Key.requestId).toBe('stats#seed-requests');
+  });
+
   it('stores the donationRef it is given and none without one', async () => {
     const request = { name: 'Pat Grower', email: 'pat@example.com', fulfillmentMethod: 'in_person', visitDetails: { approach: 'scheduled' } };
     const created = await createSeedRequest(request, null, undefined, { donationRef: 'sr_nonce.tag' });

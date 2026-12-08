@@ -1,0 +1,73 @@
+$kind: http-request
+name: Get Seed Fulfillment Report
+description: |-
+  Seed mailing costs and budget (#455): requests received, fulfilled and
+  waitlisted, estimated incurred and committed cost, net seed-associated
+  donations, and the current budget month with a labelled projection.
+  Checks the shape, that buckets add up, and that no personal details come back.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/seed-fulfillment?from=2026-11-01&to=2027-01-01&granularity=week'
+order: 2000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-report
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Echoes the range in the budget time zone", function () {
+          pm.expect(body.range.granularity).to.eql("week");
+          pm.expect(body.range.timeZone).to.be.a("string");
+          pm.expect(new Date(body.range.from).getTime()).to.be.below(new Date(body.range.to).getTime());
+      });
+
+      pm.test("Costs are labelled estimates in integer cents", function () {
+          pm.expect(body.costBasis.basis).to.eql("estimate");
+          pm.expect(Number.isInteger(body.costBasis.costPerPacketCents)).to.eql(true);
+          const incurred = body.totals.incurred;
+          ["packets", "estimatedCents", "bestKnownCents"].forEach(function (key) {
+              pm.expect(Number.isInteger(incurred[key]), key).to.eql(true);
+          });
+          pm.expect(incurred.actual).to.have.all.keys("packets", "cents", "estimatedCentsForSamePackets");
+      });
+
+      pm.test("Totals count requests and keep waitlisted apart from committed", function () {
+          ["received", "receivedMail", "fulfilled", "fulfilledMail", "cancelled", "enteredWaitlist", "releasedFromWaitlist"].forEach(function (key) {
+              pm.expect(body.totals[key], key).to.be.a("number");
+          });
+          pm.expect(body.current.outstanding).to.have.all.keys("requests", "mailRequests", "committedEstimatedCents");
+          pm.expect(body.current.waitlisted).to.have.all.keys("requests", "mailRequests", "uncommittedEstimatedCents");
+          pm.expect(body.current.waitlistEnabled).to.be.a("boolean");
+      });
+
+      pm.test("Buckets add up to the totals", function () {
+          const sum = function (key) { return body.buckets.reduce(function (total, b) { return total + b[key]; }, 0); };
+          pm.expect(sum("received")).to.eql(body.totals.received);
+          pm.expect(sum("fulfilled")).to.eql(body.totals.fulfilled);
+      });
+
+      pm.test("Budget month has a labelled projection and explicit boundaries", function () {
+          const budget = body.budget;
+          pm.expect(budget.period).to.include.keys("month", "start", "end", "timeZone", "daysInMonth", "elapsedDays", "remainingDays");
+          pm.expect(budget.projection.label).to.eql("projection");
+          pm.expect(budget.projection.formula).to.include("elapsedDays");
+          pm.expect(budget.projection.projectedEndOfMonthCents).to.be.at.least(budget.committedCents);
+          pm.expect(budget.committedCents).to.eql(budget.incurred.bestKnownCents + budget.outstandingCommitted.estimatedCents);
+          if (!budget.budgetSet) {
+              pm.expect(budget.monthlyBudgetCents).to.eql(null);
+              pm.expect(budget.thresholds).to.eql([]);
+              pm.expect(budget.remainingBudget).to.eql(null);
+          }
+      });
+
+      pm.test("No personal details", function () {
+          pm.expect(pm.response.text()).to.not.match(/@|sr_[A-Za-z0-9_-]{24}\./);
+      });

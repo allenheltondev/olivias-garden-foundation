@@ -298,6 +298,9 @@ Resources:
                 - dynamodb:GetItem
                 - dynamodb:Scan
                 - dynamodb:UpdateItem
+                # Seed fulfillment settings versions (#455), written in a
+                # transaction with the current settings.
+                - dynamodb:PutItem
                 - dynamodb:TransactWriteItems
               Resource:
                 - !GetAtt SeedRequestsTable.Arn
@@ -321,6 +324,49 @@ Resources:
             RestApiId: !Ref AdminApiGateway
             Path: /
             Method: ANY
+
+  SeedBudgetAlertFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        <<: *esbuild-properties
+        EntryPoints:
+          - src/handlers/seed-budget-alerts.mjs
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/seed-budget-alerts.handler
+      Description: Hourly check of the optional seed mailing budget; notifies admins once per month and threshold (#455).
+      Architectures:
+        - arm64
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt SeedRequestsTable.Arn
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default'
+              Condition:
+                StringEquals:
+                  events:source: okra.seed-requests
+                  events:detail-type: seed-budget.threshold-crossed
+      Events:
+        BudgetAlertSchedule:
+          Type: Schedule
+          Properties:
+            # Projected expense moves with the calendar, so check on a clock.
+            # Does nothing until an admin sets a budget.
+            Schedule: 'rate(1 hour)'
 
   SeedRequestDigestFunction:
     Type: AWS::Serverless::Function

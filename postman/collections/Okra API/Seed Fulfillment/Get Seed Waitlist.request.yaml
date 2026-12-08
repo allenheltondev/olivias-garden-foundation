@@ -1,0 +1,29 @@
+$kind: http-request
+name: Get Seed Waitlist
+description: The optional waitlist (#455) in release order, oldest first, with positions.
+method: GET
+url: '{{okraAdminBaseUrl}}/requests/waitlist'
+order: 10000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-waitlist
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Lists waitlisted requests oldest first with 1-based positions", function () {
+          const body = pm.response.json();
+          pm.expect(body.waitlistEnabled).to.be.a("boolean");
+          pm.expect(body.total).to.eql(body.data.length);
+          body.data.forEach(function (row, index) {
+              pm.expect(row.requestStatus).to.eql("waitlisted");
+              pm.expect(row.waitlistPosition).to.eql(index + 1);
+              if (index > 0) pm.expect(row.createdAt >= body.data[index - 1].createdAt).to.eql(true);
+          });
+      });

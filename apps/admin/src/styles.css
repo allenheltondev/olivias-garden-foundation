@@ -1824,6 +1824,71 @@ body {
   color: rgba(79, 56, 37, 0.7);
 }
 
+/* ── Seed mailing costs (#455) ────────────────────────────────────── */
+
+.admin-seed-budget__thresholds {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.9rem;
+}
+
+.admin-seed-fulfillment__definitions {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+
+.admin-seed-fulfillment__definitions dt {
+  font-weight: 600;
+}
+
+.admin-seed-fulfillment__definitions dd {
+  margin: 0;
+  color: var(--og-color-soil);
+}
+
+.admin-fulfillment-settings {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.admin-fulfillment-settings__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.admin-fulfillment-settings__grid label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.88rem;
+}
+
+.admin-fulfillment-settings__grid input {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid rgba(79, 56, 37, 0.25);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.admin-fulfillment-settings__toggle {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: 600;
+}
+
+.admin-fulfillment-settings__history {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+}
+
+.admin-fulfillment-settings__history ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+}
+
 /* ── Workshops ────────────────────────────────────────────────────── */
 
 .admin-workshops__list-header {

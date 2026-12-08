@@ -127,3 +127,113 @@ nonmatching UTC triggers exit before reading DynamoDB. The first live digest
 arrives at the next scheduled slot after both stacks deploy. Use the
 admin queue for individual requests and Operator MCP for a deeper source
 breakdown.
+
+## Seed fulfillment costs, budget and waitlist (#455)
+
+Admins manage these on the admin **Finance** page ("Seed mailing costs"); the
+operator MCP server reads the same report (`get_seed_fulfillment_report`,
+`estimate_seed_mailing_cost`). Nothing needs a deploy.
+
+### Settings
+
+`GET/PUT /okra-admin/settings/seed-fulfillment`. Stored in the seed requests
+table as `config#seed-fulfillment` plus an immutable snapshot per version
+(`config#seed-fulfillment#v000001`, ...), each recording who changed which
+fields, when, and an optional note. Saves are conditional on the version the
+admin edited (409 on a concurrent save); saving unchanged values is a no-op.
+
+| Setting | Default |
+| --- | --- |
+| Postage per packet | $0.82 (assumed one-ounce letter) |
+| Envelope / packaging | $0.07 (assumed) |
+| Estimated cost per packet | $0.89 (the sum) |
+| Monthly mailing budget | unset (no alerts) |
+| Budget time zone | America/Chicago |
+| Alert thresholds | 75%, 90%, 100% |
+| Waitlist | off |
+
+Money is integer cents (USD), validated nonnegative. The packet cost is an
+**estimate**, not an accounting fact: verify real postage and machinability
+separately. `estimateMailingCost` in
+`services/okra-api/src/services/seed-fulfillment-settings.mjs` is the only
+place packet costs are multiplied; the report, alerts and
+`GET /okra-admin/reports/seed-fulfillment/estimate` (also for future
+sponsorship impact estimates) all use it.
+
+### Historical estimates
+
+When a mailed request is marked done it keeps the estimate in effect then
+(`estimatedCostCents`, `costSettingsVersion`), and optionally the actual cost
+(`actual_cost_cents`). Requests marked done before this existed use the
+settings version in effect at their `handledAt`. Changing the cost therefore
+never rewrites past months; undoing "done" drops the snapshot, and the request
+is costed again when it is next marked done.
+
+### Report and forecast
+
+`GET /okra-admin/reports/seed-fulfillment?from&to&granularity`. Plain dates are
+local midnight in the budget time zone; buckets (day, ISO week from Monday,
+month) start at local midnight. It defaults to the current budget month by day.
+
+- A request is in exactly one state. **Incurred** cost is a mailed request
+  marked done, in the month of its `handledAt`; **outstanding committed** cost
+  is every open mailed request at the current packet cost, whenever it was
+  made, so last month's unsent requests carry over once and are incurred when
+  sent. **Waitlisted** requests are uncommitted and reported separately.
+  In-person exchanges cost nothing to mail.
+- Incurred cost is reported as `estimatedCents` (all estimates),
+  `actual` (only packets with a recorded actual cost) and `bestKnownCents`
+  (actual where recorded, estimate otherwise), which the budget uses.
+- **Net seed-associated donations** are pay-it-forward gifts (USD), one per
+  payment (duplicate rows collapse), by the day the money arrived, net of
+  refunds and Stripe fees at their current state. A refund comes off the
+  month the gift was paid. Coverage is net donations ÷ best-known incurred
+  cost; the net funding gap is cost minus net donations.
+- The budget is **gross**: it is compared with expense, never expense net of
+  donations.
+- **Projection** (labelled as such):
+  `projectedEndOfMonth = incurred + outstandingCommitted + projectedNewRequests × costPerPacket`,
+  where `projectedNewRequests = (mailed requests made this month and not
+  cancelled ÷ max(elapsedDays, 1)) × remainingDays`, and `elapsedDays` is the
+  elapsed fraction of the budget month times its number of days. While the
+  waitlist is on, new requests join the waitlist, so `projectedNewRequests` is
+  0 and `projectedWaitlistAdditions` reports them instead. It assumes every
+  outstanding request is mailed this month.
+
+### Alerts
+
+An hourly function (`SeedBudgetAlertFunction`) and every settings change
+check the current budget month. When committed or projected expense reaches a
+threshold, okra-api publishes `okra.seed-requests` /
+`seed-budget.threshold-crossed`, which services/notifications records in
+Activity and posts to Slack, naming the basis (committed, projected or both)
+that crossed. Each budget month and threshold alerts once: a conditional claim
+item (`budget-alert#2026-12#075`) admits one run, a failed publish hands the
+claim back for the next run, and the consumer stores the alert under that id
+so a republished alert is still posted once. No budget, no alerts. Alerts
+never block requests or turn on the waitlist.
+
+### Waitlist
+
+Off by default and only turned on by an admin; there is no daily cap.
+
+- **On:** new *mailed* requests are stored as `waitlisted` (in-person requests
+  are unaffected). The requester is told they are on a waitlist, served in
+  the order requests came in, that it may take longer, with no shipping date,
+  and that giving does not change their place. Existing open requests are
+  untouched. Duplicate protection (Idempotency-Key, rate limit) is unchanged.
+- **Order:** first come, first served by `createdAt` (then id). Donations never
+  affect it.
+- **Release:** `POST /okra-admin/requests/waitlist/releases` with `through_id`
+  releases every waitlisted request up to and including that one, oldest
+  first, into the open queue (then the usual "mark done" flow). Each release
+  is a versioned conditional write, so concurrent or retried releases never
+  release a request twice; a retry releases nothing more. At most 100 per
+  call. Waitlisted requests can be cancelled; reopening one cancelled from the
+  waitlist puts it back in its place. They can't be marked done until released.
+- **Off:** new requests go straight to the open queue again. Everyone already
+  on the waitlist stays there, in order, until released or cancelled.
+- Waitlisted requests hold the same private data as any seed request, are
+  only visible through the admin API (Admin group) and operator MCP keys, and
+  keep the table's existing five-year expiry. Reports return aggregates only.
+

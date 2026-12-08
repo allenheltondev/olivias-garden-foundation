@@ -1,0 +1,33 @@
+$kind: http-request
+name: Update Seed Fulfillment Settings - No Change
+description: |-
+  Saving the settings exactly as they are is an idempotent no-op: 200 with
+  changed false and no new version. Uses the body saved by Get Seed
+  Fulfillment Settings, so it never changes real settings.
+method: PUT
+url: '{{okraAdminBaseUrl}}/settings/seed-fulfillment'
+order: 7000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-settings-noop
+body:
+  mode: raw
+  raw: '{{seedFulfillmentNoopBody}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Nothing changed and no version was written", function () {
+          const body = pm.response.json();
+          const sent = JSON.parse(pm.collectionVariables.get("seedFulfillmentNoopBody"));
+          pm.expect(body.changed).to.eql(false);
+          pm.expect(body.settings.version).to.eql(sent.expected_version);
+      });

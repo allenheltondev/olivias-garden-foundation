@@ -251,7 +251,7 @@ describe('the endpoint', () => {
     assert.deepEqual(await toolNames(await mint(['store:read'])), ['get_store_product', 'list_store_orders', 'list_store_products', 'whoami']);
     const write = await toolNames(await mint(['store:write']));
     assert.ok(write.includes('create_store_product') && write.includes('archive_store_product'));
-    assert.deepEqual(await toolNames(await mint(['reports:read'])), ['get_dashboard_stats', 'get_pay_it_forward_report', 'get_revenue', 'list_activity', 'whoami']);
+    assert.deepEqual(await toolNames(await mint(['reports:read'])), ['estimate_seed_mailing_cost', 'get_dashboard_stats', 'get_pay_it_forward_report', 'get_revenue', 'get_seed_fulfillment_report', 'list_activity', 'whoami']);
     const queues = await toolNames(await mint(['queues:read']));
     assert.ok(queues.includes('whats_pending') && !queues.includes('mark_seed_request_done'));
 
@@ -305,6 +305,35 @@ describe('the endpoint', () => {
     assert.equal(event.httpMethod, 'GET');
     assert.equal(event.path, '/reports/pay-it-forward');
     assert.deepEqual(event.queryStringParameters, { from: '2026-11-30', to: '2026-12-14', granularity: 'week' });
+  });
+
+  it('reads the seed fulfillment report and cost estimate from the okra admin API (#455)', async () => {
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ budget: { budgetSet: false, thresholds: [] } }) });
+    const report = await call(await mint(['reports:read']), 'get_seed_fulfillment_report', { from: '2026-12-01', granularity: 'week' });
+    assert.equal(report.structuredContent.budget.budgetSet, false);
+    assert.equal(fake.calls[0].event.path, '/reports/seed-fulfillment');
+    assert.deepEqual(fake.calls[0].event.queryStringParameters, { from: '2026-12-01', granularity: 'week' });
+
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ basis: 'estimate', packets: 10, totalCents: 890 }) });
+    const estimate = await call(await mint(['reports:read']), 'estimate_seed_mailing_cost', { packets: 10 });
+    assert.equal(estimate.structuredContent.totalCents, 890);
+    assert.equal(fake.calls[0].event.path, '/reports/seed-fulfillment/estimate');
+    assert.deepEqual(fake.calls[0].event.queryStringParameters, { packets: '10' });
+  });
+
+  it('releases the next N waitlisted seed requests by naming the last one, so a retry is a no-op', async () => {
+    const ids = ['0a0b0c0d-0000-4000-8000-000000000001', '0a0b0c0d-0000-4000-8000-000000000002', '0a0b0c0d-0000-4000-8000-000000000003'];
+    responder = (_service, event) => event.httpMethod === 'GET'
+      ? { statusCode: 200, body: JSON.stringify({ waitlistEnabled: true, total: 3, data: ids.map((id, i) => ({ id, waitlistPosition: i + 1 })) }) }
+      : { statusCode: 200, body: JSON.stringify({ released: [{ id: ids[0] }, { id: ids[1] }], skipped: [], remaining: 1 }) };
+    const result = await call(await mint(['queues:write']), 'release_seed_waitlist', { count: 2 });
+    assert.equal(result.structuredContent.throughId, ids[1]);
+    const post = fake.calls.find((c) => c.event.httpMethod === 'POST');
+    assert.equal(post.event.path, '/requests/waitlist/releases');
+    assert.deepEqual(JSON.parse(post.event.body), { through_id: ids[1] });
+
+    const refused = await call(await mint(['queues:write']), 'release_seed_waitlist', { count: 1, through_id: ids[0] });
+    assert.equal(refused.isError, true);
   });
 
   it('updates a product by merging with the current one', async () => {

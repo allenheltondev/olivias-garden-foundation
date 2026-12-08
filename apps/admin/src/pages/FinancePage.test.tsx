@@ -3,7 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getFinanceRevenue, getPayItForwardReport, type FinanceRevenueResponse, type PayItForwardReport } from '../api';
 import { FinancePage } from './FinancePage';
-vi.mock('../api', () => ({ getFinanceRevenue: vi.fn(), getPayItForwardReport: vi.fn() }));
+vi.mock('../api', () => ({
+  getFinanceRevenue: vi.fn(),
+  getPayItForwardReport: vi.fn(),
+  // Seed mailing costs (#455) have their own tests; keep them loading here.
+  getSeedFulfillmentReport: vi.fn(() => new Promise(() => {})),
+  getSeedFulfillmentSettings: vi.fn(() => new Promise(() => {})),
+}));
 const session = { accessToken: 'token', email: 'admin@example.com', displayName: 'Admin', isAdmin: true };
 const empty: FinanceRevenueResponse = { range: { from: '2026-01-01', to: '2026-06-30', granularity: 'month' }, totals: { totalCents: 0, donationOneTimeCents: 0, donationRecurringCents: 0, merchandiseCents: 0 }, buckets: [] };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }

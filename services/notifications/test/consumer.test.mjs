@@ -55,6 +55,29 @@ describe('consumer handler', () => {
     delete process.env.ACTIVITY_EVENTS_TABLE_NAME;
   });
 
+  it('stores a budget alert under its month and threshold, so a republished alert posts once (#455)', async () => {
+    const alert = (id) => ({
+      id,
+      source: 'okra.seed-requests',
+      'detail-type': 'seed-budget.threshold-crossed',
+      time: '2026-12-11T07:00:00Z',
+      detail: { alertId: '2026-12#075', budgetMonth: '2026-12', thresholdPercent: 75, basis: ['committed'], occurredAt: '2026-12-11T06:00:00.000Z' }
+    });
+    const stored = new Set();
+    ddbSendMock.mockImplementation(async (command) => {
+      const { sk } = command.input.Item;
+      if (stored.has(sk)) throw Object.assign(new Error('exists'), { name: 'ConditionalCheckFailedException' });
+      stored.add(sk);
+      return {};
+    });
+
+    await handler(alert('event-a'));
+    await handler(alert('event-b'));
+
+    expect([...stored]).toEqual(['2026-12-11T06:00:00.000Z#okra-seed-budget-alert#2026-12#075']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('persists the event to DynamoDB and forwards a Slack notification', async () => {
     ddbSendMock.mockResolvedValue({});
 

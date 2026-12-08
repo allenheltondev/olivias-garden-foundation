@@ -3,16 +3,20 @@ import { parseMapLocation } from '../services/seed-shipment-pins.mjs';
 import { normalizeAddress } from '../services/normalize-text.mjs';
 import {
   SEED_REQUEST_STATUSES,
+  MAX_WAITLIST_RELEASE,
   addSeedRequestMapPin,
   SeedRequestTransitionError,
   attachMapPins,
   cancelSeedRequest,
   listSeedRequests,
+  listWaitlist,
   markSeedRequestHandled,
+  releaseWaitlist,
   removeSeedRequestMapPin,
   reopenSeedRequest,
   setSeedRequestPinAddress,
 } from '../services/seed-request-admin.mjs';
+import { getCurrentSettings } from '../services/seed-fulfillment-settings.mjs';
 
 const TRANSITION_TARGETS = ['handled', 'cancelled', 'open'];
 
@@ -34,6 +38,26 @@ function parseReviewNotes(raw) {
   }
   const trimmed = raw.trim();
   return { ok: true, value: trimmed || null };
+}
+
+const MAX_ACTUAL_COST_CENTS = 10_000;
+
+/** Optional actual mailing cost recorded when a request is marked done (#455). */
+function parseActualCost(raw, status) {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (status !== 'handled') {
+    return { ok: false, message: 'actual_cost_cents can only be recorded when marking a request done' };
+  }
+  if (!Number.isSafeInteger(raw) || raw < 0 || raw > MAX_ACTUAL_COST_CENTS) {
+    return { ok: false, message: `actual_cost_cents must be a whole number of cents from 0 to ${MAX_ACTUAL_COST_CENTS}` };
+  }
+  return { ok: true, value: raw };
+}
+
+function transitionErrorResponse(err) {
+  if (err.code === 'NOT_FOUND') return errorResponse(404, 'NOT_FOUND', err.message);
+  if (err.code === 'TOO_MANY') return errorResponse(400, 'TOO_MANY_TO_RELEASE', err.message);
+  return errorResponse(409, 'INVALID_STATE', err.message);
 }
 
 const PIN_ADDRESS_LIMITS = { line1: 200, line2: 200, city: 120, region: 120, postalCode: 20 };
@@ -98,6 +122,47 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
     }
   });
 
+  // The waitlist (#455) in release order, oldest first, with positions.
+  app.get('/requests/waitlist', async () => {
+    try {
+      const [data, settings] = await Promise.all([listWaitlist(), getCurrentSettings()]);
+      return { waitlistEnabled: settings.waitlistEnabled, total: data.length, data: await attachMapPins(data) };
+    } catch (err) {
+      logError(err, 'GET /admin/requests/waitlist');
+      return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
+    }
+  });
+
+  // Release waitlisted requests into the open queue, oldest first, up to and
+  // including `through_id`. Idempotent: a retry releases nothing more.
+  app.post('/requests/waitlist/releases', async (ctx) => {
+    let body;
+    try {
+      body = JSON.parse(ctx.event.body || '{}');
+    } catch {
+      return errorResponse(400, 'INVALID_BODY', 'Request body must be valid JSON');
+    }
+    const throughId = body?.through_id;
+    if (typeof throughId !== 'string' || !throughId.trim() || throughId.length > 100) {
+      return errorResponse(
+        400,
+        'INVALID_THROUGH_ID',
+        `through_id is required: the id of the last waitlisted request to release (at most ${MAX_WAITLIST_RELEASE} at once)`
+      );
+    }
+    const cognitoSub = ctx.event.requestContext?.authorizer?.sub;
+    if (!cognitoSub) {
+      return errorResponse(403, 'FORBIDDEN', 'Admin user not found');
+    }
+    try {
+      return await releaseWaitlist(throughId.trim(), cognitoSub);
+    } catch (err) {
+      if (err instanceof SeedRequestTransitionError) return transitionErrorResponse(err);
+      logError(err, 'POST /admin/requests/waitlist/releases', { throughId });
+      return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
+    }
+  });
+
   app.post('/requests/:id/statuses', async (ctx) => {
     const requestId = ctx.params.id;
     let body;
@@ -106,7 +171,7 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
     } catch {
       return errorResponse(400, 'INVALID_BODY', 'Request body must be valid JSON');
     }
-    const { status, review_notes, map_location } = body ?? {};
+    const { status, review_notes, map_location, actual_cost_cents } = body ?? {};
 
     if (!status || !TRANSITION_TARGETS.includes(status)) {
       return errorResponse(400, 'INVALID_ACTION', `status must be one of: ${TRANSITION_TARGETS.join(', ')}`);
@@ -122,6 +187,11 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
       return errorResponse(400, 'INVALID_MAP_LOCATION', mapLocationResult.message);
     }
 
+    const actualCostResult = parseActualCost(actual_cost_cents, status);
+    if (!actualCostResult.ok) {
+      return errorResponse(400, 'INVALID_ACTUAL_COST', actualCostResult.message);
+    }
+
     const cognitoSub = ctx.event.requestContext?.authorizer?.sub;
     if (!cognitoSub) {
       return errorResponse(403, 'FORBIDDEN', 'Admin user not found');
@@ -129,18 +199,16 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
 
     try {
       if (status === 'handled') {
-        return await markSeedRequestHandled(requestId, cognitoSub, notesResult.value, mapLocationResult.value);
+        return await markSeedRequestHandled(requestId, cognitoSub, notesResult.value, mapLocationResult.value, {
+          actualCostCents: actualCostResult.value,
+        });
       }
       if (status === 'cancelled') {
         return await cancelSeedRequest(requestId, cognitoSub, notesResult.value);
       }
       return await reopenSeedRequest(requestId, cognitoSub, notesResult.value);
     } catch (err) {
-      if (err instanceof SeedRequestTransitionError) {
-        return err.code === 'NOT_FOUND'
-          ? errorResponse(404, 'NOT_FOUND', err.message)
-          : errorResponse(409, 'INVALID_STATE', err.message);
-      }
+      if (err instanceof SeedRequestTransitionError) return transitionErrorResponse(err);
       logError(err, 'POST /admin/requests/:id/statuses', { requestId, targetStatus: status });
       return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
     }
@@ -168,11 +236,7 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
       const mapPin = await addSeedRequestMapPin(requestId, mapLocationResult.value);
       return { id: requestId, mapPin };
     } catch (err) {
-      if (err instanceof SeedRequestTransitionError) {
-        return err.code === 'NOT_FOUND'
-          ? errorResponse(404, 'NOT_FOUND', err.message)
-          : errorResponse(409, 'INVALID_STATE', err.message);
-      }
+      if (err instanceof SeedRequestTransitionError) return transitionErrorResponse(err);
       logError(err, 'POST /admin/requests/:id/map-pin', { requestId });
       return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
     }
@@ -200,11 +264,7 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
       const result = await setSeedRequestPinAddress(requestId, addressResult.value);
       return { id: requestId, ...result };
     } catch (err) {
-      if (err instanceof SeedRequestTransitionError) {
-        return err.code === 'NOT_FOUND'
-          ? errorResponse(404, 'NOT_FOUND', err.message)
-          : errorResponse(409, 'INVALID_STATE', err.message);
-      }
+      if (err instanceof SeedRequestTransitionError) return transitionErrorResponse(err);
       logError(err, 'PUT /admin/requests/:id/pin-address', { requestId });
       return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
     }
@@ -221,11 +281,7 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
       }
       return { id: requestId, mapPinRemoved: removed };
     } catch (err) {
-      if (err instanceof SeedRequestTransitionError) {
-        return err.code === 'NOT_FOUND'
-          ? errorResponse(404, 'NOT_FOUND', err.message)
-          : errorResponse(409, 'INVALID_STATE', err.message);
-      }
+      if (err instanceof SeedRequestTransitionError) return transitionErrorResponse(err);
       logError(err, 'DELETE /admin/requests/:id/map-pin', { requestId });
       return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
     }

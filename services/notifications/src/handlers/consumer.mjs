@@ -56,9 +56,17 @@ export async function handler(event) {
   }
 
   const isSeedDigest = source === 'okra.seed-requests' && detailType === 'seed-request.digest';
+  const budgetAlertId = source === 'okra.seed-requests' && detailType === 'seed-budget.threshold-crossed'
+    && typeof detail.alertId === 'string' && /^\d{4}-\d{2}#\d{3}$/.test(detail.alertId)
+    ? detail.alertId
+    : null;
   const occurredAt = isSeedDigest ? detail.windowEnd : resolveOccurredAt(event);
   // EventBridge republishing may assign a new id for the same scheduled window.
-  const activityId = isSeedDigest ? 'okra-seed-digest' : eventId;
+  // A budget alert can be published again by a retried run; its id (budget
+  // month and threshold) makes the Activity row, and so the Slack post, once.
+  const activityId = isSeedDigest
+    ? 'okra-seed-digest'
+    : budgetAlertId ? `okra-seed-budget-alert#${budgetAlertId}` : eventId;
 
   try {
     await putActivityEvent({

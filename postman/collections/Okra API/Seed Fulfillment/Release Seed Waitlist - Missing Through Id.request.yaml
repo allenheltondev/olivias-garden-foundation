@@ -1,0 +1,27 @@
+$kind: http-request
+name: Release Seed Waitlist - Missing Through Id
+description: Releasing needs the id of the last request to release, which keeps retries idempotent.
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/waitlist/releases'
+order: 11000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-waitlist-release-invalid
+body:
+  mode: raw
+  raw: '{ "count": 5 }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error names the problem", function () {
+          pm.expect(pm.response.json().error.code).to.eql("INVALID_THROUGH_ID");
+      });

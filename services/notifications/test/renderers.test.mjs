@@ -15,6 +15,33 @@ describe('renderEvent', () => {
     process.env.FOUNDATION_ENVIRONMENT = originalEnv;
   });
 
+  it('renders a seed budget alert with the basis that triggered it, labelled as estimates (#455)', () => {
+    const result = renderEvent('okra.seed-requests', 'seed-budget.threshold-crossed', {
+      alertId: '2026-12#090',
+      budgetMonth: '2026-12',
+      thresholdPercent: 90,
+      thresholdCents: 9000,
+      basis: ['projected'],
+      monthlyBudgetCents: 10000,
+      committedCents: 6200,
+      projectedEndOfMonthCents: 9400
+    });
+    expect(result.summary).toBe('Seed mailing budget 90% threshold crossed for 2026-12 (projected)');
+    expect(result.slack.text).toContain('Triggered by: projected end-of-month expense');
+    expect(result.slack.text).toContain('Budget: USD 100.00 (threshold USD 90.00)');
+    expect(result.slack.text).toContain('Projected end of month: USD 94.00 (projection)');
+    expect(result.slack.text).toContain('not blocked');
+    expect(result.slack.text).toContain('https://admin.example.com/finance');
+  });
+
+  it('names both bases when committed and projected expense cross together', () => {
+    const result = renderEvent('okra.seed-requests', 'seed-budget.threshold-crossed', {
+      thresholdPercent: 100, budgetMonth: '2026-12', basis: ['committed', 'projected', '<script>']
+    });
+    expect(result.slack.text).toContain('committed expense (sent this month plus open requests) and projected end-of-month expense');
+    expect(result.slack.text).not.toContain('<script>');
+  });
+
   it('returns null for unregistered (source, detailType) pairs', () => {
     expect(renderEvent('okra.submissions', 'submission.edit_submitted', {})).toBeNull();
     expect(renderEvent('something.else', 'whatever', {})).toBeNull();

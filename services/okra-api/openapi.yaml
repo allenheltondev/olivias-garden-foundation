@@ -170,6 +170,15 @@ paths:
                   createdAt:
                     type: string
                     format: date-time
+                  requestStatus:
+                    type: string
+                    enum: [open, waitlisted]
+                    description: >-
+                      `waitlisted` when an admin has turned on the optional
+                      waitlist (#455) and this is a mailed request: it is
+                      served first come, first served and may take longer. No
+                      shipping date is promised. Donations never change its
+                      place. Budget thresholds never waitlist or block requests.
         '400':
           description: Missing Idempotency-Key header
         '409':
@@ -509,10 +518,12 @@ paths:
               - open
               - handled
               - cancelled
+              - waitlisted
           description: >-
-            Filter seed requests by status. Required. `open` is sorted by
-            createdAt, `handled` by handledAt, and `cancelled` by cancelledAt,
-            newest first.
+            Filter seed requests by status. Required. `open` and `waitlisted`
+            are sorted by createdAt, `handled` by handledAt, and `cancelled` by
+            cancelledAt, newest first. For the waitlist in release order use
+            GET /admin/requests/waitlist.
       responses:
         '200':
           description: Seed requests matching the status filter
@@ -545,7 +556,13 @@ paths:
         current status and statusVersion; a concurrent change returns 409. `cancelled` (from open)
         closes the request without counting a packet. `open` (from handled
         or cancelled) reopens it; undoing a handled request un-counts the
-        packet and removes its map pin.
+        packet, drops its cost snapshot and removes its map pin. A request
+        cancelled from the waitlist reopens to `waitlisted`, in its original
+        place. Waitlisted requests can be cancelled but must be released
+        (POST /admin/requests/waitlist/releases) before they can be handled.
+        Marking a mailed request handled stores the packet cost estimate in
+        effect (estimatedCostCents, costSettingsVersion) so later cost changes
+        don't rewrite it, plus actual_cost_cents when given.
       tags:
         - admin
       parameters:
@@ -573,6 +590,13 @@ paths:
                 review_notes:
                   type: string
                   maxLength: 1000
+                actual_cost_cents:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000
+                  description: >-
+                    Optional, only with `handled`: what mailing it actually
+                    cost. Reports prefer it to the estimate.
                 map_location:
                   type: object
                   description: >
@@ -610,6 +634,260 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Seed request is not in a state that allows this transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/requests/waitlist:
+    get:
+      operationId: listSeedWaitlist
+      summary: The optional seed request waitlist, in release order (#455)
+      description: >-
+        Waitlisted requests oldest first (first come, first served by
+        createdAt; donations never affect the order), each with its 1-based
+        waitlistPosition. Turning the waitlist off only stops new requests
+        joining it; existing entries stay until released or cancelled.
+      tags:
+        - admin
+      responses:
+        '200':
+          description: The waitlist
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [waitlistEnabled, total, data]
+                properties:
+                  waitlistEnabled:
+                    type: boolean
+                  total:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SeedRequestQueueItem'
+
+  /admin/requests/waitlist/releases:
+    post:
+      operationId: releaseSeedWaitlist
+      summary: Release waitlisted requests into the open queue, oldest first
+      description: >-
+        Releases every waitlisted request up to and including `through_id`, in
+        FIFO order, each with a versioned conditional write. Idempotent: if
+        `through_id` is no longer waitlisted, nothing is released (200). A
+        request changed concurrently is skipped, not overwritten. At most 100
+        per call.
+      tags:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [through_id]
+              properties:
+                through_id:
+                  type: string
+                  description: The last waitlisted request to release.
+      responses:
+        '200':
+          description: Released
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released, skipped, throughWasWaitlisted, remaining]
+                properties:
+                  released:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        releasedFromWaitlistAt: { type: string, format: date-time }
+                  skipped:
+                    type: array
+                    items: { type: string }
+                  throughWasWaitlisted:
+                    type: boolean
+                  remaining:
+                    type: integer
+        '400':
+          description: Missing through_id (INVALID_THROUGH_ID) or more than 100 to release (TOO_MANY_TO_RELEASE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/settings/seed-fulfillment:
+    get:
+      operationId: getSeedFulfillmentSettings
+      summary: Seed fulfillment cost, budget, alert and waitlist settings (#455)
+      description: >-
+        The current settings and every version (newest first; version 0 is the
+        built-in defaults: $0.82 postage + $0.07 envelope = $0.89 a packet, no
+        budget, America/Chicago, thresholds 75/90/100, waitlist off). Money is
+        integer cents (USD). The packet cost is an estimate.
+      tags:
+        - admin
+      responses:
+        '200':
+          description: Settings and history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings, history]
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/SeedFulfillmentSettings'
+                  history:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SeedFulfillmentSettings'
+    put:
+      operationId: updateSeedFulfillmentSettings
+      summary: Change seed fulfillment settings
+      description: >-
+        Partial update; omitted fields keep their value. Writes a new,
+        immutable version recording who changed what and when, conditional on
+        expected_version (409 if someone saved first). Saving values that are
+        already current returns changed false without a new version, so
+        retries are safe. Budget alerts are checked right after a change.
+      tags:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version]
+              properties:
+                expected_version: { type: integer, minimum: 0 }
+                note: { type: string, maxLength: 500 }
+                postage_cents: { type: integer, minimum: 0, maximum: 10000 }
+                packaging_cents: { type: integer, minimum: 0, maximum: 10000 }
+                monthly_budget_cents:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                  nullable: true
+                  description: Null unsets the budget (no alerts).
+                budget_time_zone: { type: string, description: 'IANA time zone, like America/Chicago' }
+                alert_thresholds_percent:
+                  type: array
+                  maxItems: 10
+                  uniqueItems: true
+                  items: { type: integer, minimum: 1, maximum: 500 }
+                waitlist_enabled: { type: boolean }
+      responses:
+        '200':
+          description: Saved (or unchanged)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changed, settings]
+                properties:
+                  changed: { type: boolean }
+                  settings:
+                    $ref: '#/components/schemas/SeedFulfillmentSettings'
+        '400':
+          description: Invalid settings (INVALID_SETTINGS)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: expected_version is stale (SETTINGS_CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/reports/seed-fulfillment:
+    get:
+      operationId: getSeedFulfillmentReport
+      summary: Seed fulfillment costs, budget and coverage (#455)
+      description: >-
+        Aggregates only. Totals and day/week/month buckets for the range
+        (received, fulfilled, cancelled, waitlisted; estimated and actual
+        incurred cost; net pay-it-forward donations, coverage and funding gap),
+        current outstanding (committed) and waitlisted (uncommitted) cost, and
+        the current budget month in the budget time zone with a labelled
+        projection (formula in `definitions.projection`), remaining budget and
+        thresholds with the basis that crossed them. Plain dates are local
+        midnight in the budget time zone; `to` is exclusive. Defaults to the
+        current budget month by day. donationsAvailable is false when the
+        shared database can't be read; donation figures are then null.
+      tags:
+        - admin
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - name: granularity
+          in: query
+          schema: { type: string, enum: [day, week, month] }
+      responses:
+        '200':
+          description: The report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [range, definitions, costBasis, donationsAvailable, totals, buckets, current, budget]
+                properties:
+                  range: { type: object }
+                  definitions: { type: object }
+                  costBasis: { type: object }
+                  donationsAvailable: { type: boolean }
+                  totals: { type: object }
+                  buckets: { type: array, items: { type: object } }
+                  current: { type: object }
+                  budget: { type: object }
+        '400':
+          description: Invalid range or granularity (INVALID_REPORT_RANGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/reports/seed-fulfillment/estimate:
+    get:
+      operationId: estimateSeedMailingCost
+      summary: The shared mailing cost calculation (#455)
+      description: >-
+        Estimated cost of mailing `packets` packets under the current settings,
+        or under the version in effect at `at`. For admin, MCP and sponsorship
+        impact estimates.
+      tags:
+        - admin
+      parameters:
+        - { name: packets, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 1 } }
+        - { name: at, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The estimate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  basis: { type: string, enum: [estimate] }
+                  packets: { type: integer }
+                  costPerPacketCents: { type: integer }
+                  postageCents: { type: integer }
+                  packagingCents: { type: integer }
+                  totalCents: { type: integer }
+                  settingsVersion: { type: integer }
+                  effectiveFrom: { type: string, format: date-time }
+                  at: { type: string, format: date-time, nullable: true }
+        '400':
+          description: Invalid packets or at
           content:
             application/json:
               schema:
@@ -838,6 +1116,24 @@ paths:
 
 components:
   schemas:
+    SeedFulfillmentSettings:
+      type: object
+      properties:
+        version: { type: integer }
+        effectiveFrom: { type: string, format: date-time }
+        changedAt: { type: string, format: date-time, nullable: true }
+        changedByCognitoSub: { type: string, nullable: true }
+        changedByEmail: { type: string, nullable: true }
+        note: { type: string, nullable: true }
+        changedFields: { type: array, items: { type: string } }
+        postageCents: { type: integer }
+        packagingCents: { type: integer }
+        costPerPacketCents: { type: integer }
+        costBasis: { type: string, enum: [estimate] }
+        monthlyBudgetCents: { type: integer, nullable: true }
+        budgetTimeZone: { type: string }
+        alertThresholdsPercent: { type: array, items: { type: integer } }
+        waitlistEnabled: { type: boolean }
     MapPin:
       type: object
       required:
@@ -1238,7 +1534,25 @@ components:
               type: string
         requestStatus:
           type: string
-          enum: [open, handled, cancelled]
+          enum: [open, handled, cancelled, waitlisted]
+        waitlistedAt:
+          type: string
+          format: date-time
+          nullable: true
+        releasedFromWaitlistAt:
+          type: string
+          format: date-time
+          nullable: true
+        waitlistPosition:
+          type: integer
+          description: 1-based place in line; only from GET /admin/requests/waitlist.
+        estimatedCostCents:
+          type: integer
+          nullable: true
+          description: Packet cost estimate kept when a mailed request was marked done.
+        actualCostCents:
+          type: integer
+          nullable: true
         handledAt:
           type: string
           format: date-time
@@ -1298,7 +1612,7 @@ components:
           type: string
         requestStatus:
           type: string
-          enum: [open, handled, cancelled]
+          enum: [open, handled, cancelled, waitlisted]
         previousStatus:
           type: string
           enum: [handled, cancelled]

@@ -33,6 +33,7 @@ import {
 import {
   createSeedRequest,
   enforceSeedRequestRateLimit,
+  joinsWaitlist,
   publishSeedRequestCreatedEvent,
   seedRequestSchema,
   validateSeedRequest
@@ -45,6 +46,7 @@ import { getUserActivity } from '../services/user-activity.mjs';
 import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
 import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
 import { getDonationRefKey, issueDonationRef } from '../services/donation-ref.mjs';
+import { getCurrentSettings } from '../services/seed-fulfillment-settings.mjs';
 
 const seedRequestIdempotencyPersistence = new DynamoDBPersistenceLayer({
   tableName: process.env.SEED_REQUESTS_TABLE_NAME ?? '',
@@ -66,11 +68,19 @@ const processSeedRequestIdempotent = makeIdempotent(
     await enforceSeedRequestRateLimit(sourceIp);
     const submissionContext = buildSubmissionContext(event, payload.source, await getIpHashKey());
     const donationRef = issueDonationRef(await getDonationRefKey());
-    const created = await createSeedRequest(payload, contributor, submissionContext, { donationRef });
+    const settings = await getCurrentSettings();
+    const waitlisted = joinsWaitlist(payload, settings);
+    const created = await createSeedRequest(payload, contributor, submissionContext, {
+      donationRef,
+      ...(waitlisted ? { waitlistSettingsVersion: settings.version } : {})
+    });
     await publishSeedRequestCreatedEvent(created, correlationId);
     return {
       requestId: created.requestId,
       createdAt: created.createdAt,
+      // `waitlisted` when the waitlist is on (#455), so the page can say the
+      // request may take longer. No shipping date is promised either way.
+      requestStatus: waitlisted ? 'waitlisted' : 'open',
       // Omitted when no signing key is available; the page then skips the ask.
       ...(created.donationRef ? { donationRef: created.donationRef } : {})
     };

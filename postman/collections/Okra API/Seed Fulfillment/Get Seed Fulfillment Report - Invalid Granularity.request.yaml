@@ -1,0 +1,24 @@
+$kind: http-request
+name: Get Seed Fulfillment Report - Invalid Granularity
+description: An unknown granularity is a 400 with the standard error shape.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/seed-fulfillment?granularity=quarter'
+order: 3000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-invalid
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error names the problem", function () {
+          const body = pm.response.json();
+          pm.expect(body.error.code).to.eql("INVALID_REPORT_RANGE");
+          pm.expect(body.error.message).to.include("granularity");
+      });
