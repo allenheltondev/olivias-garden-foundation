@@ -60,7 +60,7 @@ function createFakeDb() {
       const prior = checkoutSessions.get(params[0]);
       if (sql.includes('expired_at')) {
         checkoutSessions.set(params[0], {
-          ...(prior ?? { donation_kind: 'pay_it_forward', seed_request_ref: params[1], amount_cents: params[2] }),
+          ...(prior ?? { donation_kind: params[4] ?? 'pay_it_forward', seed_request_ref: params[1], amount_cents: params[2] }),
           expired_at: prior?.expired_at ?? 'now',
         });
       } else if (!prior) {
@@ -154,6 +154,10 @@ function createFakeDb() {
         payment_status: params[13],
         donation_kind: params[14],
         seed_request_ref: params[15],
+        sponsor_type: params[16],
+        sponsor_organization_name: params[17],
+        public_recognition_consent: params[18],
+        anonymous_donation: params[19],
         refunded_amount_cents: 0,
       });
       return { rowCount: 1, rows: [] };
@@ -1103,5 +1107,209 @@ describe('parseIdempotencyKey', () => {
     expect(parseIdempotencyKey('0b8e8f5e-2f3a-4c7d-9b1a-123456789abc')).toBe('0b8e8f5e-2f3a-4c7d-9b1a-123456789abc');
     expect(() => parseIdempotencyKey('short')).toThrow('Idempotency-Key must be');
     expect(() => parseIdempotencyKey('has spaces in it')).toThrow('Idempotency-Key must be');
+  });
+});
+
+describe('seed program sponsorships (#456)', () => {
+  const returnUrl = 'https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}';
+  const base = {
+    mode: 'one_time',
+    kind: 'sponsorship',
+    sponsorType: 'organization',
+    organizationName: 'Acme Feed & Seed',
+    amountCents: 25000,
+    returnUrl,
+    donorName: 'Sam Sponsor',
+    donorEmail: 'sam@example.com',
+  };
+  let db;
+
+  beforeEach(() => {
+    eventBridgeSendMock.mockReset();
+    eventBridgeSendMock.mockResolvedValue({ FailedEntryCount: 0, Entries: [] });
+    db = createFakeDb();
+    createDbClientMock.mockResolvedValue(db.client);
+    process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+    resolveOptionalAuthContextMock.mockResolvedValue(null);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 'cs_sp', client_secret: 'secret' }) })));
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+
+  const checkout = (payload, key = 'attempt-1234') =>
+    createDonationCheckoutSession(payload, { headers: {} }, 'corr-1', { idempotencyKey: key });
+
+  it('accepts each preset and a custom amount through the standard checkout', async () => {
+    for (const amountCents of [10000, 25000, 50000, 100000, 250000, 12345]) {
+      await checkout({ ...base, amountCents });
+      const params = vi.mocked(fetch).mock.calls.at(-1)[1].body;
+      expect(params.get('line_items[0][price_data][unit_amount]')).toBe(String(amountCents));
+      expect(params.get('mode')).toBe('payment');
+    }
+  });
+
+  it('applies the existing checkout minimum to custom amounts', async () => {
+    await expect(checkout({ ...base, amountCents: 499 })).rejects.toThrow('amountCents must be at least 500');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('tags the session as a sponsorship with sponsor details and no recognition by default', async () => {
+    await checkout(base);
+    const params = vi.mocked(fetch).mock.calls[0][1].body;
+    expect(params.get('metadata[donation_kind]')).toBe('sponsorship');
+    expect(params.get('metadata[sponsor_type]')).toBe('organization');
+    expect(params.get('metadata[sponsor_organization]')).toBe('Acme Feed & Seed');
+    expect(params.get('metadata[public_recognition_consent]')).toBe('false');
+    expect(params.get('line_items[0][price_data][product_data][name]')).toBe("Olivia's Garden Seed Program Sponsorship");
+    expect(params.get('line_items[0][price_data][product_data][description]')).not.toContain('bee');
+  });
+
+  it('records recognition only when it is explicitly given', async () => {
+    await checkout({ ...base, publicRecognitionConsent: true });
+    expect(vi.mocked(fetch).mock.calls[0][1].body.get('metadata[public_recognition_consent]')).toBe('true');
+  });
+
+  it('keeps an anonymous sponsor out of the metadata and refuses name or recognition with it', async () => {
+    await checkout({ ...base, sponsorType: 'individual', organizationName: undefined, anonymousDonation: true });
+    const params = vi.mocked(fetch).mock.calls[0][1].body;
+    expect(params.get('metadata[anonymous_donation]')).toBe('true');
+    expect(params.has('metadata[donor_name]')).toBe(false);
+    expect(params.has('metadata[donor_email]')).toBe(false);
+    expect(params.has('metadata[sponsor_organization]')).toBe(false);
+    expect(params.get('metadata[public_recognition_consent]')).toBe('false');
+
+    await expect(checkout({ ...base, anonymousDonation: true })).rejects.toThrow('Anonymous sponsorships cannot');
+    await expect(checkout({ ...base, sponsorType: 'individual', organizationName: undefined, anonymousDonation: true, publicRecognitionConsent: true }))
+      .rejects.toThrow('Anonymous sponsorships cannot');
+  });
+
+  it('rejects invalid sponsor input before calling Stripe', async () => {
+    const cases = [
+      [{ mode: 'recurring' }, 'Sponsorships must be one-time'],
+      [{ sponsorType: undefined }, 'sponsorType must be one of'],
+      [{ sponsorType: 'individual' }, 'organizationName is only accepted for organization sponsors'],
+      [{ organizationName: 'x'.repeat(121) }, 'organizationName must be at most 120'],
+      [{ dedicationName: 'Pat' }, 'not accepted for sponsorships'],
+    ];
+    for (const [change, message] of cases) {
+      await expect(checkout({ ...base, ...change })).rejects.toThrow(message);
+    }
+    for (const kind of ['standard', 'pay_it_forward']) {
+      await expect(checkout({ mode: 'one_time', amountCents: 500, returnUrl, kind, sponsorType: 'individual', ...(kind === 'pay_it_forward' ? { seedRequestRef: SEED_REQUEST_REF } : {}) }))
+        .rejects.toThrow('only accepted for sponsorships');
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('sends the same form to Stripe under one Idempotency-Key and records the started session once', async () => {
+    await checkout(base);
+    await checkout(base);
+
+    const [first, second] = vi.mocked(fetch).mock.calls;
+    expect(first[1].headers['idempotency-key']).toBe('donation-checkout:attempt-1234');
+    expect(second[1].headers['idempotency-key']).toBe(first[1].headers['idempotency-key']);
+    expect(second[1].body.toString()).toBe(first[1].body.toString());
+    expect([...db.checkoutSessions.entries()]).toEqual([
+      ['cs_sp', { donation_kind: 'sponsorship', seed_request_ref: null, amount_cents: 25000, expired_at: null }],
+    ]);
+  });
+
+  function sponsorshipSession(eventId, type, { payment = 'unpaid', metadata = {} } = {}) {
+    return sessionEvent(eventId, type, {
+      id: 'cs_sp',
+      payment_intent: 'pi_sp',
+      amount_total: 25000,
+      payment_status: payment,
+      metadata: {
+        donation_mode: 'one_time',
+        donation_kind: 'sponsorship',
+        sponsor_type: 'organization',
+        sponsor_organization: 'Acme Feed & Seed',
+        public_recognition_consent: 'true',
+        donor_name: 'Sam Sponsor',
+        donor_email: 'sam@example.com',
+        ...metadata,
+      },
+    });
+  }
+
+  it('counts a sponsorship only when paid, once, and stores sponsor details and the fee', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, json: async () => ({ latest_charge: { balance_transaction: { fee: 755 } } }),
+    })));
+
+    await handleEventBridgeEvent(sponsorshipSession('evt_1', 'checkout.session.completed'));
+    expect(db.rows[0]).toMatchObject({ payment_status: 'pending', donation_kind: 'sponsorship' });
+    expect(eventBridgeSendMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+
+    await handleEventBridgeEvent(sponsorshipSession('evt_2', 'checkout.session.async_payment_succeeded', { payment: 'paid' }));
+    await handleEventBridgeEvent(sponsorshipSession('evt_2', 'checkout.session.async_payment_succeeded', { payment: 'paid' }));
+    await handleEventBridgeEvent(sponsorshipSession('evt_1', 'checkout.session.completed'));
+
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0]).toMatchObject({
+      payment_status: 'paid',
+      donation_kind: 'sponsorship',
+      seed_request_ref: null,
+      sponsor_type: 'organization',
+      sponsor_organization_name: 'Acme Feed & Seed',
+      public_recognition_consent: true,
+      stripe_fee_cents: 755,
+    });
+    expect(publishedDetailTypes()).toEqual(['donation.completed']);
+    const detail = JSON.parse(eventBridgeSendMock.mock.calls[0][0].input.Entries[0].Detail);
+    expect(detail).toMatchObject({ kind: 'sponsorship', sponsorType: 'organization', publicRecognitionConsent: true, amountCents: 25000 });
+  });
+
+  it('never counts a failed delayed sponsorship', async () => {
+    await handleEventBridgeEvent(sponsorshipSession('evt_1', 'checkout.session.completed'));
+    await handleEventBridgeEvent(sponsorshipSession('evt_3', 'checkout.session.async_payment_failed'));
+
+    expect(db.rows[0].payment_status).toBe('failed');
+    expect(db.user.donation_total_cents).toBe(0);
+    expect(eventBridgeSendMock).not.toHaveBeenCalled();
+  });
+
+  it('drops organization name and recognition from an anonymous gift even if metadata carries them', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    await handleEventBridgeEvent(sponsorshipSession('evt_1', 'checkout.session.completed', {
+      payment: 'paid',
+      metadata: { anonymous_donation: 'true' },
+    }));
+
+    expect(db.rows[0]).toMatchObject({
+      sponsor_organization_name: null,
+      public_recognition_consent: false,
+      anonymous_donation: true,
+    });
+  });
+
+  it('applies a refund to a sponsorship like any other gift', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    await handleEventBridgeEvent(sponsorshipSession('evt_1', 'checkout.session.completed', { payment: 'paid' }));
+    await handleEventBridgeEvent({
+      id: 'bridge-evt_r',
+      'detail-type': 'charge.refunded',
+      detail: { id: 'evt_r', type: 'charge.refunded', data: { object: { id: 'ch_sp', payment_intent: 'pi_sp', amount: 25000, amount_refunded: 25000, refunded: true } } },
+    });
+
+    expect(db.rows[0]).toMatchObject({ payment_status: 'refunded', refunded_amount_cents: 25000, donation_kind: 'sponsorship' });
+  });
+
+  it('records an expired sponsorship session as a sponsorship', async () => {
+    await handleEventBridgeEvent({
+      id: 'bridge-x',
+      'detail-type': 'checkout.session.expired',
+      detail: { id: 'evt_x', type: 'checkout.session.expired', data: { object: { id: 'cs_gone', amount_total: 10000, created: 1796000000, metadata: { donation_mode: 'one_time', donation_kind: 'sponsorship' } } } },
+    });
+
+    expect(db.checkoutSessions.get('cs_gone')).toMatchObject({ donation_kind: 'sponsorship', seed_request_ref: null, amount_cents: 10000 });
   });
 });

@@ -75,6 +75,27 @@ export function registerReportTools(r, { backends, logger }) {
   );
 
   r.register(
+    'get_sponsorship_report',
+    {
+      title: 'Get sponsorship report',
+      description: 'Seed program sponsorships (#456), kept apart from request-associated (pay-it-forward) gifts and ordinary donations so nothing is counted twice: ' +
+        'settled sponsorship gross, refunds, fees (actual where recorded, estimated otherwise, labelled) and net; counts by status and pending delayed gifts; ' +
+        'individual vs organization; anonymous and public-recognition-consent counts; backend checkout completion; and estimated funded packet equivalents at ' +
+        'the current shared packet cost (an estimate of mailing capacity, not people or families helped; null when no cost is set). Sponsorship is a reporting ' +
+        'category, not a restricted fund. Aggregates only: no names, emails or organization names. Defaults to the last 12 weeks by week.',
+      inputSchema: z.object({
+        from: day.optional(),
+        to: day.optional().describe('Exclusive end of the range, YYYY-MM-DD (or a full ISO time).'),
+        granularity: z.enum(['day', 'week', 'month']).optional()
+      }),
+      annotations: READ
+    },
+    guarded(async ({ from, to, granularity }) =>
+      backends.request('okra', { path: '/reports/sponsorships', query: { from, to, granularity } }), logger),
+    { backends, services: ['okra'] }
+  );
+
+  r.register(
     'get_seed_fulfillment_report',
     {
       title: 'Get seed fulfillment report',

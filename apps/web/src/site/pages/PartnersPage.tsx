@@ -193,7 +193,7 @@ function PartnerInquiryForm() {
   );
 }
 
-export function PartnersPage() {
+export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => void } = {}) {
   return (
     <div className="partners-page">
       <PageHero
@@ -239,6 +239,20 @@ export function PartnersPage() {
             </article>
           ))}
         </div>
+        <p className="page-text partners-sponsor-link">
+          Want to fund free seed packets directly? Individuals and businesses can{' '}
+          <a
+            href="/sponsor-seeds"
+            onClick={(event) => {
+              if (!onNavigate) return;
+              event.preventDefault();
+              onNavigate('/sponsor-seeds');
+            }}
+          >
+            sponsor free seeds
+          </a>
+          .
+        </p>
         <h3 className="partners-other-ways__title">Other ways to help</h3>
         <ul className="site-list partners-ways">
           {OTHER_WAYS.map((way) => <li key={way}>{way}</li>)}

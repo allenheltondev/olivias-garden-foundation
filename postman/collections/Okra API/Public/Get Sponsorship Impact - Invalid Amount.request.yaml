@@ -1,0 +1,20 @@
+$kind: http-request
+name: Get Sponsorship Impact - Invalid Amount
+description: A non-numeric amount is a 400 with the standard error shape.
+method: GET
+url: '{{okraBaseUrl}}/okra/sponsorship/impact?amountCents=abc'
+order: 310
+headers:
+  - key: X-Correlation-Id
+    value: postman-okra-sponsorship-impact-invalid
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error names the problem", function () {
+          pm.expect(pm.response.json().error.code).to.eql("INVALID_AMOUNT");
+      });

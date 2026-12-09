@@ -157,6 +157,22 @@ describe('renderEvent', () => {
     expect(result.slack.text).toContain('Bee nameplate: Anonymous donor');
   });
 
+  it('labels seed program sponsorships and flags recognition consent without a bee', () => {
+    const base = {
+      mode: 'one_time', kind: 'sponsorship', sponsorType: 'organization', organizationName: 'Acme Feed',
+      amountCents: 25000, currency: 'usd', donorName: 'Sam Sponsor'
+    };
+    const granted = renderEvent('ogf.donations', 'donation.completed', { ...base, publicRecognitionConsent: true });
+    expect(granted.summary).toBe('Seed program sponsorship donation: USD 250.00 (Sam Sponsor)');
+    expect(granted.slack.text).toContain('Organization: Acme Feed');
+    expect(granted.slack.text).toContain('Public recognition: sponsor agreed');
+    expect(granted.slack.text).not.toContain('acrylic bee');
+
+    const silent = renderEvent('ogf.donations', 'donation.completed', { ...base, anonymous: true, donorName: null, organizationName: null, publicRecognitionConsent: false });
+    expect(silent.slack.text).toContain('Donor: Anonymous');
+    expect(silent.slack.text).toContain('Public recognition: not requested. Do not publish.');
+  });
+
   it('labels pay-it-forward gifts made after a seed request', () => {
     const result = renderEvent('ogf.donations', 'donation.completed', {
       mode: 'one_time',

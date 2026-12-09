@@ -251,7 +251,7 @@ describe('the endpoint', () => {
     assert.deepEqual(await toolNames(await mint(['store:read'])), ['get_store_product', 'list_store_orders', 'list_store_products', 'whoami']);
     const write = await toolNames(await mint(['store:write']));
     assert.ok(write.includes('create_store_product') && write.includes('archive_store_product'));
-    assert.deepEqual(await toolNames(await mint(['reports:read'])), ['estimate_seed_mailing_cost', 'get_dashboard_stats', 'get_pay_it_forward_report', 'get_revenue', 'get_seed_fulfillment_report', 'list_activity', 'whoami']);
+    assert.deepEqual(await toolNames(await mint(['reports:read'])), ['estimate_seed_mailing_cost', 'get_dashboard_stats', 'get_pay_it_forward_report', 'get_revenue', 'get_seed_fulfillment_report', 'get_sponsorship_report', 'list_activity', 'whoami']);
     const queues = await toolNames(await mint(['queues:read']));
     assert.ok(queues.includes('whats_pending') && !queues.includes('mark_seed_request_done'));
 
@@ -305,6 +305,17 @@ describe('the endpoint', () => {
     assert.equal(event.httpMethod, 'GET');
     assert.equal(event.path, '/reports/pay-it-forward');
     assert.deepEqual(event.queryStringParameters, { from: '2026-11-30', to: '2026-12-14', granularity: 'week' });
+  });
+
+  it('reads the sponsorship report from the okra admin API, passing the range through (#456)', async () => {
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ sponsorships: { settledGifts: 2, estimatedFundedPackets: 272 } }) });
+    const result = await call(await mint(['reports:read']), 'get_sponsorship_report', { from: '2026-12-01', granularity: 'month' });
+    assert.equal(result.structuredContent.sponsorships.estimatedFundedPackets, 272);
+    const [{ service, event }] = fake.calls;
+    assert.equal(service, 'okra');
+    assert.equal(event.httpMethod, 'GET');
+    assert.equal(event.path, '/reports/sponsorships');
+    assert.deepEqual(event.queryStringParameters, { from: '2026-12-01', granularity: 'month' });
   });
 
   it('reads the seed fulfillment report and cost estimate from the okra admin API (#455)', async () => {

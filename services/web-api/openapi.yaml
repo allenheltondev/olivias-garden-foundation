@@ -399,7 +399,33 @@ components:
           enum: [one_time, recurring]
         amountCents:
           type: integer
-          minimum: 500
+          minimum: 300
+          description: |
+            Minimum 500 (300 for pay_it_forward gifts). Sponsorships use the same 500 minimum as
+            any one-time gift; the website offers $100, $250, $500, $1,000, $2,500 and a custom amount.
+        kind:
+          type: string
+          enum: [standard, pay_it_forward, sponsorship]
+          description: |
+            Attribution category, default standard. A sponsorship is an ordinary one-time gift (same
+            Stripe checkout, settlement, receipts and refunds) reported separately. It is a reporting tag,
+            not a restricted fund, and has no effect on seed request eligibility or fulfillment order.
+        seedRequestRef:
+          type: string
+          description: Required for, and only accepted with, kind pay_it_forward.
+        sponsorType:
+          type: string
+          enum: [individual, organization]
+          description: Required for, and only accepted with, kind sponsorship.
+        organizationName:
+          type: string
+          maxLength: 120
+          description: Optional; only for organization sponsors and never with anonymousDonation.
+        publicRecognitionConsent:
+          type: boolean
+          description: |
+            Sponsorship only. The sponsor's separate, explicit consent to be named publicly. Defaults to
+            false, is refused with anonymousDonation, and nothing is published automatically.
         returnUrl:
           type: string
           format: uri

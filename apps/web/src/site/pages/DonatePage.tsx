@@ -115,6 +115,15 @@ export function DonatePage({
             donationEventParams(pending),
           );
           // A gift made from the seed request confirmation (#454).
+          // A seed program sponsorship (#456). Browser analytics only: the
+          // backend's settled gifts are the authority for what was given.
+          if (pending?.kind === 'sponsorship') {
+            trackEventOnce(
+              `sponsorship_checkout_completed:${status.sessionId}`,
+              'sponsorship_checkout_completed',
+              { value: pending.amountCents / 100, currency: 'USD' },
+            );
+          }
           if (pending?.kind === 'pay_it_forward') {
             trackEventOnce(
               `pay_it_forward_checkout_completed:${status.sessionId}`,
@@ -276,6 +285,8 @@ export function DonatePage({
     }
   };
 
+  const completedKind = checkoutStatus ? readPendingDonation(checkoutStatus.sessionId)?.kind : undefined;
+
   return (
     <>
       <PageHero
@@ -333,10 +344,17 @@ export function DonatePage({
           <div className="donate-status-card donate-status-card--success">
             <p className="donate-status-card__eyebrow">Donation complete</p>
             <h3>Your gift is in.</h3>
-            <p>
-              Your donation was marked complete, and we&apos;ll use the details from checkout
-              to add the donor&apos;s permanent bee to the garden.
-            </p>
+            {completedKind === 'sponsorship' ? (
+              <p>
+                Thank you for sponsoring free seeds. We won&apos;t publish your name or organization
+                unless you said we could, and we&apos;ll check with you first.
+              </p>
+            ) : (
+              <p>
+                Your donation was marked complete, and we&apos;ll use the details from checkout
+                to add the donor&apos;s permanent bee to the garden.
+              </p>
+            )}
             {checkoutStatus.customerEmail ? (
               <p>
                 A tax-deductible receipt has been emailed to {checkoutStatus.customerEmail}.{' '}
@@ -668,6 +686,22 @@ export function DonatePage({
               Make checks payable to {foundationOrganization.legalName} and mail to{' '}
               {foundationOrganization.mailingAddress.line1}, {foundationOrganization.mailingAddress.city},{' '}
               {foundationOrganization.mailingAddress.region} {foundationOrganization.mailingAddress.postalCode}.
+            </p>
+          </li>
+          <li className="donate-other-ways__item">
+            <h3>Sponsor free seeds</h3>
+            <p>
+              Individuals and businesses can sponsor the free seed program with a larger gift.{' '}
+              <a
+                href="/sponsor-seeds"
+                onClick={(event) => {
+                  event.preventDefault();
+                  onNavigate('/sponsor-seeds');
+                }}
+              >
+                Learn about sponsorships
+              </a>
+              .
             </p>
           </li>
           <li className="donate-other-ways__item">

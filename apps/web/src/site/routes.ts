@@ -150,6 +150,14 @@ export const routes: AppRoute[] = [
     prerender: true,
   },
   {
+    path: '/sponsor-seeds',
+    label: 'Sponsor free seeds',
+    title: 'Sponsor free seeds',
+    description: "Help Olivia's garden reach more people. Sponsor the free seed program as an individual or a business, with estimated seed packets shown for each amount.",
+    seoImage: socialShareImage,
+    prerender: true,
+  },
+  {
     path: '/faq',
     label: 'FAQ',
     showInFooter: true,

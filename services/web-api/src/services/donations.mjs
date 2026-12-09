@@ -17,7 +17,16 @@ const eventBridge = new EventBridgeClient({});
 
 export const STANDARD_MINIMUM_CENTS = 500;
 export const PAY_IT_FORWARD_MINIMUM_CENTS = 300;
-const DONATION_KINDS = ['standard', 'pay_it_forward'];
+const DONATION_KINDS = ['standard', 'pay_it_forward', 'sponsorship'];
+
+// Seed program sponsorships (#456) are one-time gifts through the same
+// checkout and settlement as every other donation, tagged with
+// donation_kind = 'sponsorship' so reports can tell them apart. The tag is
+// attribution only: it creates no restricted fund and no entitlement. Seeds
+// stay free, and a sponsorship has no bearing on who can request seeds or on
+// the order requests are filled.
+const SPONSOR_TYPES = ['individual', 'organization'];
+export const SPONSORSHIP_ORGANIZATION_NAME_MAX = 120;
 
 // seedRequestRef is the signed donationRef okra-api returns to the person who
 // just submitted a seed request (never the request id); see
@@ -45,7 +54,19 @@ export const donationCheckoutSessionSchema = {
     },
     kind: {
       type: 'string',
-      enum: ['standard', 'pay_it_forward']
+      enum: ['standard', 'pay_it_forward', 'sponsorship']
+    },
+    sponsorType: {
+      type: 'string',
+      enum: ['individual', 'organization']
+    },
+    organizationName: {
+      type: 'string'
+    },
+    // Separate, explicit consent to be named publicly. Never implied by
+    // giving, by choosing organization, or by any other field.
+    publicRecognitionConsent: {
+      type: 'boolean'
     },
     seedRequestRef: {
       type: 'string',
@@ -126,6 +147,16 @@ function extractMode(metadata) {
   return readMetadata(metadata, 'donation_mode');
 }
 
+function extractDonationKind(metadata) {
+  const kind = readMetadata(metadata, 'donation_kind');
+  return DONATION_KINDS.includes(kind) ? kind : 'standard';
+}
+
+function extractSponsorType(metadata) {
+  const type = readMetadata(metadata, 'sponsor_type');
+  return SPONSOR_TYPES.includes(type) ? type : 'individual';
+}
+
 function extractAnonymousDonation(metadata) {
   return readMetadata(metadata, 'anonymous_donation') === 'true';
 }
@@ -168,6 +199,9 @@ async function publishDonationCompletedEvent(donation, correlationId) {
           Detail: JSON.stringify({
             mode: donation.mode,
             kind: donation.kind ?? 'standard',
+            sponsorType: donation.sponsorType ?? null,
+            organizationName: donation.organizationName ?? null,
+            publicRecognitionConsent: donation.kind === 'sponsorship' ? Boolean(donation.publicRecognitionConsent) : null,
             amountCents: donation.amountCents,
             currency: donation.currency,
             donorName: donation.donorName ?? null,
@@ -209,7 +243,35 @@ function normalizeKind(kind) {
     return kind;
   }
 
-  throw new Error('kind must be one of: standard, pay_it_forward');
+  throw new Error('kind must be one of: standard, pay_it_forward, sponsorship');
+}
+
+function validateSponsorshipPayload(payload, mode) {
+  if (mode !== 'one_time') {
+    throw new Error('Sponsorships must be one-time');
+  }
+  if (!SPONSOR_TYPES.includes(payload?.sponsorType)) {
+    throw new Error('sponsorType must be one of: individual, organization');
+  }
+  const organizationName = typeof payload.organizationName === 'string' ? payload.organizationName.trim() : '';
+  if (payload.organizationName !== undefined && typeof payload.organizationName !== 'string') {
+    throw new Error('organizationName must be a string');
+  }
+  if (organizationName && payload.sponsorType !== 'organization') {
+    throw new Error('organizationName is only accepted for organization sponsors');
+  }
+  if (organizationName.length > SPONSORSHIP_ORGANIZATION_NAME_MAX) {
+    throw new Error(`organizationName must be at most ${SPONSORSHIP_ORGANIZATION_NAME_MAX} characters`);
+  }
+  if (payload.dedicationName !== undefined || payload.tShirtPreference !== undefined) {
+    throw new Error('dedicationName and tShirtPreference are not accepted for sponsorships');
+  }
+  if (isAnonymousDonation(payload)) {
+    // Anonymous means nothing about the sponsor is kept or shown.
+    if (organizationName || payload.publicRecognitionConsent === true) {
+      throw new Error('Anonymous sponsorships cannot include an organization name or public recognition');
+    }
+  }
 }
 
 function validateCheckoutPayload(payload) {
@@ -230,6 +292,16 @@ function validateCheckoutPayload(payload) {
     }
   } else if (payload?.seedRequestRef !== undefined) {
     throw new Error('seedRequestRef is only accepted for pay-it-forward gifts');
+  }
+
+  if (kind === 'sponsorship') {
+    validateSponsorshipPayload(payload, mode);
+  } else if (
+    payload?.sponsorType !== undefined
+    || payload?.organizationName !== undefined
+    || payload?.publicRecognitionConsent !== undefined
+  ) {
+    throw new Error('sponsorType, organizationName and publicRecognitionConsent are only accepted for sponsorships');
   }
 
   parseAndValidateReturnUrl(payload?.returnUrl);
@@ -257,6 +329,9 @@ function isAnonymousDonation(payload) {
 }
 
 function buildCheckoutDescription(mode, dedicationName, kind = 'standard') {
+  if (kind === 'sponsorship') {
+    return 'Sponsorship of the free seed program: general support that helps cover the cost of mailing free okra seed packets.';
+  }
   const baseDescription = mode === 'recurring'
     ? 'Monthly Garden Club membership with a permanent bee in the garden and a free t-shirt.'
     : kind === 'pay_it_forward'
@@ -335,6 +410,9 @@ function buildCheckoutForm(payload, authContext, customerId = null) {
   const donorEmail = anonymousDonation ? undefined : (payload.donorEmail?.trim() || authContext?.email || undefined);
   const dedicationName = payload.dedicationName?.trim() || undefined;
   const tShirtPreference = payload.tShirtPreference?.trim() || undefined;
+  const sponsorOrganization = kind === 'sponsorship' && payload.sponsorType === 'organization' && !anonymousDonation
+    ? (payload.organizationName?.trim() || undefined)
+    : undefined;
 
   const params = new URLSearchParams();
   params.set('ui_mode', 'embedded_page');
@@ -347,7 +425,9 @@ function buildCheckoutForm(payload, authContext, customerId = null) {
   params.set('line_items[0][price_data][currency]', 'usd');
   params.set(
     'line_items[0][price_data][product_data][name]',
-    mode === 'recurring' ? "Olivia's Garden Garden Club" : "Olivia's Garden Donation"
+    mode === 'recurring'
+      ? "Olivia's Garden Garden Club"
+      : kind === 'sponsorship' ? "Olivia's Garden Seed Program Sponsorship" : "Olivia's Garden Donation"
   );
   params.set(
     'line_items[0][price_data][product_data][description]',
@@ -359,6 +439,13 @@ function buildCheckoutForm(payload, authContext, customerId = null) {
   params.set('metadata[donation_kind]', kind);
   if (kind === 'pay_it_forward') {
     params.set('metadata[seed_request_ref]', payload.seedRequestRef);
+  }
+  if (kind === 'sponsorship') {
+    params.set('metadata[sponsor_type]', payload.sponsorType);
+    params.set('metadata[public_recognition_consent]', payload.publicRecognitionConsent === true ? 'true' : 'false');
+    if (sponsorOrganization) {
+      params.set('metadata[sponsor_organization]', sponsorOrganization);
+    }
   }
 
   if (mode === 'recurring') {
@@ -501,7 +588,17 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
   const donorEmail = readMetadata(metadata, 'donor_email');
   const dedicationName = readMetadata(metadata, 'dedication_name');
   const tShirtPreference = readMetadata(metadata, 't_shirt_preference');
-  const donationKind = readMetadata(metadata, 'donation_kind') === 'pay_it_forward' ? 'pay_it_forward' : 'standard';
+  const donationKind = extractDonationKind(metadata);
+  const sponsorType = donationKind === 'sponsorship' ? extractSponsorType(metadata) : null;
+  const sponsorOrganizationName = donationKind === 'sponsorship' && !anonymousDonation
+    ? readMetadata(metadata, 'sponsor_organization')
+    : null;
+  // Recognition is only ever recorded when the sponsor said yes, and never
+  // for an anonymous gift. It is a flag for staff to follow up on: nothing is
+  // published from it automatically.
+  const publicRecognitionConsent = donationKind === 'sponsorship'
+    && !anonymousDonation
+    && readMetadata(metadata, 'public_recognition_consent') === 'true';
   const seedRequestRef = donationKind === 'pay_it_forward' ? readMetadata(metadata, 'seed_request_ref') : null;
   const userId = parseOptionalUuid(readMetadata(metadata, 'user_id'));
   const paymentIntentId = object.payment_intent ?? null;
@@ -546,12 +643,13 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
             stripe_event_id, stripe_checkout_session_id, stripe_payment_intent_id,
             stripe_customer_id, stripe_subscription_id, user_id, donation_mode, amount_cents,
             currency, donor_name, donor_email, dedication_name, t_shirt_preference,
-            payment_status, paid_at, failed_at, donation_kind, seed_request_ref
+            payment_status, paid_at, failed_at, donation_kind, seed_request_ref,
+            sponsor_type, sponsor_organization_name, public_recognition_consent, anonymous_donation
           )
           values (
             $1, $2, $3, $4, $5, $6::uuid, $7, $8, $9, $10, $11, $12, $13,
             $14, case when $14 = 'paid' then now() end, case when $14 = 'failed' then now() end,
-            $15, $16
+            $15, $16, $17, $18, $19, $20
           )
           on conflict (stripe_event_id) where stripe_event_id is not null do nothing
         `,
@@ -571,7 +669,11 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
           tShirtPreference,
           targetStatus,
           donationKind,
-          seedRequestRef
+          seedRequestRef,
+          sponsorType,
+          sponsorOrganizationName,
+          publicRecognitionConsent,
+          anonymousDonation
         ]
       );
 
@@ -646,6 +748,9 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
       {
         mode,
         kind: donationKind,
+        sponsorType,
+        organizationName: sponsorOrganizationName,
+        publicRecognitionConsent,
         amountCents,
         currency,
         donorName,
@@ -659,7 +764,7 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     );
   }
 
-  if (outcome.settled && donationKind === 'pay_it_forward') {
+  if (outcome.settled && (donationKind === 'pay_it_forward' || donationKind === 'sponsorship')) {
     await recordStripeFee(client, outcome.paymentIntentId, correlationId);
   }
 }
@@ -1432,7 +1537,8 @@ async function recordCheckoutSessionStarted(
 /** checkout.session.expired for a donation: the backstop record of a started pay-it-forward session. */
 async function persistCheckoutSessionExpired(client, eventId, object, correlationId) {
   const metadata = object.metadata ?? null;
-  if (!extractMode(metadata) || readMetadata(metadata, 'donation_kind') !== 'pay_it_forward' || !object.id) {
+  const expiredKind = extractDonationKind(metadata);
+  if (!extractMode(metadata) || (expiredKind !== 'pay_it_forward' && expiredKind !== 'sponsorship') || !object.id) {
     return;
   }
   const amountCents = Number.isFinite(Number(object.amount_total)) ? Number(object.amount_total) : null;
@@ -1441,11 +1547,17 @@ async function persistCheckoutSessionExpired(client, eventId, object, correlatio
       insert into donation_checkout_sessions (
         stripe_checkout_session_id, donation_kind, seed_request_ref, amount_cents, created_at, expired_at
       )
-      values ($1, 'pay_it_forward', $2, $3, coalesce(to_timestamp($4), now()), now())
+      values ($1, $5, $2, $3, coalesce(to_timestamp($4), now()), now())
       on conflict (stripe_checkout_session_id) do update
         set expired_at = coalesce(donation_checkout_sessions.expired_at, excluded.expired_at)
     `,
-    [object.id, readMetadata(metadata, 'seed_request_ref'), amountCents, Number(object.created) || null]
+    [
+      object.id,
+      expiredKind === 'pay_it_forward' ? readMetadata(metadata, 'seed_request_ref') : null,
+      amountCents,
+      Number(object.created) || null,
+      expiredKind
+    ]
   );
   console.info(JSON.stringify({
     level: 'info',
@@ -1579,7 +1691,7 @@ export async function createDonationCheckoutSession(
     message: 'Created Stripe donation checkout session'
   }));
 
-  if (kind === 'pay_it_forward') {
+  if (kind === 'pay_it_forward' || kind === 'sponsorship') {
     await recordCheckoutSessionStarted(
       { checkoutSessionId: stripePayload.id, kind, seedRequestRef: payload.seedRequestRef, amountCents: payload.amountCents },
       correlationId,

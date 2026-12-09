@@ -274,6 +274,10 @@ describe('donations service', () => {
         'paid',
         'standard',
         null,
+        null,
+        null,
+        false,
+        false,
       ],
     );
     expect(queryMock).toHaveBeenLastCalledWith('COMMIT');

@@ -4780,3 +4780,166 @@ html {
 }
 .donate-mode-toggle__button--active,
 .donate-amounts__chip--active { background: var(--site-leaf); border-color: var(--site-leaf); color: #fffaf1; box-shadow: none; }
+
+/* Seed program sponsorships (#456) */
+.og-page-hero__title.sponsor-seeds-hero__title {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  line-height: 1.1;
+}
+
+.sponsor-seeds-form,
+.sponsor-seeds-checkout {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 46rem;
+}
+
+.sponsor-seeds-fieldset {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--site-border);
+  border-radius: 1rem;
+  background: var(--site-paper-strong);
+}
+
+.sponsor-seeds-fieldset legend {
+  padding: 0 0.4rem;
+  color: var(--site-branch);
+  font-weight: 700;
+}
+
+.sponsor-seeds-amounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.sponsor-seeds-amount {
+  position: relative;
+  display: flex;
+}
+
+.sponsor-seeds-amount input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.sponsor-seeds-amount__card {
+  display: grid;
+  align-content: center;
+  gap: 0.2rem;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--site-border);
+  border-radius: 0.8rem;
+  background: #fff;
+}
+
+.sponsor-seeds-amount__value {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.sponsor-seeds-amount__estimate {
+  color: var(--site-muted);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.sponsor-seeds-amount input:checked + .sponsor-seeds-amount__card {
+  border-color: var(--site-branch);
+  box-shadow: 0 0 0 2px var(--site-branch);
+}
+
+.sponsor-seeds-amount input:focus-visible + .sponsor-seeds-amount__card {
+  outline: 3px solid var(--site-branch);
+  outline-offset: 2px;
+}
+
+.sponsor-seeds-amount input:disabled + .sponsor-seeds-amount__card {
+  opacity: 0.6;
+}
+
+.sponsor-seeds-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.5rem;
+}
+
+.sponsor-seeds-choice,
+.sponsor-seeds-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  line-height: 1.45;
+}
+
+.sponsor-seeds-choice input,
+.sponsor-seeds-check input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+}
+
+.sponsor-seeds-row {
+  display: grid;
+  gap: 0.85rem;
+}
+
+@media (min-width: 640px) {
+  .sponsor-seeds-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.sponsor-seeds-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.sponsor-seeds-field label {
+  font-weight: 600;
+}
+
+.sponsor-seeds-field input {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--site-border);
+  border-radius: 0.6rem;
+  font: inherit;
+}
+
+.sponsor-seeds-hint {
+  margin: 0;
+  color: var(--site-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.sponsor-seeds-error {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.6rem;
+  background: #fdecea;
+  color: #8a1c13;
+}
+
+.sponsor-seeds-checkout__mount {
+  min-height: 14rem;
+}
+
+.sponsor-seeds-note {
+  margin-top: 1.5rem;
+}
+
+.partners-sponsor-link {
+  margin-top: 1rem;
+}

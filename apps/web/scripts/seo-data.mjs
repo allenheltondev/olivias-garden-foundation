@@ -506,6 +506,27 @@ ${renderGuideListHtml(okraGuides)}
     `,
   },
   {
+    path: '/sponsor-seeds',
+    title: 'Sponsor free seeds',
+    description:
+      "Help Olivia's garden reach more people. Sponsor the free seed program as an individual or a business, with estimated seed packets shown for each amount.",
+    seoImage: '/images/home/og-image.png',
+    prerender: true,
+    sitemap: { changefreq: 'monthly', priority: 0.6 },
+    bodyFallback: `
+      <h1>Help Olivia's garden reach more people</h1>
+      <p>
+        Your sponsorship helps us provide free seeds to people who want to grow something meaningful
+        and spread kindness in Olivia's memory. Individuals and businesses are welcome.
+      </p>
+      <p>
+        The seeds stay free for everyone who asks. Sponsoring never changes who can request seeds or
+        the order requests are filled. Sponsorships are general gifts to Olivia's Garden Foundation
+        (EIN ${ein}), tracked as support for the free seed program, and are not held as a restricted fund.
+      </p>
+    `,
+  },
+  {
     path: '/faq',
     title: 'Frequently asked questions',
     description:

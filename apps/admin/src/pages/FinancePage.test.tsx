@@ -6,6 +6,7 @@ import { FinancePage } from './FinancePage';
 vi.mock('../api', () => ({
   getFinanceRevenue: vi.fn(),
   getPayItForwardReport: vi.fn(),
+  getSponsorshipReport: vi.fn(() => new Promise(() => {})),
   // Seed mailing costs (#455) have their own tests; keep them loading here.
   getSeedFulfillmentReport: vi.fn(() => new Promise(() => {})),
   getSeedFulfillmentSettings: vi.fn(() => new Promise(() => {})),

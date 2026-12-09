@@ -58,6 +58,11 @@ const PartnersPage = lazy(async () => {
   return { default: module.PartnersPage };
 });
 
+const SponsorSeedsPage = lazy(async () => {
+  const module = await import('./site/pages/SponsorSeedsPage');
+  return { default: module.SponsorSeedsPage };
+});
+
 const FaqPage = lazy(async () => {
   const module = await import('./site/pages/FaqPage');
   return { default: module.FaqPage };
@@ -469,7 +474,15 @@ function App() {
             path="/partners"
             element={
               <Suspense fallback={routeFallback}>
-                <PartnersPage />
+                <PartnersPage onNavigate={navigate} />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/sponsor-seeds"
+            element={
+              <Suspense fallback={routeFallback}>
+                <SponsorSeedsPage onNavigate={navigate} authSession={authSession} />
               </Suspense>
             }
           />
