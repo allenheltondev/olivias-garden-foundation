@@ -1502,6 +1502,15 @@ jobs:
         env:
           CI_AUTH_TOKEN_FUNCTION: ${{ needs.deploy-staging-okra.outputs.ci-auth-token-function }}
         run: |
+          # The okra deploy job is skipped when a PR doesn't touch okra, and
+          # then has no outputs: read the function from the existing stack.
+          if [ -z "$CI_AUTH_TOKEN_FUNCTION" ] || [ "$CI_AUTH_TOKEN_FUNCTION" = "None" ]; then
+            CI_AUTH_TOKEN_FUNCTION=$(aws cloudformation describe-stacks \
+              --stack-name "$OKRA_STACK_NAME" \
+              --region "$AWS_REGION" \
+              --query "Stacks[0].Outputs[?OutputKey=='CiAuthTokenFunctionName'].OutputValue" \
+              --output text)
+          fi
           if [ -z "$CI_AUTH_TOKEN_FUNCTION" ] || [ "$CI_AUTH_TOKEN_FUNCTION" = "None" ]; then
             echo "CiAuthTokenFunctionName output missing from okra stack."
             exit 1
