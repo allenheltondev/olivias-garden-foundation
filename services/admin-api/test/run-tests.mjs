@@ -621,7 +621,10 @@ function testSiteAnnouncementValidation() {
     'javascript:alert(1)', 'http://example.org', '//evil.example', 'data:text/html,hi', 'okra', '/\\evil',
     // Browsers drop tabs and newlines while parsing, turning these into "//evil.example".
     '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '/okra\u0000',
-    'https://user:pass@example.org/', 'https://exa\tmple.org/'
+    'https://user:pass@example.org/',
+    // Dot segments that normalize to "//example.org".
+    '/a/..//example.org', '/a/%2e%2e//example.org', '/.//example.org', '/okra/..//x',
+    'https://exa\tmple.org/'
   ]) {
     assert.throws(
       () => validateSiteAnnouncementPayload({ enabled: true, message: 'Hi', link_url, link_label: 'Go' }),

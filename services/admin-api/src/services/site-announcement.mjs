@@ -54,17 +54,21 @@ const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
 /**
  * A link is either a path on the site ("/okra") or an https address. A path is
  * parsed against a trusted origin and must resolve to that origin; anything
- * else (javascript:, data:, http:, protocol-relative "//host", backslashes,
- * control characters, credentials in the address) is refused so the banner
+ * else (javascript:, data:, http:, protocol-relative "//host" written out or
+ * reached through dot segments, backslashes, control characters, credentials
+ * in the address) is refused so the banner
  * can only send people somewhere safe.
  */
 export function isAllowedLink(url) {
-  if (typeof url !== 'string' || !url || CONTROL_CHARACTERS.test(url) || url.includes('\\')) {
+  if (typeof url !== 'string' || !url || CONTROL_CHARACTERS.test(url) || url.includes('\\') || url.startsWith('//')) {
     return false;
   }
   try {
     if (url.startsWith('/')) {
-      return new URL(url, TRUSTED_ORIGIN).origin === TRUSTED_ORIGIN;
+      const resolved = new URL(url, TRUSTED_ORIGIN);
+      // Dot segments can normalize to a protocol-relative path ("/a/..//host"
+      // becomes "//host"), which a browser would read as another site.
+      return resolved.origin === TRUSTED_ORIGIN && !resolved.pathname.startsWith('//');
     }
     const external = new URL(url);
     return external.protocol === 'https:' && Boolean(external.hostname) && !external.username && !external.password;

@@ -80,13 +80,14 @@ test.describe('site announcement', () => {
 
     // Turned off in the admin app while the visitor stays on this page.
     state.announcement = null;
-    await page.clock.runFor(11 * 60 * 1000);
+    // Just past the 10-minute refresh (short of the lookup's 8-second limit).
+    await page.clock.runFor(10 * 60 * 1000 + 1000);
     await expect(banner(page)).toHaveCount(0);
     expect(state.requests).toBe(2);
 
     // Turned back on: shown at the next refresh, still without navigating.
     state.announcement = { ...busy!, message: 'Workshops are moving indoors this weekend.' };
-    await page.clock.runFor(11 * 60 * 1000);
+    await page.clock.runFor(10 * 60 * 1000 + 1000);
     await expect(banner(page)).toContainText('moving indoors');
     expect(state.requests).toBe(3);
   });
@@ -123,24 +124,55 @@ test.describe('site announcement', () => {
     // The refresh fails while the page stays open: the banner goes rather than
     // showing what may be out of date.
     state.status = 500;
-    // Past the 10-minute refresh, before the 1-minute retry.
-    await page.clock.runFor(10.5 * 60 * 1000);
+    // Just past the 10-minute refresh. (Each step stays short of the lookup's
+    // 8-second time limit, so a lookup started in it is not cut off.)
+    await page.clock.runFor(10 * 60 * 1000 + 1000);
     await expect(banner(page)).toHaveCount(0);
     const afterFailure = state.requests;
     expect(afterFailure).toBe(2);
 
-    // The API recovers: the retry shows it again, still on the same page.
+    // The API recovers: the 1-minute retry shows it again, on the same page.
     state.status = 200;
-    await page.clock.runFor(2 * 60 * 1000);
+    await page.clock.runFor(61 * 1000);
     await expect(banner(page)).toBeVisible();
     expect(state.requests).toBeGreaterThan(afterFailure);
   });
 
-  test('does not link anywhere a stored link would leave the site', async ({ page }) => {
-    await stubAnnouncement(page, { ...busy!, linkUrl: '/\t/evil.example', linkLabel: 'Sneaky' });
+  for (const linkUrl of ['/\t/evil.example', '/a/..//evil.example', '/a/%2e%2e//evil.example', '//evil.example']) {
+    test(`does not link anywhere a stored link would leave the site: ${JSON.stringify(linkUrl)}`, async ({ page }) => {
+      await stubAnnouncement(page, { ...busy!, linkUrl, linkLabel: 'Sneaky' });
+      await gotoAndWait(page, '/');
+      await expect(banner(page)).toContainText('overwhelmed with seed requests');
+      await expect(banner(page).getByRole('link')).toHaveCount(0);
+    });
+  }
+
+  test('a lookup that stalls counts as failed, so an old banner still goes', async ({ page }) => {
+    await page.clock.install();
+    const state = { stall: false, requests: 0 };
+    await page.route('**/site-announcement', (route) => {
+      state.requests += 1;
+      if (state.stall) return; // never answered
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ announcement: busy }) });
+    });
     await gotoAndWait(page, '/');
-    await expect(banner(page)).toContainText('overwhelmed with seed requests');
-    await expect(banner(page).getByRole('link')).toHaveCount(0);
+    await expect(banner(page)).toBeVisible();
+
+    state.stall = true;
+    // The 10-minute refresh starts a lookup that is never answered...
+    await page.clock.runFor(10 * 60 * 1000 + 1000);
+    await expect.poll(() => state.requests).toBe(2);
+    await expect(banner(page)).toBeVisible();
+    // ...until its 8-second time limit, when it counts as failed.
+    await page.clock.runFor(9 * 1000);
+    await expect(banner(page)).toHaveCount(0);
+
+    // The stalled lookup was released, so the 1-minute retry asks again and recovers.
+    state.stall = false;
+    const before = state.requests;
+    await page.clock.runFor(61 * 1000);
+    await expect(banner(page)).toBeVisible();
+    expect(state.requests).toBeGreaterThan(before);
   });
 
   test('stays closed once closed, and comes back when the message changes', async ({ page }) => {

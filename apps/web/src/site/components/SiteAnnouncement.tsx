@@ -17,6 +17,8 @@ const DISMISSED_KEY = 'ogf.siteAnnouncement.dismissed';
 export const ANNOUNCEMENT_REFRESH_MS = 10 * 60 * 1000;
 // After a failed lookup, try again sooner than the normal refresh.
 const RETRY_AFTER_FAILURE_MS = 60 * 1000;
+// How long one lookup may take before it counts as failed.
+export const ANNOUNCEMENT_FETCH_TIMEOUT_MS = 8 * 1000;
 
 type CacheEntry = { fetchedAt: number; announcement: SiteAnnouncementContent | null };
 
@@ -63,7 +65,11 @@ async function loadAnnouncement(): Promise<SiteAnnouncementContent | null> {
   if (cached) return cached.announcement;
 
   if (!inFlight) {
-    inFlight = fetch(`${webApiBase}/site-announcement`)
+    // A lookup that stalls is given up on, so it fails like any other error:
+    // the old banner goes, the shared request is released and a retry follows.
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), ANNOUNCEMENT_FETCH_TIMEOUT_MS);
+    inFlight = fetch(`${webApiBase}/site-announcement`, { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`status ${response.status}`))))
       .then((data: { announcement?: unknown }) => {
         const announcement = isAnnouncement(data?.announcement) ? data.announcement : null;
@@ -71,6 +77,7 @@ async function loadAnnouncement(): Promise<SiteAnnouncementContent | null> {
         return announcement;
       })
       .finally(() => {
+        clearTimeout(deadline);
         inFlight = null;
       });
   }
@@ -99,11 +106,13 @@ const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
  * Anything else is not shown.
  */
 export function resolveAnnouncementLink(url: string, origin: string): { href: string; internal: boolean } | null {
-  if (!url || CONTROL_CHARACTERS.test(url) || url.includes('\\')) return null;
+  if (!url || CONTROL_CHARACTERS.test(url) || url.includes('\\') || url.startsWith('//')) return null;
   try {
     if (url.startsWith('/')) {
       const resolved = new URL(url, origin);
-      if (resolved.origin !== origin) return null;
+      // Dot segments can normalize to a protocol-relative path ("/a/..//host"
+      // becomes "//host"), which a browser would read as another site.
+      if (resolved.origin !== origin || resolved.pathname.startsWith('//')) return null;
       return { href: `${resolved.pathname}${resolved.search}${resolved.hash}`, internal: true };
     }
     const external = new URL(url);
