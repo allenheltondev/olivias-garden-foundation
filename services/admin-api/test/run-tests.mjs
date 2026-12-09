@@ -33,6 +33,7 @@ import {
 } from '../src/services/testimonials.mjs';
 import {
   MAX_MESSAGE_LENGTH,
+  isAllowedLink,
   saveSiteAnnouncement,
   validateSiteAnnouncementPayload
 } from '../src/services/site-announcement.mjs';
@@ -616,13 +617,27 @@ function testSiteAnnouncementValidation() {
     () => validateSiteAnnouncementPayload({ enabled: true, message: 'x'.repeat(MAX_MESSAGE_LENGTH + 1) }),
     /announcement\.message must be at most/
   );
-  for (const link_url of ['javascript:alert(1)', 'http://example.org', '//evil.example', 'data:text/html,hi', 'okra', '/\\evil']) {
+  for (const link_url of [
+    'javascript:alert(1)', 'http://example.org', '//evil.example', 'data:text/html,hi', 'okra', '/\\evil',
+    // Browsers drop tabs and newlines while parsing, turning these into "//evil.example".
+    '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '/okra\u0000',
+    'https://user:pass@example.org/', 'https://exa\tmple.org/'
+  ]) {
     assert.throws(
       () => validateSiteAnnouncementPayload({ enabled: true, message: 'Hi', link_url, link_label: 'Go' }),
       /announcement\.link_url must be a path on the site/,
       link_url
     );
   }
+  // Paths that stay on the site are kept as written, encoded characters included.
+  for (const link_url of ['/okra', '/okra?from=banner#request', '/%09/evil.example', '/donate/']) {
+    assert.ok(isAllowedLink(link_url), link_url);
+  }
+  assert.ok(isAllowedLink('https://example.org/path?x=1'));
+  // Untrimmed input is refused by the check itself; saving trims first.
+  assert.equal(isAllowedLink(' /okra'), false);
+  assert.equal(validateSiteAnnouncementPayload({ enabled: true, message: 'Hi', link_url: ' /okra ', link_label: 'Go' }).linkUrl, '/okra');
+
   assert.throws(
     () => validateSiteAnnouncementPayload({ enabled: true, message: 'Hi', link_url: '/okra' }),
     /announcement\.link_label is required/

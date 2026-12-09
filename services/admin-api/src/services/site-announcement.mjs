@@ -42,17 +42,32 @@ function trimmed(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// Stands in for the site while checking that a path stays on it.
+const TRUSTED_ORIGIN = 'https://site.invalid';
+
+// Control characters (tabs and newlines included) are refused outright:
+// browsers drop them while parsing a URL, so "/\t/host" would reach the
+// browser as "//host", another site.
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
+
 /**
- * A link is either a path on the site ("/okra") or an https address. Anything
- * else (javascript:, data:, protocol-relative "//host") is refused so the
- * banner can only send people somewhere safe.
+ * A link is either a path on the site ("/okra") or an https address. A path is
+ * parsed against a trusted origin and must resolve to that origin; anything
+ * else (javascript:, data:, http:, protocol-relative "//host", backslashes,
+ * control characters, credentials in the address) is refused so the banner
+ * can only send people somewhere safe.
  */
-function isAllowedLink(url) {
-  if (url.startsWith('/')) {
-    return !url.startsWith('//') && !url.includes('\\');
+export function isAllowedLink(url) {
+  if (typeof url !== 'string' || !url || CONTROL_CHARACTERS.test(url) || url.includes('\\')) {
+    return false;
   }
   try {
-    return new URL(url).protocol === 'https:';
+    if (url.startsWith('/')) {
+      return new URL(url, TRUSTED_ORIGIN).origin === TRUSTED_ORIGIN;
+    }
+    const external = new URL(url);
+    return external.protocol === 'https:' && Boolean(external.hostname) && !external.username && !external.password;
   } catch {
     return false;
   }

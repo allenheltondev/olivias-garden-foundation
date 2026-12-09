@@ -72,6 +72,77 @@ test.describe('site announcement', () => {
     expect(state.requests).toBe(2);
   });
 
+  test('a page left open picks up a change without navigating', async ({ page }) => {
+    await page.clock.install();
+    const state = await stubAnnouncement(page, busy);
+    await gotoAndWait(page, '/');
+    await expect(banner(page)).toBeVisible();
+
+    // Turned off in the admin app while the visitor stays on this page.
+    state.announcement = null;
+    await page.clock.runFor(11 * 60 * 1000);
+    await expect(banner(page)).toHaveCount(0);
+    expect(state.requests).toBe(2);
+
+    // Turned back on: shown at the next refresh, still without navigating.
+    state.announcement = { ...busy!, message: 'Workshops are moving indoors this weekend.' };
+    await page.clock.runFor(11 * 60 * 1000);
+    await expect(banner(page)).toContainText('moving indoors');
+    expect(state.requests).toBe(3);
+  });
+
+  test('looks again when the visitor comes back to a stale tab', async ({ page }) => {
+    await page.clock.install();
+    const state = await stubAnnouncement(page, busy);
+    await gotoAndWait(page, '/');
+    await expect(banner(page)).toBeVisible();
+
+    state.announcement = null;
+    // Age the session copy without letting the refresh timer fire.
+    await page.evaluate(() => {
+      const entry = JSON.parse(window.sessionStorage.getItem('ogf.siteAnnouncement.v1') ?? '{}');
+      entry.fetchedAt -= 11 * 60 * 1000;
+      window.sessionStorage.setItem('ogf.siteAnnouncement.v1', JSON.stringify(entry));
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(banner(page)).toHaveCount(0);
+    expect(state.requests).toBe(2);
+
+    // Focus again while the copy is fresh: no new request.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.clock.runFor(1000);
+    expect(state.requests).toBe(2);
+  });
+
+  test('a failed refresh hides an old banner, and a later one brings it back', async ({ page }) => {
+    await page.clock.install();
+    const state = await stubAnnouncement(page, busy);
+    await gotoAndWait(page, '/');
+    await expect(banner(page)).toBeVisible();
+
+    // The refresh fails while the page stays open: the banner goes rather than
+    // showing what may be out of date.
+    state.status = 500;
+    // Past the 10-minute refresh, before the 1-minute retry.
+    await page.clock.runFor(10.5 * 60 * 1000);
+    await expect(banner(page)).toHaveCount(0);
+    const afterFailure = state.requests;
+    expect(afterFailure).toBe(2);
+
+    // The API recovers: the retry shows it again, still on the same page.
+    state.status = 200;
+    await page.clock.runFor(2 * 60 * 1000);
+    await expect(banner(page)).toBeVisible();
+    expect(state.requests).toBeGreaterThan(afterFailure);
+  });
+
+  test('does not link anywhere a stored link would leave the site', async ({ page }) => {
+    await stubAnnouncement(page, { ...busy!, linkUrl: '/\t/evil.example', linkLabel: 'Sneaky' });
+    await gotoAndWait(page, '/');
+    await expect(banner(page)).toContainText('overwhelmed with seed requests');
+    await expect(banner(page).getByRole('link')).toHaveCount(0);
+  });
+
   test('stays closed once closed, and comes back when the message changes', async ({ page }) => {
     const state = await stubAnnouncement(page, busy);
     await gotoAndWait(page, '/');

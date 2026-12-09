@@ -71,7 +71,7 @@ paths:
         MCP server's set_site_announcement tool. `announcement` is null when it is switched off,
         has no message, or before the backing table has been migrated. Who saved it is never
         returned. Cached for 60 seconds; the site also keeps it for the browser session and looks
-        again after 10 minutes.
+        again after 10 minutes, even on a page left open, and when a stale tab is shown again.
       responses:
         '200':
           description: The announcement, or null

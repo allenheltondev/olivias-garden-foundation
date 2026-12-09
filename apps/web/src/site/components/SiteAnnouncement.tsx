@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { webApiBase } from '../routes';
 
 export type SiteAnnouncementContent = {
@@ -10,10 +10,13 @@ export type SiteAnnouncementContent = {
 
 // The announcement is kept for the browser session, so moving around the site
 // costs one request, not one per page. It is looked up again after this long,
-// so a long visit still picks up a change made in the admin app.
+// so a long visit still picks up a change made in the admin app, even on a page
+// that is left open.
 const CACHE_KEY = 'ogf.siteAnnouncement.v1';
 const DISMISSED_KEY = 'ogf.siteAnnouncement.dismissed';
 export const ANNOUNCEMENT_REFRESH_MS = 10 * 60 * 1000;
+// After a failed lookup, try again sooner than the normal refresh.
+const RETRY_AFTER_FAILURE_MS = 60 * 1000;
 
 type CacheEntry = { fetchedAt: number; announcement: SiteAnnouncementContent | null };
 
@@ -79,8 +82,36 @@ function dismissalKey(announcement: SiteAnnouncementContent): string {
   return JSON.stringify([announcement.message, announcement.linkUrl, announcement.linkLabel]);
 }
 
-function isSitePath(url: string): boolean {
-  return url.startsWith('/') && !url.startsWith('//');
+/** When the session copy goes stale, or null if there is no usable copy. */
+function staleAt(): number | null {
+  const cached = readCache(Date.now());
+  return cached ? cached.fetchedAt + ANNOUNCEMENT_REFRESH_MS : null;
+}
+
+// Control characters (tabs and newlines included) are refused outright: browsers
+// drop them while parsing a URL, so "/\t/host" would become "//host".
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
+
+/**
+ * Where the link may go, as checked here too (the admin API checks on save):
+ * a path that resolves to this site, opened in the app, or an https address.
+ * Anything else is not shown.
+ */
+export function resolveAnnouncementLink(url: string, origin: string): { href: string; internal: boolean } | null {
+  if (!url || CONTROL_CHARACTERS.test(url) || url.includes('\\')) return null;
+  try {
+    if (url.startsWith('/')) {
+      const resolved = new URL(url, origin);
+      if (resolved.origin !== origin) return null;
+      return { href: `${resolved.pathname}${resolved.search}${resolved.hash}`, internal: true };
+    }
+    const external = new URL(url);
+    if (external.protocol !== 'https:' || !external.hostname || external.username || external.password) return null;
+    return { href: external.href, internal: false };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -97,21 +128,73 @@ export function SiteAnnouncement({
 }) {
   const [announcement, setAnnouncement] = useState<SiteAnnouncementContent | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(() => readSession(DISMISSED_KEY));
+  const refreshRef = useRef<() => void>(() => {});
 
-  // Looked up on the first page and again on navigation; the session cache
-  // means that is a network request only once every refresh interval.
+  // One refresh routine for the life of the banner. Each run supersedes the one
+  // before (a later answer always wins), shows nothing if the lookup fails, and
+  // schedules the next look for when the session copy goes stale, so a page
+  // left open still picks up a change. Requests are shared through
+  // loadAnnouncement and the session copy, so this rarely touches the network.
   useEffect(() => {
-    let active = true;
-    loadAnnouncement()
-      .then((next) => {
-        if (active) setAnnouncement(next);
-      })
-      .catch(() => {
-        // Best effort: no banner if it can't be loaded.
-      });
-    return () => {
-      active = false;
+    let disposed = false;
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const schedule = (delayMs: number) => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        // A hidden tab waits: the visibility handler looks again when it is shown.
+        if (document.visibilityState === 'hidden') return;
+        refresh();
+      }, Math.max(1000, delayMs));
     };
+
+    const refresh = () => {
+      const run = ++latest;
+      loadAnnouncement().then(
+        (next) => {
+          if (disposed || run !== latest) return;
+          setAnnouncement(next);
+          const at = staleAt();
+          schedule(at === null ? ANNOUNCEMENT_REFRESH_MS : at - Date.now());
+        },
+        () => {
+          if (disposed || run !== latest) return;
+          // Best effort: no banner if it can't be loaded, rather than an old one.
+          setAnnouncement(null);
+          schedule(RETRY_AFTER_FAILURE_MS);
+        },
+      );
+    };
+
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'hidden') return;
+      const at = staleAt();
+      if (at === null || at <= Date.now()) refresh();
+    };
+
+    refreshRef.current = refreshIfStale;
+    refresh();
+    document.addEventListener('visibilitychange', refreshIfStale);
+    window.addEventListener('focus', refreshIfStale);
+
+    return () => {
+      disposed = true;
+      refreshRef.current = () => {};
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshIfStale);
+      window.removeEventListener('focus', refreshIfStale);
+    };
+  }, []);
+
+  // Moving to another page looks again only if the session copy is stale.
+  const firstPath = useRef(true);
+  useEffect(() => {
+    if (firstPath.current) {
+      firstPath.current = false;
+      return;
+    }
+    refreshRef.current();
   }, [pathname]);
 
   if (!announcement || dismissed === dismissalKey(announcement)) {
@@ -119,12 +202,13 @@ export function SiteAnnouncement({
   }
 
   const { message, linkUrl, linkLabel } = announcement;
+  const link = linkUrl && linkLabel ? resolveAnnouncementLink(linkUrl, window.location.origin) : null;
 
   const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!linkUrl || !isSitePath(linkUrl)) return;
+    if (!link?.internal) return;
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    onNavigate(linkUrl);
+    onNavigate(link.href);
   };
 
   const handleDismiss = () => {
@@ -138,10 +222,10 @@ export function SiteAnnouncement({
       <div className="og-site-announcement__inner">
         <p className="og-site-announcement__message">
           {message}
-          {linkUrl && linkLabel ? (
+          {link ? (
             <>
               {' '}
-              <a className="og-site-announcement__link" href={linkUrl} onClick={handleLinkClick}>
+              <a className="og-site-announcement__link" href={link.href} onClick={handleLinkClick}>
                 {linkLabel}
               </a>
             </>
