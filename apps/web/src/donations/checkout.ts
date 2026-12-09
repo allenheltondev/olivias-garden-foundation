@@ -1,5 +1,5 @@
-// Donation checkout helpers shared by the donate page and the pay-it-forward
-// ask after a seed request (#454). Both use the same web-api endpoint, the
+// Donation checkout helpers shared by the donate page, the pay-it-forward
+// ask after a seed request (#454) and seed program sponsorships (#456). Both use the same web-api endpoint, the
 // same Stripe embedded checkout, and return to /donate?session_id=... where
 // the completion is confirmed and counted.
 // The /pure entry loads Stripe.js only when getStripe() is first called.
@@ -9,7 +9,8 @@ import type { AuthSession } from '../auth/session';
 import { stripePublishableKey, webApiBase } from './config';
 
 export type DonationMode = 'one_time' | 'recurring';
-export type DonationKind = 'standard' | 'pay_it_forward';
+export type DonationKind = 'standard' | 'pay_it_forward' | 'sponsorship';
+export type SponsorType = 'individual' | 'organization';
 
 export const STANDARD_MINIMUM_CENTS = 500;
 export const PAY_IT_FORWARD_MINIMUM_CENTS = 300;
@@ -20,6 +21,11 @@ export type DonationCheckoutRequest = {
   returnUrl: string;
   kind?: DonationKind;
   seedRequestRef?: string;
+  /** Sponsorships only (#456). */
+  sponsorType?: SponsorType;
+  organizationName?: string;
+  /** Separate, explicit consent to be named publicly; never implied. */
+  publicRecognitionConsent?: boolean;
   anonymousDonation?: boolean;
   donorName?: string;
   donorEmail?: string;
@@ -37,6 +43,9 @@ export type DonationCheckoutSessionStatus = {
   status: string;
   paymentStatus: string | null;
   customerEmail: string | null;
+  /** Validated from the Stripe session's metadata; absent from older API versions. */
+  donationKind?: DonationKind;
+  amountTotalCents?: number | null;
 };
 
 let stripePromise: Promise<Stripe | null> | null = null;
@@ -94,7 +103,7 @@ export function readPendingDonation(checkoutSessionId: string): PendingDonation 
       return {
         mode: parsed.mode,
         amountCents: parsed.amountCents,
-        kind: parsed.kind === 'pay_it_forward' ? 'pay_it_forward' : 'standard',
+        kind: parsed.kind === 'pay_it_forward' || parsed.kind === 'sponsorship' ? parsed.kind : 'standard',
       };
     }
   } catch {

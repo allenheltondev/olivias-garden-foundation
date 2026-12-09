@@ -180,16 +180,27 @@ function renderSeedBudgetThresholdCrossed(detail) {
 
 function renderDonationCompleted(detail) {
   const payItForward = detail.kind === 'pay_it_forward';
-  const mode = detail.mode === 'recurring' ? 'Garden Club' : payItForward ? 'Pay it forward' : 'One-time';
+  const sponsorship = detail.kind === 'sponsorship';
+  const mode = detail.mode === 'recurring'
+    ? 'Garden Club'
+    : payItForward ? 'Pay it forward' : sponsorship ? 'Seed program sponsorship' : 'One-time';
   const amount = formatMoney(detail.amountCents, detail.currency);
   const lines = [':sunflower: New donation', `Mode: ${mode}`, `Amount: ${amount}`];
   if (payItForward) lines.push('Given right after a seed request.');
+  if (sponsorship) {
+    lines.push(`Sponsor type: ${detail.sponsorType === 'organization' ? 'Organization' : 'Individual'}`);
+    if (detail.organizationName) lines.push(`Organization: ${detail.organizationName}`);
+    // Staff-only: nothing is published from this flag; follow up before naming anyone.
+    lines.push(detail.publicRecognitionConsent === true
+      ? 'Public recognition: sponsor agreed. Confirm details with them before publishing.'
+      : 'Public recognition: not requested. Do not publish.');
+  }
   if (detail.anonymous) lines.push('Donor: Anonymous');
   if (detail.donorName) lines.push(`Donor: ${detail.donorName}`);
   if (detail.donorEmail) lines.push(`Email: ${detail.donorEmail}`);
   if (detail.dedicationName) lines.push(`Bee nameplate: ${detail.dedicationName}`);
   if (detail.tShirtPreference) lines.push(`T-shirt choice: ${detail.tShirtPreference}`);
-  lines.push('Gift includes a permanent acrylic bee placed in the garden.');
+  if (!sponsorship) lines.push('Gift includes a permanent acrylic bee placed in the garden.');
 
   const donor = detail.anonymous ? 'Anonymous donor' : (detail.donorName || detail.donorEmail || 'donor');
   return {

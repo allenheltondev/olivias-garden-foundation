@@ -20,6 +20,11 @@ scripts:
               pm.expect(response.sessionId).to.be.a("string").and.not.empty;
               pm.expect(response.status).to.be.a("string").and.not.empty;
           });
+
+          pm.test("Donation kind is one of the known kinds", function () {
+              pm.expect(["standard", "pay_it_forward", "sponsorship"]).to.include(response.donationKind);
+              pm.expect(response.amountTotalCents === null || Number.isInteger(response.amountTotalCents)).to.be.true;
+          });
       } else {
           pm.test("Error response contains message", function () {
               pm.expect(response.error).to.be.a("string").and.not.empty;

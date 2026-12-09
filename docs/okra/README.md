@@ -184,11 +184,16 @@ month) start at local midnight. It defaults to the current budget month by day.
 - Incurred cost is reported as `estimatedCents` (all estimates),
   `actual` (only packets with a recorded actual cost) and `bestKnownCents`
   (actual where recorded, estimate otherwise), which the budget uses.
-- **Net seed-associated donations** are pay-it-forward gifts (USD), one per
-  payment (duplicate rows collapse), by the day the money arrived, net of
-  refunds and Stripe fees at their current state. A refund comes off the
-  month the gift was paid. Coverage is net donations ÷ best-known incurred
-  cost; the net funding gap is cost minus net donations.
+- **Net seed program revenue** (`netDonationsCents`) is pay-it-forward gifts
+  plus seed program sponsorships (#456), in USD, one per payment (duplicate
+  rows collapse), by the day the money arrived, net of refunds and Stripe
+  fees at their current state. `netDonationsByKind` splits it into
+  `payItForwardCents` and `sponsorshipCents`, which add up to the total.
+  Ordinary one-time and Garden Club donations are not included. A refund
+  comes off the month the gift was paid. Coverage is net revenue ÷
+  best-known incurred cost; the net funding gap is cost minus net revenue.
+  This is attribution for reporting: neither kind is a restricted fund, and
+  coverage doesn't show the money was spent on mailing.
 - The budget is **gross**: it is compared with expense, never expense net of
   donations.
 - **Projection** (labelled as such):
@@ -252,3 +257,67 @@ Off by default and only turned on by an admin; there is no daily cap.
   only visible through the admin API (Admin group) and operator MCP keys, and
   keep the table's existing five-year expiry. Reports return aggregates only.
 
+
+## Seed program sponsorships (#456)
+
+Individuals and businesses can sponsor the free seed program at
+`/sponsor-seeds` (linked from `/donate` and `/partners`). Seeds stay free and a
+sponsorship never affects who can request seeds or the order requests are
+filled.
+
+- **Same payment path.** A sponsorship is a one-time donation: the same
+  web-api `POST /donations/checkout-session`, Stripe checkout, settlement,
+  receipts and refunds, with `kind: "sponsorship"`. It is stored in
+  `donation_events` with `donation_kind = 'sponsorship'`, so each gift is in
+  exactly one of sponsorship, pay-it-forward (request-associated) or ordinary,
+  and nothing is counted twice. Only paid gifts count; delayed payments wait
+  for Stripe's async result, and replays and retries change nothing (the
+  checkout is keyed by the page's Idempotency-Key and settlement is
+  conditional).
+- **Amounts.** $100, $250, $500, $1,000, $2,500 or a custom amount, none
+  preselected. Custom amounts follow the existing one-time minimum ($5).
+- **Sponsor details.** `sponsorType` (individual or organization), an optional
+  organization name (organizations only), anonymous giving, and a separate
+  `publicRecognitionConsent` that is false unless the sponsor ticks it. An
+  anonymous gift keeps no name, email, organization name or consent. The
+  consent flag is information for staff: nothing is published automatically,
+  the admin Activity notification says whether the sponsor agreed, and staff
+  confirm wording with the sponsor first. Details sit on the gift row beside
+  the donor contact details already stored, reachable only through the admin
+  API (Admin group) and operator MCP keys; reports return aggregates only.
+- **Fund treatment.** `donation_kind` is an attribution tag for reporting, not
+  a fund restriction. `donation_events` has no designation or restriction
+  column, and sponsorship does not add one: a sponsorship is general support
+  for the foundation, which intends it for the free seed program (copy says
+  "tracked as support for the free seed program ... not held as a restricted
+  fund"). If the foundation ever accepts restricted gifts, that needs its own
+  designation field and an accounting policy first. Confirm this wording
+  with whoever keeps the books.
+- **Impact estimate.** `GET /okra/sponsorship/impact[?amountCents=]` (public,
+  aggregate-only) returns estimated packets per amount from the shared packet
+  cost in the seed fulfillment settings (#455), so it follows cost changes
+  within about a minute. Conservative: the estimated card fee (2.9% + 30¢) is
+  rounded up, packets are rounded down, and a zero packet cost returns
+  `available: false` with null packets (the page then shows no numbers). It
+  is an estimate of mailing capacity, never a count of people or families.
+- **Reporting.** `GET /okra-admin/reports/sponsorships` (MCP
+  `get_sponsorship_report`, admin Finance page) gives settled sponsorship
+  gross, refunds, actual or estimated fees, net, status counts, pending delayed
+  gifts, individual vs organization, anonymous and recognition counts, backend
+  checkout completion and estimated funded packet equivalents at the current
+  packet cost, beside the request-associated and ordinary groups. Money is
+  bucketed by payment date; checkout completion is a separate cohort of
+  checkouts started in the range, each in its current state, so a checkout
+  paid after the range still counts as completed in the range it started in.
+  Start times come from the record made at checkout or, failing that, from
+  Stripe's session creation time recorded at settlement or expiry; settled
+  gifts with neither are counted (`settledGiftsWithoutStartRecord`) and left
+  out of the cohort. The fulfillment report's seed program revenue includes
+  sponsorships beside pay it forward, split by kind.
+- **Funnel analytics.** Consent-aware GA4 events `sponsorship_page_viewed`,
+  `sponsorship_amount_selected`, `sponsorship_checkout_started` and
+  `sponsorship_checkout_completed` carry amounts and sponsor type only, never
+  names, emails or organization names. They are a funnel hint; the backend's
+  settled gifts are authoritative.
+- **Deploy order.** Run web-api migration `0010` before the okra-api report is
+  used (it answers 503 until then).

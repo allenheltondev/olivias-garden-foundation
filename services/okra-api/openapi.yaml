@@ -369,6 +369,59 @@ paths:
               schema:
                 $ref: '#/components/schemas/OkraStats'
 
+  /okra/sponsorship/impact:
+    get:
+      operationId: getSponsorshipImpact
+      summary: Estimated seed packets per sponsorship amount (#456)
+      description: >-
+        Public and aggregate-only. For each preset sponsorship amount (and an
+        optional custom `amountCents`), the estimated number of seed packets it
+        could help mail: the amount less a conservatively rounded estimated
+        processing fee (2.9% + 30 cents, rounded up), divided by the shared
+        packet cost configured by admins (#455), rounded down. An estimate, not
+        a count of people or families helped. When no packet cost is set
+        (zero), `available` is false and every `estimatedPackets` is null.
+      tags:
+        - map
+      parameters:
+        - { name: amountCents, in: query, schema: { type: integer, minimum: 0, maximum: 100000000 } }
+      responses:
+        '200':
+          description: The estimates
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: "public, max-age=60, stale-while-revalidate=60"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [basis, available, costPerPacketCents, feeAssumption, presets, note]
+                properties:
+                  basis: { type: string, enum: [estimate] }
+                  available: { type: boolean }
+                  costPerPacketCents: { type: integer, nullable: true }
+                  feeAssumption: { type: object }
+                  presets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        amountCents: { type: integer }
+                        estimatedFeeCents: { type: integer }
+                        netCents: { type: integer }
+                        estimatedPackets: { type: integer, nullable: true }
+                  custom: { type: object }
+                  settingsVersion: { type: integer }
+                  note: { type: string }
+        '400':
+          description: Invalid amountCents (INVALID_AMOUNT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /okra/seed-shipments:
     get:
       operationId: getOkraSeedShipments
@@ -820,6 +873,56 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /admin/reports/sponsorships:
+    get:
+      operationId: getSponsorshipReport
+      summary: Seed program sponsorships beside other gifts (#456)
+      description: >-
+        Aggregates only. Settled sponsorship totals (gross, refunds, actual or
+        estimated fees, net), counts by status, pending delayed gifts, split by
+        individual and organization, anonymous and recognition-consent counts,
+        backend checkout completion (a cohort of checkouts started in the range,
+        in their current state, separate from payment-date money), and
+        estimated funded packet equivalents at
+        the current shared packet cost. Request-associated (pay-it-forward) and
+        ordinary gifts are reported separately; every gift is in exactly one
+        group, so `all` is their sum. Defaults to the last 12 weeks by week.
+      tags:
+        - admin
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - name: granularity
+          in: query
+          schema: { type: string, enum: [day, week, month] }
+      responses:
+        '200':
+          description: The report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [range, definitions, sponsorships, requestAssociated, ordinary, all]
+                properties:
+                  range: { type: object }
+                  definitions: { type: object }
+                  sponsorships: { type: object }
+                  requestAssociated: { type: object }
+                  ordinary: { type: object }
+                  all: { type: object }
+        '400':
+          description: Invalid range or granularity (INVALID_REPORT_RANGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Reporting tables not migrated yet (REPORT_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /admin/reports/seed-fulfillment:
     get:
       operationId: getSeedFulfillmentReport
@@ -827,7 +930,9 @@ paths:
       description: >-
         Aggregates only. Totals and day/week/month buckets for the range
         (received, fulfilled, cancelled, waitlisted; estimated and actual
-        incurred cost; net pay-it-forward donations, coverage and funding gap),
+        incurred cost; net seed program revenue, which is pay-it-forward gifts
+        plus seed program sponsorships with a `netDonationsByKind` split,
+        coverage and funding gap),
         current outstanding (committed) and waitlisted (uncommitted) cost, and
         the current budget month in the budget time zone with a labelled
         projection (formula in `definitions.projection`), remaining budget and

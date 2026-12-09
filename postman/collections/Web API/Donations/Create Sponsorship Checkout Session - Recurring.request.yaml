@@ -1,0 +1,31 @@
+$kind: http-request
+name: Create Sponsorship Checkout Session - Recurring
+description: |-
+  Sponsorships are one-time only.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1170
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-donation-checkout-negative
+body:
+  type: json
+  content: |-
+    {"mode": "recurring", "kind": "sponsorship", "sponsorType": "organization", "organizationName": "Postman Feed & Seed", "amountCents": 25000, "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("The request is rejected", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("No checkout session is returned", function () {
+          pm.expect(pm.response.json()).to.not.have.property("clientSecret");
+      });
+
+      pm.test("The error explains the problem", function () {
+          pm.expect(JSON.stringify(pm.response.json())).to.include("Sponsorships must be one-time");
+      });

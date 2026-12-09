@@ -1,0 +1,37 @@
+$kind: http-request
+name: Get Sponsorship Impact
+description: |-
+  Public estimate of seed packets per sponsorship amount (#456), from the
+  shared packet cost and a conservative fee assumption.
+method: GET
+url: '{{okraBaseUrl}}/okra/sponsorship/impact?amountCents=5000'
+order: 300
+headers:
+  - key: X-Correlation-Id
+    value: postman-okra-sponsorship-impact
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("GET /okra/sponsorship/impact returns 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Presets are the five sponsorship amounts, labelled as estimates", function () {
+          pm.expect(body.basis).to.eql("estimate");
+          pm.expect(body.presets.map((p) => p.amountCents)).to.eql([10000, 25000, 50000, 100000, 250000]);
+          pm.expect(body.note).to.include("not a count of people or families");
+      });
+
+      pm.test("Packets are whole numbers, or null when no packet cost is set", function () {
+          body.presets.concat([body.custom]).forEach((estimate) => {
+              if (body.available) {
+                  pm.expect(Number.isInteger(estimate.estimatedPackets)).to.eql(true);
+              } else {
+                  pm.expect(estimate.estimatedPackets).to.eql(null);
+              }
+          });
+          pm.expect(body.custom.amountCents).to.eql(5000);
+      });

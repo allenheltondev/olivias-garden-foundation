@@ -14,6 +14,26 @@ async function gaEvents(page: Page, eventName: string) {
 }
 
 test.describe('analytics key events', () => {
+  test('sponsorship funnel events carry amounts and the sponsor type, never names or emails', async ({ page }) => {
+    await page.route('**/sponsorship/impact**', (route) => route.fulfill({
+      status: 200,
+      json: { basis: 'estimate', available: true, presets: [] },
+    }));
+    await page.route('**/donations/checkout-session', (route) => route.fulfill({ status: 400, json: { error: 'stubbed' } }));
+    await gotoAndWait(page, '/sponsor-seeds');
+
+    await page.getByRole('radio', { name: /\$250/ }).check();
+    await page.getByRole('radio', { name: 'A business or organization' }).check();
+    await page.getByLabel('Organization name (optional)').fill('Acme Feed & Seed');
+    await page.getByLabel('Email for your receipt (optional)').fill('sam@example.com');
+    await page.getByRole('button', { name: 'Continue to secure checkout' }).click();
+
+    await expect.poll(async () => (await gaEvents(page, 'sponsorship_checkout_started')).length).toBe(1);
+    expect((await gaEvents(page, 'sponsorship_page_viewed')).length).toBe(1);
+    expect((await gaEvents(page, 'sponsorship_amount_selected'))[0]).toEqual({ value: 250, currency: 'USD', amount_choice: 'preset' });
+    expect((await gaEvents(page, 'sponsorship_checkout_started'))[0]).toEqual({ value: 250, currency: 'USD', sponsor_type: 'organization', anonymous: false });
+  });
+
   test('newsletter signup sends newsletter_signup with its source and no email', async ({ page }) => {
     await page.route(/\/newsletter$/, (route) => route.fulfill({ status: 200, json: { ok: true } }));
     await gotoAndWait(page, '/');

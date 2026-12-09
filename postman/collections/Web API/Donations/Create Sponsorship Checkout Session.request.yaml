@@ -1,0 +1,48 @@
+$kind: http-request
+name: Create Sponsorship Checkout Session
+description: |-
+  Seed program sponsorship (#456): the same one-time Stripe checkout as any donation, tagged as a
+  sponsorship. Recognition consent is separate and defaults to off.
+method: POST
+url: '{{webBaseUrl}}/donations/checkout-session'
+order: 1175
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-donation-sponsorship
+  - key: Idempotency-Key
+    value: postman-sponsorship-attempt-0001
+body:
+  type: json
+  content: |-
+    {
+      "mode": "one_time",
+      "kind": "sponsorship",
+      "sponsorType": "organization",
+      "organizationName": "Postman Feed & Seed",
+      "publicRecognitionConsent": false,
+      "amountCents": 25000,
+      "returnUrl": "https://oliviasgarden.org/donate?session_id={CHECKOUT_SESSION_ID}",
+      "donorName": "Postman Sponsor",
+      "donorEmail": "sponsor@example.com"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 or 503 when Stripe is not configured", function () {
+          pm.expect([200, 503]).to.include(pm.response.code);
+      });
+
+      if (pm.response.code === 200) {
+          const response = pm.response.json();
+          pm.test("Response contains Stripe checkout details", function () {
+              pm.expect(response.clientSecret).to.be.a("string").and.not.empty;
+              pm.expect(response.checkoutSessionId).to.be.a("string").and.not.empty;
+          });
+      } else {
+          pm.test("503 includes error payload", function () {
+              pm.expect(pm.response.json().error).to.be.a("string").and.not.empty;
+          });
+      }

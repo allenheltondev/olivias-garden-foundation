@@ -1,0 +1,58 @@
+$kind: http-request
+name: Get Sponsorship Report
+description: |-
+  Seed program sponsorships (#456) apart from gifts after seed requests and
+  ordinary donations. Checks the shape, that the three groups add up to the
+  total (no double counting), and that no personal details come back.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/sponsorships?from=2026-11-01&to=2026-12-31&granularity=month'
+order: 5000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-sponsorship-report
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Sponsorship totals are separate from other gifts", function () {
+          pm.expect(body.sponsorships.settledGifts).to.be.a("number");
+          pm.expect(body.sponsorships.netCents).to.be.a("number");
+          pm.expect(body.sponsorships.fees).to.have.property("estimatedCents");
+          pm.expect(body.requestAssociated.settledGifts).to.be.a("number");
+          pm.expect(body.ordinary.settledGifts).to.be.a("number");
+      });
+
+      pm.test("Each gift is in exactly one group", function () {
+          pm.expect(body.sponsorships.grossCents + body.requestAssociated.grossCents + body.ordinary.grossCents)
+              .to.eql(body.all.grossCents);
+          pm.expect(body.sponsorships.netCents + body.requestAssociated.netCents + body.ordinary.netCents)
+              .to.eql(body.all.netCents);
+      });
+
+      pm.test("Funded packets are labelled as an estimate", function () {
+          pm.expect(body.sponsorships.impactBasis.basis).to.eql("estimate");
+          const packets = body.sponsorships.estimatedFundedPackets;
+          pm.expect(packets === null || Number.isInteger(packets)).to.eql(true);
+      });
+
+      pm.test("Checkout funnel is a started-in-range cohort", function () {
+          const funnel = body.sponsorships.funnel;
+          pm.expect(funnel.basis).to.eql("started-in-range cohort, current state");
+          ["checkoutsStarted", "checkoutsCompleted", "checkoutsPending", "settledGiftsWithoutStartRecord"].forEach(function (key) {
+              pm.expect(Number.isInteger(funnel[key]), key).to.eql(true);
+          });
+          pm.expect(funnel.checkoutsCompleted + funnel.checkoutsPending).to.be.at.most(funnel.checkoutsStarted);
+          if (funnel.checkoutsStarted === 0) pm.expect(funnel.checkoutCompletionRate).to.eql(null);
+      });
+
+      pm.test("No personal details are returned", function () {
+          pm.expect(JSON.stringify(body)).to.not.match(/@|organizationName|donor_email/);
+      });

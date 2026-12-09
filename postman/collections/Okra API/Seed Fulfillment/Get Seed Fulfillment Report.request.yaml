@@ -68,6 +68,22 @@ scripts:
           }
       });
 
+      pm.test("Seed program revenue splits into pay it forward and sponsorships", function () {
+          [body.totals, body.budget].forEach(function (scope) {
+              if (scope.netDonationsCents === null) {
+                  pm.expect(scope.netDonationsByKind).to.eql(null);
+                  return;
+              }
+              pm.expect(scope.netDonationsByKind).to.have.all.keys("payItForwardCents", "sponsorshipCents");
+              pm.expect(scope.netDonationsByKind.payItForwardCents + scope.netDonationsByKind.sponsorshipCents)
+                  .to.eql(scope.netDonationsCents);
+          });
+          if (body.totals.netDonationsCents !== null) {
+              pm.expect(body.totals.netFundingGapCents)
+                  .to.eql(body.totals.incurred.bestKnownCents - body.totals.netDonationsCents);
+          }
+      });
+
       pm.test("No personal details", function () {
           pm.expect(pm.response.text()).to.not.match(/@|sr_[A-Za-z0-9_-]{24}\./);
       });

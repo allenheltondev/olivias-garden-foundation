@@ -10,7 +10,7 @@ export function okraApiUrl(path: string) {
   return `${trimmedBase}${normalizedPath}`;
 }
 
-export function okraMapUrl(path: '' | '/stats' | '/seed-shipments' = '') {
+export function okraMapUrl(path: '' | '/stats' | '/seed-shipments' | '/sponsorship/impact' = '') {
   return `${trimmedBase}${publicMapPrefix}${path}`;
 }
 

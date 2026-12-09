@@ -23,10 +23,14 @@
  *   done, or for older requests the settings version in effect at handledAt.
  *   Outstanding and projected costs use the current packet cost: they are
  *   estimates of money not yet spent.
- * - Seed-associated donations are pay-it-forward gifts, counted once per
+ * - Seed program revenue is pay-it-forward gifts plus seed program
+ *   sponsorships (#456), reported together and by kind, counted once per
  *   payment (duplicate rows collapse on the payment), by the day the money
  *   arrived, net of refunds and Stripe fees at their current state. A refund
  *   comes off the month the gift was paid in, not the month it was refunded.
+ *   It is attribution for reporting: neither kind is a restricted fund, and
+ *   coverage is not proof the money was spent on mailing. Ordinary donations
+ *   (one-time and Garden Club) are left out.
  * - The budget is a gross expense budget: it is compared with expense, never
  *   with expense net of donations. The net funding gap is reported beside it.
  */
@@ -66,9 +70,9 @@ export const DEFINITIONS = {
   waitlisted: 'Requests on the waitlist right now. Not committed: their cost is shown separately and kept out of committed and projected expense.',
   incurred: 'Estimated cost of the mailed packets fulfilled in the range. bestKnownCents uses the actual cost recorded for a packet where there is one and the estimate otherwise; estimatedCents is the estimate for every packet; actual covers only packets with a recorded cost.',
   costEstimate: 'The packet cost is an estimate (postage plus packaging), not an accounting fact. Each fulfilled packet keeps the estimate in effect when it was marked done, so changing the cost never rewrites past months.',
-  netDonations: 'Pay-it-forward gifts paid in the range (USD), counted once per payment: gross minus refunds minus Stripe fees (actual where recorded, estimated otherwise). Refunds come off the period the gift was paid in.',
-  revenueCoverageRate: 'Net seed-associated donations divided by best-known incurred fulfillment cost. Null when nothing was incurred.',
-  netFundingGapCents: 'Best-known incurred fulfillment cost minus net seed-associated donations. Negative means donations covered more than the cost.',
+  netDonations: 'Seed program revenue paid in the range (USD): pay-it-forward gifts plus seed program sponsorships, each counted once per payment, gross minus refunds minus Stripe fees (actual where recorded, estimated otherwise). netDonationsByKind splits it into payItForwardCents and sponsorshipCents, which add up to netDonationsCents. Ordinary donations (one-time and Garden Club) are not included. Refunds come off the period the gift was paid in. Attribution for reporting, not a restricted fund.',
+  revenueCoverageRate: 'Net seed program revenue (pay it forward plus sponsorships) divided by best-known incurred fulfillment cost. Null when nothing was incurred. A ratio for sustainability, not proof the money was spent on mailing.',
+  netFundingGapCents: 'Best-known incurred fulfillment cost minus net seed program revenue (pay it forward plus sponsorships). Negative means that revenue covered more than the cost.',
   budget: 'An optional gross monthly expense budget for mailing, on calendar months in the budget time zone. Compared with expense, not with expense net of donations. Crossing a threshold sends an alert; it never blocks requests or turns the waitlist on.',
   committedCents: 'Incurred this budget month plus the outstanding committed cost (open mailed requests at the current packet cost).',
   projection: FORECAST_FORMULA,
@@ -159,6 +163,14 @@ function round1(value) {
 
 function netOf(donations) {
   return donations ? moneyOf(donations).netCents : null;
+}
+
+/** Seed program revenue split by kind; the two add up to netOf(donations). */
+function netByKind(donations) {
+  if (!donations) return null;
+  const sponsorship = donations.filter((gift) => gift.kind === 'sponsorship');
+  const payItForward = donations.filter((gift) => gift.kind !== 'sponsorship');
+  return { payItForwardCents: moneyOf(payItForward).netCents, sponsorshipCents: moneyOf(sponsorship).netCents };
 }
 
 /**
@@ -257,6 +269,7 @@ export function buildBudgetStatus({ requests, settings, versions, donations, now
       ? { committed: ratio(committedCents, budgetCents), projected: ratio(projectedEndOfMonthCents, budgetCents) }
       : null,
     netDonationsCents,
+    netDonationsByKind: netByKind(monthDonations),
     netFundingGap: netDonationsCents === null
       ? null
       : {
@@ -353,6 +366,7 @@ export function buildSeedFulfillmentReport({ range, requests, settings, versions
       releasedFromWaitlist: subset.released.length,
       incurred: costs,
       netDonationsCents,
+      netDonationsByKind: netByKind(subset.donations),
       revenueCoverageRate: netDonationsCents === null ? null : ratio(netDonationsCents, costs.bestKnownCents),
       netFundingGapCents: netDonationsCents === null ? null : costs.bestKnownCents - netDonationsCents
     };
@@ -449,7 +463,8 @@ export async function loadFulfillmentRequests() {
 }
 
 /**
- * Settled pay-it-forward gifts paid in [from, to), one row per payment.
+ * Settled seed program gifts (pay it forward and sponsorships) paid in
+ * [from, to), one row per payment, each with its kind.
  * Returns null (logged) when the shared database or its reporting columns
  * aren't reachable, so the rest of the report still loads.
  */
@@ -460,10 +475,10 @@ export async function loadSeedDonations({ from, to }, makeDbClient = createDbCli
     await client.connect();
     const { rows } = await client.query(
       `select distinct on (coalesce(stripe_payment_intent_id, stripe_checkout_session_id, id::text))
-              seed_request_ref, stripe_checkout_session_id, payment_status, amount_cents,
+              donation_kind, seed_request_ref, stripe_checkout_session_id, payment_status, amount_cents,
               refunded_amount_cents, stripe_fee_cents, paid_at, null as donor_key
          from donation_events
-        where donation_kind = 'pay_it_forward'
+        where donation_kind in ('pay_it_forward', 'sponsorship')
           and payment_status in ('paid', 'refunded')
           and lower(currency) = 'usd'
           and paid_at >= $1
@@ -471,7 +486,7 @@ export async function loadSeedDonations({ from, to }, makeDbClient = createDbCli
         order by coalesce(stripe_payment_intent_id, stripe_checkout_session_id, id::text), received_at desc`,
       [from, to]
     );
-    return rows.map(toGift);
+    return rows.map((row) => ({ ...toGift(row), kind: row.donation_kind }));
   } catch (error) {
     console.warn(JSON.stringify({
       level: 'warn',

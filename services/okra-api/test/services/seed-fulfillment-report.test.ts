@@ -159,6 +159,43 @@ describe('buildBudgetStatus', () => {
     expect(pricier.outstandingCommitted.estimatedCents).toBe(4 * 157);
   });
 
+  it('counts sponsorships as seed program revenue beside pay it forward, by kind, without moving the gross budget', () => {
+    const mixed = [
+      ...donations.map((g) => ({ ...g, kind: 'pay_it_forward' })),
+      // A sponsorship this month, and one paid then partly refunded.
+      { ...gift('2026-12-06T15:00:00Z', 10_000, { feeCents: 320 }), kind: 'sponsorship' },
+      { ...gift('2026-12-07T15:00:00Z', 25_000, { refundedAmountCents: 5_000, feeCents: 755 }), kind: 'sponsorship' },
+      // Prior month: no carryover.
+      { ...gift('2026-11-29T15:00:00Z', 50_000, { feeCents: 1_480 }), kind: 'sponsorship' },
+    ];
+    const withSponsors = buildBudgetStatus({ requests: scenario(), settings: settings(), versions, donations: mixed, now: NOW });
+    const payItForwardOnly = buildBudgetStatus({ requests: scenario(), settings: settings(), versions, donations, now: NOW });
+
+    const sponsorshipNet = (10_000 - 320) + (25_000 - 5_000 - 755);
+    expect(withSponsors.netDonationsByKind).toEqual({ payItForwardCents: payItForwardOnly.netDonationsCents, sponsorshipCents: sponsorshipNet });
+    expect(withSponsors.netDonationsCents).toBe(payItForwardOnly.netDonationsCents + sponsorshipNet);
+    expect(withSponsors.netFundingGap.projectedCents).toBe(payItForwardOnly.netFundingGap.projectedCents - sponsorshipNet);
+    // The budget is gross expense: revenue never moves committed, projected or the thresholds.
+    expect(withSponsors.committedCents).toBe(payItForwardOnly.committedCents);
+    expect(withSponsors.projection.projectedEndOfMonthCents).toBe(payItForwardOnly.projection.projectedEndOfMonthCents);
+    expect(withSponsors.thresholds).toEqual(payItForwardOnly.thresholds);
+
+    const range = resolveFulfillmentRange({ from: '2026-12-01', to: '2026-12-11', granularity: 'day' }, TZ, NOW);
+    const report = buildSeedFulfillmentReport({ range, requests: scenario(), settings: settings(), versions, donations: mixed, now: NOW });
+    expect(report.totals.netDonationsByKind.sponsorshipCents).toBe(sponsorshipNet);
+    expect(report.totals.netDonationsByKind.payItForwardCents + report.totals.netDonationsByKind.sponsorshipCents)
+      .toBe(report.totals.netDonationsCents);
+    expect(report.totals.netFundingGapCents).toBe(report.totals.incurred.bestKnownCents - report.totals.netDonationsCents);
+    const sum = (key: 'payItForwardCents' | 'sponsorshipCents') =>
+      report.buckets.reduce((total: number, b: any) => total + b.netDonationsByKind[key], 0);
+    expect(sum('sponsorshipCents')).toBe(sponsorshipNet);
+    expect(sum('payItForwardCents')).toBe(report.totals.netDonationsByKind.payItForwardCents);
+  });
+
+  it('has no by-kind split when donations are unavailable', () => {
+    expect(buildBudgetStatus({ requests: scenario(), settings: settings(), versions, donations: null, now: NOW }).netDonationsByKind).toBeNull();
+  });
+
   it('reports donations as unavailable rather than as zero', () => {
     const offline = buildBudgetStatus({ requests: scenario(), settings: settings(), versions, donations: null, now: NOW });
     expect(offline.netDonationsCents).toBeNull();
@@ -324,13 +361,17 @@ describe('buildSeedFulfillmentReport', () => {
 });
 
 describe('loadSeedDonations', () => {
-  it('collapses duplicate rows to one per payment and reads only USD pay-it-forward gifts', async () => {
-    const query = vi.fn().mockResolvedValue({ rows: [] });
+  it('collapses duplicate rows to one per payment and reads only USD pay-it-forward gifts and sponsorships, with their kind', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [
+      { donation_kind: 'sponsorship', payment_status: 'paid', amount_cents: 10_000, refunded_amount_cents: 0, stripe_fee_cents: 320, paid_at: new Date('2026-12-02T00:00:00Z') },
+    ] });
     const end = vi.fn();
-    await loadSeedDonations({ from: new Date('2026-12-01'), to: new Date('2027-01-01') }, async () => ({ connect: vi.fn(), query, end }));
+    const gifts = await loadSeedDonations({ from: new Date('2026-12-01'), to: new Date('2027-01-01') }, async () => ({ connect: vi.fn(), query, end }));
     const sql = query.mock.calls[0][0];
     expect(sql).toMatch(/distinct on \(coalesce\(stripe_payment_intent_id, stripe_checkout_session_id, id::text\)\)/);
-    expect(sql).toMatch(/donation_kind = 'pay_it_forward'/);
+    expect(sql).toMatch(/donation_kind in \('pay_it_forward', 'sponsorship'\)/);
+    expect(sql).not.toMatch(/one_time|recurring|garden/i);
+    expect(gifts).toEqual([expect.objectContaining({ kind: 'sponsorship', amountCents: 10_000, feeCents: 320 })]);
     expect(sql).toMatch(/lower\(currency\) = 'usd'/);
     expect(end).toHaveBeenCalled();
   });

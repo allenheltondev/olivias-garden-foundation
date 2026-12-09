@@ -75,12 +75,35 @@ export function registerReportTools(r, { backends, logger }) {
   );
 
   r.register(
+    'get_sponsorship_report',
+    {
+      title: 'Get sponsorship report',
+      description: 'Seed program sponsorships (#456), kept apart from request-associated (pay-it-forward) gifts and ordinary donations so nothing is counted twice: ' +
+        'settled sponsorship gross, refunds, fees (actual where recorded, estimated otherwise, labelled) and net; counts by status and pending delayed gifts; ' +
+        'individual vs organization; anonymous and public-recognition-consent counts; backend checkout completion (a cohort of checkouts started in the range, ' +
+        'in their current state, separate from payment-date money); and estimated funded packet equivalents at ' +
+        'the current shared packet cost (an estimate of mailing capacity, not people or families helped; null when no cost is set). Sponsorship is a reporting ' +
+        'category, not a restricted fund. Aggregates only: no names, emails or organization names. Defaults to the last 12 weeks by week.',
+      inputSchema: z.object({
+        from: day.optional(),
+        to: day.optional().describe('Exclusive end of the range, YYYY-MM-DD (or a full ISO time).'),
+        granularity: z.enum(['day', 'week', 'month']).optional()
+      }),
+      annotations: READ
+    },
+    guarded(async ({ from, to, granularity }) =>
+      backends.request('okra', { path: '/reports/sponsorships', query: { from, to, granularity } }), logger),
+    { backends, services: ['okra'] }
+  );
+
+  r.register(
     'get_seed_fulfillment_report',
     {
       title: 'Get seed fulfillment report',
       description: 'Seed mailing costs and budget: requests received, fulfilled, cancelled and waitlisted in the range, by day, week or month; ' +
         'estimated incurred fulfillment cost (actual cost where recorded, labelled), outstanding committed cost (open mailed requests) and ' +
-        'waitlisted cost kept separate as uncommitted; net seed-associated (pay-it-forward) donations, revenue coverage and net funding gap. ' +
+        'waitlisted cost kept separate as uncommitted; net seed program revenue (pay-it-forward gifts plus seed program sponsorships, ' +
+        'split in netDonationsByKind; ordinary donations excluded; attribution, not a restricted fund), revenue coverage and net funding gap. ' +
         'budget covers the current budget month in its time zone: the optional gross monthly budget (null when unset), committed and ' +
         'projected end-of-month expense (a labelled projection from elapsed days and this month\'s demand; formula included), ' +
         'remaining budget and each alert threshold with the basis that crossed it. Packet costs are estimates, not accounting figures. ' +

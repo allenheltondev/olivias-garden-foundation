@@ -13,6 +13,7 @@ import { Button, Card, EmptyState, FormFeedback, PageHeading } from '@olivias/ui
 import { getFinanceRevenue, type FinanceBucket, type FinanceRevenueResponse } from '../api';
 import type { AdminSession } from '../auth/session';
 import { PayItForwardReport } from './PayItForwardReport';
+import { SponsorshipReport } from './SponsorshipReport';
 import { SeedFulfillmentReport } from './SeedFulfillmentReport';
 
 export interface FinancePageProps {
@@ -236,6 +237,7 @@ export function FinancePage({ session }: FinancePageProps) {
       </Card>
 
       <PayItForwardReport accessToken={session.accessToken} from={from} to={to} granularity={activeGranularity} />
+      <SponsorshipReport accessToken={session.accessToken} from={from} to={to} granularity={activeGranularity} />
       <SeedFulfillmentReport accessToken={session.accessToken} from={from} to={to} granularity={activeGranularity} />
     </section>
   );

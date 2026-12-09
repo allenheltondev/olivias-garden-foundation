@@ -47,6 +47,7 @@ import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
 import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
 import { getDonationRefKey, issueDonationRef } from '../services/donation-ref.mjs';
 import { getCurrentSettings } from '../services/seed-fulfillment-settings.mjs';
+import { MAX_ESTIMATE_AMOUNT_CENTS, buildSponsorshipImpact } from '../services/sponsorship-impact.mjs';
 
 const seedRequestIdempotencyPersistence = new DynamoDBPersistenceLayer({
   tableName: process.env.SEED_REQUESTS_TABLE_NAME ?? '',
@@ -589,6 +590,40 @@ app.get('/stats', async () => {
     return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
   } finally {
     await client.end();
+  }
+});
+
+// Seed program sponsorship impact (#456): estimated packets per sponsorship
+// amount from the shared fulfillment cost. Public, aggregate-only: no donor
+// or request data, just the configured packet cost and arithmetic on it.
+app.get('/sponsorship/impact', async ({ event }) => {
+  const raw = event?.queryStringParameters?.amountCents;
+  let custom = null;
+  if (raw !== undefined && raw !== '') {
+    if (!/^[0-9]+$/.test(String(raw)) || Number(raw) > MAX_ESTIMATE_AMOUNT_CENTS) {
+      return errorResponse(400, 'INVALID_AMOUNT', `amountCents must be a whole number from 0 to ${MAX_ESTIMATE_AMOUNT_CENTS}`);
+    }
+    custom = Number(raw);
+  }
+  try {
+    const settings = await getCurrentSettings();
+    return new Response(JSON.stringify(buildSponsorshipImpact(settings, custom)), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        // Short, so a cost change reaches the page within minutes.
+        'cache-control': 'public, max-age=60, stale-while-revalidate=60',
+        ...corsHeaders
+      }
+    });
+  } catch (err) {
+    console.error(JSON.stringify({
+      level: 'error',
+      message: err instanceof Error ? err.message : String(err),
+      errorName: err instanceof Error ? err.name : 'UnknownError',
+      endpoint: 'GET /okra/sponsorship/impact'
+    }));
+    return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
   }
 });
 

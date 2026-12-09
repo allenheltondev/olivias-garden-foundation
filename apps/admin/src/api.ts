@@ -710,6 +710,52 @@ export async function getPayItForwardReport(
   return requestJson<PayItForwardReport>(url, accessToken);
 }
 
+// --- Seed program sponsorships (#456) ---
+
+export interface SponsorshipGroupMoney extends PayItForwardMoney {
+  gifts: { pending: number; failed: number; paid: number; refunded: number };
+  pending: { gifts: number; amountCents: number };
+}
+
+export interface SponsorshipReport {
+  range: { from: string; to: string; granularity: 'day' | 'week' | 'month' };
+  definitions: Record<string, string>;
+  sponsorships: SponsorshipGroupMoney & {
+    /** Net divided by the current packet cost, rounded down; null when no cost is set. An estimate. */
+    estimatedFundedPackets: number | null;
+    impactBasis: { basis: 'estimate'; costPerPacketCents: number | null; settingsVersion: number | null; note: string };
+    byType: Record<'individual' | 'organization', { settledGifts: number; grossCents: number; netCents: number }>;
+    anonymousGifts: number;
+    recognitionConsentGifts: number;
+    funnel: {
+      basis: string;
+      checkoutsStarted: number;
+      checkoutsCompleted: number;
+      checkoutsPending: number;
+      checkoutCompletionRate: number | null;
+      settledGiftsWithoutStartRecord: number;
+    };
+    buckets: Array<PayItForwardMoney & { periodStart: string; estimatedFundedPackets: number | null }>;
+  };
+  requestAssociated: SponsorshipGroupMoney;
+  ordinary: SponsorshipGroupMoney;
+  all: { settledGifts: number; grossCents: number; refundedCents: number; netCents: number };
+}
+
+/** Aggregates for seed program sponsorships beside other gifts (#456); okra admin API. */
+export async function getSponsorshipReport(
+  accessToken: string,
+  options: { from?: string; to?: string; granularity?: 'day' | 'week' | 'month' } = {}
+): Promise<SponsorshipReport> {
+  const params = new URLSearchParams();
+  if (options.from) params.set('from', options.from);
+  if (options.to) params.set('to', options.to);
+  if (options.granularity) params.set('granularity', options.granularity);
+  const search = params.toString();
+  const url = `${getOkraAdminApiBaseUrl()}/reports/sponsorships${search ? `?${search}` : ''}`;
+  return requestJson<SponsorshipReport>(url, accessToken);
+}
+
 // --- Seed fulfillment costs, budget and waitlist (#455) ---
 
 export interface SeedFulfillmentSettings {
@@ -781,8 +827,15 @@ export interface SeedFulfillmentTotals {
   releasedFromWaitlist: number;
   incurred: SeedFulfillmentCosts;
   netDonationsCents: number | null;
+  netDonationsByKind: SeedProgramRevenueByKind | null;
   revenueCoverageRate: number | null;
   netFundingGapCents: number | null;
+}
+
+/** Net seed program revenue split by kind; the two add up to netDonationsCents. */
+export interface SeedProgramRevenueByKind {
+  payItForwardCents: number;
+  sponsorshipCents: number;
 }
 
 export interface SeedBudgetThreshold {
@@ -817,6 +870,7 @@ export interface SeedBudgetStatus {
   remainingBudget: { afterCommittedCents: number; afterProjectedCents: number } | null;
   percentOfBudget: { committed: number | null; projected: number | null } | null;
   netDonationsCents: number | null;
+  netDonationsByKind: SeedProgramRevenueByKind | null;
   netFundingGap: { incurredCents: number; committedCents: number; projectedCents: number } | null;
   thresholds: SeedBudgetThreshold[];
 }
