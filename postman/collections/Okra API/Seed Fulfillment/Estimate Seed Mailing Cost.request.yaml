@@ -1,0 +1,27 @@
+$kind: http-request
+name: Estimate Seed Mailing Cost
+description: The shared cost calculation (#455) for N packets, in integer cents.
+method: GET
+url: '{{okraAdminBaseUrl}}/reports/seed-fulfillment/estimate?packets=10'
+order: 4000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-estimate
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Total is packets times the packet cost, labelled an estimate", function () {
+          const body = pm.response.json();
+          pm.expect(body.basis).to.eql("estimate");
+          pm.expect(body.packets).to.eql(10);
+          pm.expect(body.costPerPacketCents).to.eql(body.postageCents + body.packagingCents);
+          pm.expect(body.totalCents).to.eql(10 * body.costPerPacketCents);
+          pm.expect(body.settingsVersion).to.be.a("number");
+      });

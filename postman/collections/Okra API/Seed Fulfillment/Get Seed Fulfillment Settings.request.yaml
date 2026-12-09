@@ -1,0 +1,52 @@
+$kind: http-request
+name: Get Seed Fulfillment Settings
+description: |-
+  The packet cost, optional monthly budget, alert thresholds and waitlist
+  switch (#455), with the change history. Saves a no-op update body for the
+  next request, so the contract test never changes real settings.
+method: GET
+url: '{{okraAdminBaseUrl}}/settings/seed-fulfillment'
+order: 6000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-settings
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+      const s = body.settings;
+
+      pm.test("Settings carry integer cents, an explicit time zone and thresholds", function () {
+          ["version", "postageCents", "packagingCents", "costPerPacketCents"].forEach(function (key) {
+              pm.expect(Number.isInteger(s[key]), key).to.eql(true);
+              pm.expect(s[key], key).to.be.at.least(0);
+          });
+          pm.expect(s.costPerPacketCents).to.eql(s.postageCents + s.packagingCents);
+          pm.expect(s.costBasis).to.eql("estimate");
+          pm.expect(s.monthlyBudgetCents === null || Number.isInteger(s.monthlyBudgetCents)).to.eql(true);
+          pm.expect(s.budgetTimeZone).to.be.a("string");
+          pm.expect(s.alertThresholdsPercent).to.be.an("array");
+          pm.expect(s.waitlistEnabled).to.be.a("boolean");
+      });
+
+      pm.test("History lists every version, newest first, ending with the defaults", function () {
+          pm.expect(body.history[0].version).to.eql(s.version);
+          pm.expect(body.history[body.history.length - 1].version).to.eql(0);
+      });
+
+      pm.collectionVariables.set("seedFulfillmentNoopBody", JSON.stringify({
+          expected_version: s.version,
+          postage_cents: s.postageCents,
+          packaging_cents: s.packagingCents,
+          monthly_budget_cents: s.monthlyBudgetCents,
+          budget_time_zone: s.budgetTimeZone,
+          alert_thresholds_percent: s.alertThresholdsPercent,
+          waitlist_enabled: s.waitlistEnabled
+      }));

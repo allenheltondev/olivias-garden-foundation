@@ -1,0 +1,29 @@
+$kind: http-request
+name: Update Seed Fulfillment Settings - Negative Amount
+description: Money is nonnegative integer cents; anything else is a 400 and nothing is saved.
+method: PUT
+url: '{{okraAdminBaseUrl}}/settings/seed-fulfillment'
+order: 8000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-fulfillment-settings-invalid
+body:
+  mode: raw
+  raw: '{ "expected_version": 0, "postage_cents": -82 }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error names the problem", function () {
+          const body = pm.response.json();
+          pm.expect(body.error.code).to.eql("INVALID_SETTINGS");
+          pm.expect(body.error.message).to.include("postage_cents");
+      });

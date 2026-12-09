@@ -9,6 +9,7 @@ import {
   upsertSeedShipmentPin,
 } from './seed-shipment-pins.mjs';
 import { normalizeAddress } from './normalize-text.mjs';
+import { costPerPacketCents, getCurrentSettings } from './seed-fulfillment-settings.mjs';
 
 /**
  * Admin-side seed request lifecycle:
@@ -17,6 +18,18 @@ import { normalizeAddress } from './normalize-text.mjs';
  *   open ──cancelled─▶ cancelled (no packet counted, no pin)
  *   handled ──open──▶ open      (undo: un-counts the packet, hides the pin)
  *   cancelled ──open─▶ open     (reopen)
+ *
+ * With the optional waitlist (#455) on, new mailed requests start in
+ * `waitlisted` instead of `open`:
+ *
+ *   waitlisted ──release──▶ open       (admin releases the oldest first, FIFO)
+ *   waitlisted ──cancelled─▶ cancelled
+ *   cancelled ──open──▶ waitlisted     (reopening one cancelled from the
+ *                                       waitlist puts it back in its place)
+ *
+ * A waitlisted request is not committed: it can't be marked done until it is
+ * released. Turning the waitlist off only stops new requests joining it;
+ * everyone already on it stays, in order, until released or cancelled.
  *
  * DynamoDB holds the transactional truth. The public map pin lives in
  * Postgres, so the two can't commit together. Instead every change to a
@@ -28,7 +41,8 @@ import { normalizeAddress } from './normalize-text.mjs';
  * pin that a later undo hid.
  */
 
-export const SEED_REQUEST_STATUSES = ['open', 'handled', 'cancelled'];
+export const SEED_REQUEST_STATUSES = ['open', 'handled', 'cancelled', 'waitlisted'];
+export const MAX_WAITLIST_RELEASE = 100;
 export const SEED_PACKETS_SENT_COUNTER_KEY = 'stats#seed-packets-sent';
 
 const PIN_WRITE_ATTEMPTS = 3;
@@ -74,7 +88,9 @@ function versionOf(item) {
 
 function isRequestRecord(item) {
   const requestId = String(item.requestId ?? '');
-  return Boolean(item.createdAt) && !requestId.startsWith('stats#') && !requestId.startsWith('ratelimit#');
+  // Counters, rate limits, settings and alert records share the table under
+  // `prefix#...` keys; requests are UUIDs.
+  return Boolean(item.createdAt) && !requestId.includes('#');
 }
 
 function sortKeyFor(status, item) {
@@ -109,6 +125,12 @@ function toQueueItem(item) {
     showOnMap: item.showOnMap === true,
     pinVisibility: pinVisibility(item),
     statusVersion: versionOf(item),
+    waitlistedAt: item.waitlistedAt ?? null,
+    releasedFromWaitlistAt: item.releasedFromWaitlistAt ?? null,
+    // Mailing cost snapshotted when the request was marked done (#455): the
+    // estimate in effect then, and the actual cost if one was recorded.
+    estimatedCostCents: item.estimatedCostCents ?? null,
+    actualCostCents: item.actualCostCents ?? null,
   };
 }
 
@@ -319,16 +341,39 @@ function requireStatus(current, allowed, message) {
   }
 }
 
-/** open → handled */
-export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation) {
+/**
+ * open → handled. A mailed request keeps the packet cost estimate in effect
+ * now (and its settings version), so later cost changes don't rewrite it,
+ * plus the actual cost if the admin recorded one.
+ */
+export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation, { actualCostCents } = {}) {
   const current = await requireSeedRequest(requestId);
+  if (statusOf(current) === 'waitlisted') {
+    throw new SeedRequestTransitionError('INVALID_STATE', 'Release this request from the waitlist before marking it done');
+  }
   requireStatus(current, ['open'], 'Seed request is already handled or cancelled');
 
   const handledAt = new Date().toISOString();
+  const mailed = current.fulfillmentMethod === 'mail';
+  const settings = mailed ? await getCurrentSettings() : null;
+  const costSet = mailed ? ['#estimatedCost = :estimatedCost', '#costVersion = :costVersion'] : [];
+  const recordActual = mailed && actualCostCents !== undefined && actualCostCents !== null;
   const { nextVersion, update } = versionedRequestUpdate(requestId, current, {
-    set: ['#status = :handled', '#handledAt = :handledAt', '#handledBy = :handledBy', '#notes = :notes'],
-    names: { '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub', '#notes': 'reviewNotes' },
-    values: { ':handled': 'handled', ':handledAt': handledAt, ':handledBy': cognitoSub, ':notes': reviewNotes ?? null },
+    set: [
+      '#status = :handled', '#handledAt = :handledAt', '#handledBy = :handledBy', '#notes = :notes',
+      ...costSet,
+      ...(recordActual ? ['#actualCost = :actualCost'] : []),
+    ],
+    remove: recordActual || !mailed ? [] : ['#actualCost'],
+    names: {
+      '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub', '#notes': 'reviewNotes',
+      ...(mailed ? { '#estimatedCost': 'estimatedCostCents', '#costVersion': 'costSettingsVersion', '#actualCost': 'actualCostCents' } : {}),
+    },
+    values: {
+      ':handled': 'handled', ':handledAt': handledAt, ':handledBy': cognitoSub, ':notes': reviewNotes ?? null,
+      ...(mailed ? { ':estimatedCost': costPerPacketCents(settings), ':costVersion': settings.version } : {}),
+      ...(recordActual ? { ':actualCost': actualCostCents } : {}),
+    },
   });
   await runTransition([update, counterUpdate(1, handledAt)]);
 
@@ -355,20 +400,31 @@ export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes,
     handledAt,
     handledByCognitoSub: cognitoSub,
     reviewNotes: reviewNotes ?? null,
+    estimatedCostCents: mailed ? costPerPacketCents(settings) : null,
+    actualCostCents: recordActual ? actualCostCents : null,
     mapPin,
   };
 }
 
-/** open → cancelled. No packet is counted and no pin is created. */
+/** open or waitlisted → cancelled. No packet is counted and no pin is created. */
 export async function cancelSeedRequest(requestId, cognitoSub, reviewNotes) {
   const current = await requireSeedRequest(requestId);
-  requireStatus(current, ['open'], 'Only open requests can be cancelled');
+  requireStatus(current, ['open', 'waitlisted'], 'Only open or waitlisted requests can be cancelled');
 
   const cancelledAt = new Date().toISOString();
   const { update } = versionedRequestUpdate(requestId, current, {
-    set: ['#status = :cancelled', '#cancelledAt = :cancelledAt', '#cancelledBy = :cancelledBy', '#notes = :notes'],
-    names: { '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledByCognitoSub', '#notes': 'reviewNotes' },
-    values: { ':cancelled': 'cancelled', ':cancelledAt': cancelledAt, ':cancelledBy': cognitoSub, ':notes': reviewNotes ?? null },
+    set: [
+      '#status = :cancelled', '#cancelledAt = :cancelledAt', '#cancelledBy = :cancelledBy', '#notes = :notes',
+      '#cancelledFrom = :cancelledFrom',
+    ],
+    names: {
+      '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledByCognitoSub', '#notes': 'reviewNotes',
+      '#cancelledFrom': 'cancelledFromStatus',
+    },
+    values: {
+      ':cancelled': 'cancelled', ':cancelledAt': cancelledAt, ':cancelledBy': cognitoSub, ':notes': reviewNotes ?? null,
+      ':cancelledFrom': statusOf(current),
+    },
   });
   await runTransition([update]);
 
@@ -382,8 +438,11 @@ export async function cancelSeedRequest(requestId, cognitoSub, reviewNotes) {
 }
 
 /**
- * handled → open (undo): un-counts the packet and hides the map pin.
- * cancelled → open (reopen).
+ * handled → open (undo): un-counts the packet, drops its cost snapshot (it
+ * is incurred again when it is next marked done) and hides the map pin.
+ * cancelled → open (reopen), or back to waitlisted if it was cancelled from
+ * the waitlist: it keeps its original place, since the queue is ordered by
+ * when the request was made.
  */
 export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
   const current = await requireSeedRequest(requestId);
@@ -391,9 +450,13 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
   if (fromStatus === 'open') {
     throw new SeedRequestTransitionError('INVALID_STATE', 'Seed request is already open');
   }
+  if (fromStatus === 'waitlisted') {
+    throw new SeedRequestTransitionError('INVALID_STATE', 'Use the waitlist release to move waitlisted requests into the open queue');
+  }
 
   const reopenedAt = new Date().toISOString();
   const fromHandled = fromStatus === 'handled';
+  const toStatus = !fromHandled && current.cancelledFromStatus === 'waitlisted' ? 'waitlisted' : 'open';
   const { nextVersion, update } = versionedRequestUpdate(requestId, current, {
     set: [
       '#status = :open',
@@ -401,17 +464,22 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
       '#reopenedBy = :reopenedBy',
       ...(reviewNotes !== undefined ? ['#notes = :notes'] : []),
     ],
-    remove: fromHandled ? ['#handledAt', '#handledBy'] : ['#cancelledAt', '#cancelledBy'],
+    remove: fromHandled
+      ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
+      : ['#cancelledAt', '#cancelledBy', '#cancelledFrom'],
     names: {
       '#reopenedAt': 'reopenedAt',
       '#reopenedBy': 'reopenedByCognitoSub',
       ...(reviewNotes !== undefined ? { '#notes': 'reviewNotes' } : {}),
       ...(fromHandled
-        ? { '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub' }
-        : { '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledByCognitoSub' }),
+        ? {
+            '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub',
+            '#estimatedCost': 'estimatedCostCents', '#costVersion': 'costSettingsVersion', '#actualCost': 'actualCostCents',
+          }
+        : { '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledByCognitoSub', '#cancelledFrom': 'cancelledFromStatus' }),
     },
     values: {
-      ':open': 'open',
+      ':open': toStatus,
       ':reopenedAt': reopenedAt,
       ':reopenedBy': cognitoSub,
       ...(reviewNotes !== undefined ? { ':notes': reviewNotes ?? null } : {}),
@@ -430,7 +498,7 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
 
   return {
     id: requestId,
-    requestStatus: 'open',
+    requestStatus: toStatus,
     previousStatus: fromStatus,
     reopenedAt,
     reopenedByCognitoSub: cognitoSub,
@@ -556,4 +624,142 @@ export async function removeSeedRequestMapPin(requestId) {
     (client) => hideSeedShipmentPin(client, requestId, nextVersion),
     { endpoint: 'DELETE /admin/requests/:id/map-pin', requestId, statusVersion: nextVersion, op: 'hide' }
   );
+}
+
+/** Waitlist order: first come, first served, by when the request was made. Nothing else (donations included) counts. */
+function waitlistOrder(a, b) {
+  return String(a.createdAt).localeCompare(String(b.createdAt))
+    || String(a.requestId).localeCompare(String(b.requestId));
+}
+
+async function scanWaitlisted() {
+  const items = await scanAll({
+    TableName: getSeedRequestsTableName(),
+    // A consistent scan sees every write made before it, so a request that
+    // just joined (or rejoined) the waitlist is not passed over.
+    ConsistentRead: true,
+    FilterExpression: 'attribute_exists(createdAt) AND #status = :waitlisted',
+    ExpressionAttributeNames: { '#status': 'requestStatus' },
+    ExpressionAttributeValues: { ':waitlisted': 'waitlisted' },
+  });
+  return items.filter(isRequestRecord).sort(waitlistOrder);
+}
+
+/** The waitlist in release order (oldest first), each with its 1-based position. */
+export async function listWaitlist() {
+  const items = await scanWaitlisted();
+  return items.map((item, index) => ({ ...toQueueItem(item), waitlistPosition: index + 1 }));
+}
+
+const RELEASE_ATTEMPTS = 3;
+
+/**
+ * Moves one waitlisted request into the open queue. Returns 'released',
+ * 'left' (someone else released or cancelled it: it is no longer waiting) or
+ * 'conflict' (it is still waiting, but kept changing under us).
+ */
+async function releaseOne(listed, cognitoSub) {
+  let item = listed;
+  for (let attempt = 0; attempt < RELEASE_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) {
+      // The scan or our last read was stale: re-read before trying again.
+      item = await getSeedRequest(listed.requestId);
+      if (!item || statusOf(item) !== 'waitlisted') return { outcome: 'left' };
+    }
+    const releasedAt = new Date().toISOString();
+    const { update } = versionedRequestUpdate(item.requestId, item, {
+      set: ['#status = :open', '#releasedAt = :releasedAt', '#releasedBy = :releasedBy'],
+      names: { '#releasedAt': 'releasedFromWaitlistAt', '#releasedBy': 'releasedFromWaitlistByCognitoSub' },
+      values: { ':open': 'open', ':releasedAt': releasedAt, ':releasedBy': cognitoSub },
+    });
+    try {
+      await runTransition([update]);
+      return { outcome: 'released', releasedAt };
+    } catch (err) {
+      if (!(err instanceof SeedRequestTransitionError)) throw err;
+    }
+  }
+  const latest = await getSeedRequest(listed.requestId);
+  return { outcome: latest && statusOf(latest) === 'waitlisted' ? 'conflict' : 'left' };
+}
+
+/**
+ * Releases waitlisted requests into the open queue, oldest first, up to and
+ * including `throughId`. Naming the last request to release (rather than a
+ * count) makes the call idempotent: a retry, or a second admin clicking at
+ * the same time, releases nothing more once everything up to that request
+ * has left the waitlist.
+ *
+ * Each release is its own versioned conditional write, in order, so the open
+ * queue receives them in FIFO order. A request someone else released or
+ * cancelled meanwhile is skipped, not overwritten. A request that is still
+ * waiting but kept changing under us stops the batch there (`stoppedAt`):
+ * nothing younger is released ahead of it, and `complete` is false. Retrying
+ * with the same `throughId` carries on from it.
+ *
+ * If `throughId` has already left the waitlist (a retry after a partial
+ * release, or another admin got there first), anything older that is still
+ * waiting is released, so a retry finishes the batch instead of answering
+ * that there is nothing to do.
+ *
+ * FIFO holds against everything the consistent scan saw. A request that
+ * rejoins the waitlist (reopened from cancelled) while a batch is running
+ * may be released after younger ones in that batch.
+ *
+ * @returns {{ released: Array<{id, releasedFromWaitlistAt}>, skipped: string[], throughWasWaitlisted: boolean,
+ *   complete: boolean, stoppedAt: string|null, remaining: number }}
+ */
+export async function releaseWaitlist(throughId, cognitoSub) {
+  const queue = await scanWaitlisted();
+  let index = queue.findIndex((item) => item.requestId === throughId);
+  const throughWasWaitlisted = index !== -1;
+  if (!throughWasWaitlisted) {
+    const through = await getSeedRequest(throughId);
+    index = through?.waitlistedAt ? queue.findLastIndex((item) => waitlistOrder(item, through) < 0) : -1;
+    if (index === -1) {
+      // Nothing older than it is still waiting: the batch is done.
+      return { released: [], skipped: [], throughWasWaitlisted, complete: true, stoppedAt: null, remaining: queue.length };
+    }
+  }
+  if (index + 1 > MAX_WAITLIST_RELEASE) {
+    throw new SeedRequestTransitionError(
+      'TOO_MANY',
+      `At most ${MAX_WAITLIST_RELEASE} requests can be released at once; ${throughId} is number ${index + 1} in line`
+    );
+  }
+
+  const released = [];
+  const skipped = [];
+  let stoppedAt = null;
+  for (const listed of queue.slice(0, index + 1)) {
+    const result = await releaseOne(listed, cognitoSub);
+    if (result.outcome === 'released') {
+      released.push({ id: listed.requestId, releasedFromWaitlistAt: result.releasedAt });
+    } else if (result.outcome === 'left') {
+      skipped.push(listed.requestId);
+    } else {
+      stoppedAt = listed.requestId;
+      break;
+    }
+  }
+
+  log(stoppedAt ? 'warn' : 'info', stoppedAt
+    ? 'Stopped releasing seed requests at one still waiting that kept changing'
+    : 'Released seed requests from the waitlist', {
+    endpoint: 'POST /admin/requests/waitlist/releases',
+    throughId,
+    released: released.length,
+    skipped: skipped.length,
+    stoppedAt,
+    releasedByCognitoSub: cognitoSub,
+  });
+
+  return {
+    released,
+    skipped,
+    throughWasWaitlisted,
+    complete: stoppedAt === null,
+    stoppedAt,
+    remaining: queue.length - released.length - skipped.length,
+  };
 }

@@ -155,12 +155,26 @@ export function validateSeedRequest(payload) {
 }
 
 /**
+ * Whether a new request joins the waitlist (#455): only while an admin has
+ * turned it on, and only for mailed requests, since the waitlist manages
+ * mailing costs and in-person exchanges cost nothing to mail. The budget
+ * never turns it on by itself, and there is no daily cap.
+ */
+export function joinsWaitlist(payload, settings) {
+  return settings?.waitlistEnabled === true && payload.fulfillmentMethod === 'mail';
+}
+
+/**
  * @param {object} payload validated request body
  * @param {object|null} contributor signed-in user, if any
  * @param {object|undefined} submissionContext from buildSubmissionContext: where the request came from
- * @param {{ donationRef?: string }} [options] signed ref for an optional pay-it-forward gift (donation-ref.mjs)
+ * @param {{ donationRef?: string, waitlistSettingsVersion?: number }} [options]
+ *   donationRef: signed ref for an optional pay-it-forward gift (donation-ref.mjs).
+ *   waitlistSettingsVersion: set when the waitlist is on (#455); the request
+ *   then starts `waitlisted` instead of open, recording the settings version
+ *   that put it there. Without it the request is stored exactly as before.
  */
-export async function createSeedRequest(payload, contributor, submissionContext, { donationRef } = {}) {
+export async function createSeedRequest(payload, contributor, submissionContext, { donationRef, waitlistSettingsVersion } = {}) {
   const now = new Date();
   const requestId = randomUUID();
   const createdAt = now.toISOString();
@@ -182,6 +196,9 @@ export async function createSeedRequest(payload, contributor, submissionContext,
     // Which map notice this request was made under (see pinVisibility).
     ...(payload.fulfillmentMethod === 'mail' ? { mapDisclosure: MAP_DISCLOSURE_VERSION } : {}),
     statusVersion: 0,
+    ...(waitlistSettingsVersion !== undefined
+      ? { requestStatus: 'waitlisted', waitlistedAt: createdAt, waitlistSettingsVersion }
+      : {}),
     ...(contributor?.sub ? { contributorCognitoSub: contributor.sub } : {}),
     ...(submissionContext ? { submissionContext } : {}),
     expiresAt: Math.floor(now.getTime() / 1000) + 60 * 60 * 24 * 365 * 5

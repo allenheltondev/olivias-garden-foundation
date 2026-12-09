@@ -178,13 +178,13 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
     {
       title: 'List seed requests',
       description:
-        'Okra seed requests by status (open = waiting to be sent), with name, how they want them (mail or in person), ' +
+        'Okra seed requests by status (open = waiting to be sent; waitlisted = on the optional waitlist, not yet committed), with name, how they want them (mail or in person), ' +
         'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first. ' +
         'Each row also has addressCheck (whether the mailing address was found: verified, uncertain, mismatch, street_not_found, ' +
         'not_found; null until checked), source (where it came from: referrer, landing page, UTM tags, a hash and network ' +
         'of the IP, user agent; null for older requests) and heardAboutUs. For a fake/duplicate check use review_seed_requests.',
       inputSchema: z.object({
-        status: z.enum(['open', 'handled', 'cancelled']).default('open'),
+        status: z.enum(['open', 'handled', 'cancelled', 'waitlisted']).default('open'),
         order: z.enum(['newest', 'oldest']).default('newest'),
         page: z.number().int().min(1).default(1),
         limit: z.number().int().min(1).max(OKRA_MAX_LIMIT).default(20)
@@ -208,7 +208,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
         'A flag is a reason to look, not proof: a household may ask twice, and a real address can fail the lookup. ' +
         'Requests made before source tracking have no IP or referrer data.',
       inputSchema: z.object({
-        status: z.enum(['open', 'handled', 'cancelled']).default('open'),
+        status: z.enum(['open', 'handled', 'cancelled', 'waitlisted']).default('open'),
         days: z.number().int().min(1).max(90).default(7),
         max_requests: z.number().int().min(1).max(2000).default(500)
       }),
@@ -242,11 +242,13 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       inputSchema: z.object({
         id: uuid('seed request'),
         review_notes: notes,
-        map_location: mapLocation.optional().describe('Optional: where to pin it. Omit to look up the requester\'s city.')
+        map_location: mapLocation.optional().describe('Optional: where to pin it. Omit to look up the requester\'s city.'),
+        actual_cost_cents: z.number().int().min(0).max(10_000).optional()
+          .describe('Optional: what mailing it actually cost, in cents, if known. Reports use it instead of the estimate.')
       }),
       annotations: WRITE
     },
-    guarded(async ({ id, review_notes, map_location }) => {
+    guarded(async ({ id, review_notes, map_location, actual_cost_cents }) => {
       let location = map_location;
       let located;
       let request = null;
@@ -257,7 +259,9 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
           located = Boolean(location);
         }
       }
-      const result = await setSeedRequestStatus(backends, id, { status: 'handled', review_notes, map_location: location });
+      const result = await setSeedRequestStatus(backends, id, {
+        status: 'handled', review_notes, map_location: location, actual_cost_cents
+      });
       return { ...result, map_pin: pinOutcome(request, result.mapPin, located) };
     }, logger),
     okra
@@ -303,7 +307,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
     'cancel_seed_request',
     {
       title: 'Cancel a seed request',
-      description: 'Close an open request without sending seeds (spam, duplicate, cannot ship there). Say why in the reason.',
+      description: 'Close an open or waitlisted request without sending seeds (spam, duplicate, cannot ship there). Say why in the reason.',
       inputSchema: z.object({ id: uuid('seed request'), reason: notes }),
       annotations: WRITE
     },
@@ -316,12 +320,62 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
     'reopen_seed_request',
     {
       title: 'Reopen a seed request',
-      description: 'Move a done or cancelled request back to open. Undoing "done" un-counts the packet and removes its map pin.',
+      description: 'Move a done or cancelled request back to open. Undoing "done" un-counts the packet and removes its map pin. A request cancelled from the waitlist goes back to its place on the waitlist instead.',
       inputSchema: z.object({ id: uuid('seed request'), review_notes: notes }),
       annotations: WRITE
     },
     guarded(async ({ id, review_notes }) =>
       setSeedRequestStatus(backends, id, { status: 'open', review_notes }), logger),
+    okra
+  );
+
+  r.register(
+    'list_seed_waitlist',
+    {
+      title: 'List the seed request waitlist',
+      description:
+        'The optional seed request waitlist (#455), in release order: first come, first served by when the request was made ' +
+        '(donations never change the order). Each row has its waitlistPosition. waitlistEnabled says whether new mailed ' +
+        'requests are joining it right now; turning it off keeps everyone already on it until released.',
+      inputSchema: z.object({}),
+      annotations: READ
+    },
+    guarded(async () => backends.request('okra', { path: '/requests/waitlist' }), logger),
+    okra
+  );
+
+  r.register(
+    'release_seed_waitlist',
+    {
+      title: 'Release waitlisted seed requests',
+      description:
+        'Move the oldest waitlisted requests into the open queue, in order, so they are sent through the usual flow. ' +
+        'Give through_id (the last request to release, from list_seed_waitlist): retrying with the same id releases nothing more. ' +
+        'If complete is false, the batch stopped at stoppedAt, an older request that is still waiting but was being changed; ' +
+        'nothing behind it was released, and retrying with the same through_id carries on. ' +
+        'Or give count to release the next N; the result says which id that was. At most 100 at once.',
+      inputSchema: z.object({
+        through_id: uuid('last waitlisted seed request to release').optional(),
+        count: z.number().int().min(1).max(100).optional()
+      }),
+      annotations: WRITE
+    },
+    guarded(async ({ through_id, count }) => {
+      if (Boolean(through_id) === Boolean(count)) throw new ToolError('Give either through_id or count.');
+      let throughId = through_id;
+      if (!throughId) {
+        const waitlist = await backends.request('okra', { path: '/requests/waitlist' });
+        const rows = waitlist.data ?? [];
+        if (rows.length === 0) return { released: [], skipped: [], complete: true, stoppedAt: null, remaining: 0, note: 'The waitlist is empty.' };
+        throughId = rows[Math.min(count, rows.length) - 1].id;
+      }
+      const result = await backends.request('okra', {
+        method: 'POST',
+        path: '/requests/waitlist/releases',
+        body: { through_id: throughId }
+      });
+      return { ...result, throughId };
+    }, logger),
     okra
   );
 

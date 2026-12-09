@@ -6,8 +6,10 @@ const {
   mockPublishSeedRequestCreatedEvent,
   mockEnforceRateLimit,
   mockMakeIdempotent,
-  mockRegisterLambdaContext
+  mockRegisterLambdaContext,
+  mockGetCurrentSettings
 } = vi.hoisted(() => ({
+  mockGetCurrentSettings: vi.fn(),
   mockResolveOptionalContributor: vi.fn(),
   mockCreateSeedRequest: vi.fn(),
   mockPublishSeedRequestCreatedEvent: vi.fn(),
@@ -34,6 +36,13 @@ vi.mock('../../src/services/seed-requests.mjs', async () => {
     publishSeedRequestCreatedEvent: mockPublishSeedRequestCreatedEvent,
     enforceSeedRequestRateLimit: mockEnforceRateLimit
   };
+});
+
+vi.mock('../../src/services/seed-fulfillment-settings.mjs', async () => {
+  const actual = await vi.importActual<typeof import('../../src/services/seed-fulfillment-settings.mjs')>(
+    '../../src/services/seed-fulfillment-settings.mjs'
+  );
+  return { ...actual, getCurrentSettings: mockGetCurrentSettings };
 });
 
 vi.mock('@aws-lambda-powertools/idempotency', async () => {
@@ -65,6 +74,7 @@ vi.mock('@aws-lambda-powertools/idempotency/dynamodb', () => ({
 }));
 
 import { handler } from '../../src/handlers/api.mjs';
+import { DEFAULT_SETTINGS } from '../../src/services/seed-fulfillment-settings.mjs';
 
 function makeRestApiEvent(path: string, method = 'POST', body: string | null = null, headers: Record<string, string> = {}) {
   return {
@@ -116,6 +126,49 @@ beforeEach(() => {
   });
   mockPublishSeedRequestCreatedEvent.mockResolvedValue(undefined);
   mockEnforceRateLimit.mockResolvedValue(undefined);
+  mockGetCurrentSettings.mockResolvedValue({ ...DEFAULT_SETTINGS });
+});
+
+describe('POST /requests with the waitlist (#455)', () => {
+  it('keeps the default flow unchanged while the waitlist is off', async () => {
+    const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-wl-0' }));
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).requestStatus).toBe('open');
+    expect(mockCreateSeedRequest.mock.calls[0][3]).not.toHaveProperty('waitlistSettingsVersion');
+  });
+
+  it('puts new mailed requests on the waitlist when an admin has turned it on', async () => {
+    mockGetCurrentSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, version: 4, waitlistEnabled: true });
+    const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-wl-1' }));
+    expect(res.statusCode).toBe(201);
+    const body = JSON.parse(res.body);
+    expect(body.requestStatus).toBe('waitlisted');
+    expect(body).not.toHaveProperty('shipBy');
+    expect(mockCreateSeedRequest.mock.calls[0][3]).toMatchObject({ waitlistSettingsVersion: 4 });
+  });
+
+  it('never waitlists in-person requests, which cost nothing to mail', async () => {
+    mockGetCurrentSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, version: 4, waitlistEnabled: true });
+    const payload = { name: 'Pat', email: 'pat@example.com', fulfillmentMethod: 'in_person' };
+    const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(payload), { 'Idempotency-Key': 'k-wl-2' }));
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).requestStatus).toBe('open');
+  });
+
+  it('does not waitlist because a budget is set or exceeded: only the switch does', async () => {
+    mockGetCurrentSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, version: 2, monthlyBudgetCents: 0 });
+    const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-wl-3' }));
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).requestStatus).toBe('open');
+  });
+
+  it('still applies the existing rate limit to waitlisted requests', async () => {
+    mockGetCurrentSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, version: 4, waitlistEnabled: true });
+    mockEnforceRateLimit.mockRejectedValueOnce(Object.assign(new Error('slow down'), { code: 'SEED_REQUEST_RATE_LIMITED', retryAfterSeconds: 60 }));
+    const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(mailPayload), { 'Idempotency-Key': 'k-wl-4' }));
+    expect(res.statusCode).toBe(429);
+    expect(mockCreateSeedRequest).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /requests', () => {

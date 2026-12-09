@@ -55,6 +55,102 @@ describe('consumer handler', () => {
     delete process.env.ACTIVITY_EVENTS_TABLE_NAME;
   });
 
+  function budgetAlert(id) {
+    return {
+      id,
+      source: 'okra.seed-requests',
+      'detail-type': 'seed-budget.threshold-crossed',
+      time: '2026-12-11T07:00:00Z',
+      detail: { alertId: '2026-12#075', budgetMonth: '2026-12', thresholdPercent: 75, basis: ['committed'], occurredAt: '2026-12-11T06:00:00.000Z' }
+    };
+  }
+
+  // A small stand-in for the Activity table: conditional puts, and the
+  // delivery record's conditional claim and finish.
+  function fakeActivityTable() {
+    const rows = new Map();
+    ddbSendMock.mockImplementation(async (command) => {
+      const input = command.input;
+      if (input.Item) {
+        const key = `${input.Item.pk}|${input.Item.sk}`;
+        if (rows.has(key)) throw Object.assign(new Error('exists'), { name: 'ConditionalCheckFailedException' });
+        rows.set(key, { ...input.Item });
+        return {};
+      }
+      const key = `${input.Key.pk}|${input.Key.sk}`;
+      const row = rows.get(key);
+      const values = input.ExpressionAttributeValues;
+      if (input.UpdateExpression.includes('ADD attempts')) {
+        const claimable = !row || (row.attempts < values[':max'] && (row.deliveryState === 'pending'
+          || (row.deliveryState === 'sending' && row.leaseUntil <= values[':now'])));
+        if (!claimable) throw Object.assign(new Error('held'), { name: 'ConditionalCheckFailedException' });
+        const next = { ...row, deliveryState: 'sending', leaseUntil: values[':lease'], attempts: (row?.attempts ?? 0) + 1 };
+        rows.set(key, next);
+        return { Attributes: next };
+      }
+      if (row?.deliveryState !== 'sending' || row.leaseUntil !== values[':lease']) {
+        throw Object.assign(new Error('lease lost'), { name: 'ConditionalCheckFailedException' });
+      }
+      rows.set(key, { ...row, deliveryState: values[':state'], leaseUntil: undefined });
+      return {};
+    });
+    return rows;
+  }
+
+  it('stores a budget alert under its month and threshold, so a republished alert posts once (#455)', async () => {
+    const rows = fakeActivityTable();
+
+    await handler(budgetAlert('event-a'));
+    await handler(budgetAlert('event-b'));
+
+    expect([...rows.keys()]).toEqual([
+      'ACTIVITY|2026-12-11T06:00:00.000Z#okra-seed-budget-alert#2026-12#075',
+      'NOTIFICATION_DELIVERY|okra-seed-budget-alert#2026-12#075'
+    ]);
+    expect(rows.get('NOTIFICATION_DELIVERY|okra-seed-budget-alert#2026-12#075')).toMatchObject({ deliveryState: 'sent', attempts: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a budget alert whose Slack post failed, although its Activity row already exists (#455)', async () => {
+    const rows = fakeActivityTable();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 }).mockResolvedValueOnce({ ok: true });
+
+    // The failure propagates, so Lambda retries the event.
+    await expect(handler(budgetAlert('event-a'))).rejects.toThrow('HTTP 500');
+    expect(rows.get('NOTIFICATION_DELIVERY|okra-seed-budget-alert#2026-12#075')).toMatchObject({ deliveryState: 'pending', attempts: 1 });
+
+    await handler(budgetAlert('event-a'));
+    await handler(budgetAlert('event-a'));
+
+    expect(rows.get('NOTIFICATION_DELIVERY|okra-seed-budget-alert#2026-12#075')).toMatchObject({ deliveryState: 'sent', attempts: 2 });
+    expect([...rows.keys()].filter((key) => key.startsWith('ACTIVITY|'))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).text).toContain('75% threshold crossed for 2026-12');
+  });
+
+  it('stops retrying a budget alert after the last attempt fails', async () => {
+    const rows = fakeActivityTable();
+    fetchMock.mockRejectedValue(new Error('socket hang up'));
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await expect(handler(budgetAlert('event-a'))).rejects.toThrow('Slack delivery outcome unknown');
+    }
+    await handler(budgetAlert('event-a'));
+
+    expect(rows.get('NOTIFICATION_DELIVERY|okra-seed-budget-alert#2026-12#075')).toMatchObject({ deliveryState: 'failed', attempts: 3 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries a budget alert when Slack is not configured, instead of dropping it', async () => {
+    const rows = fakeActivityTable();
+    delete process.env.SLACK_WEBHOOK_URL;
+
+    await expect(handler(budgetAlert('event-a'))).rejects.toThrow('Slack webhook is not configured');
+
+    expect(rows.get('NOTIFICATION_DELIVERY|okra-seed-budget-alert#2026-12#075')).toMatchObject({ deliveryState: 'pending' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('persists the event to DynamoDB and forwards a Slack notification', async () => {
     ddbSendMock.mockResolvedValue({});
 
@@ -158,7 +254,7 @@ describe('consumer handler', () => {
       .mockRejectedValueOnce(conditionalFailure());
     fetchMock.mockRejectedValue(new Error('sensitive transport detail'));
 
-    await expect(handler(digestEvent())).rejects.toThrow('Slack digest delivery outcome unknown');
+    await expect(handler(digestEvent())).rejects.toThrow('Slack delivery outcome unknown');
     expect(ddbSendMock.mock.calls[2][0].input.ExpressionAttributeValues[':state']).toBe('failed');
     await handler(digestEvent('duplicate-terminal'));
     expect(fetchMock).toHaveBeenCalledTimes(1);

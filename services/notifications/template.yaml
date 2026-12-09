@@ -160,6 +160,7 @@ Resources:
                 - submission.created
                 - seed-request.created
                 - seed-request.digest
+                - seed-budget.threshold-crossed
                 - donation.completed
                 - garden-club.cancellation_scheduled
                 - garden-club.cancellation_reverted

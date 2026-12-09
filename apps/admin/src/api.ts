@@ -124,6 +124,14 @@ export interface SeedRequestQueueItem {
   addressCheck?: SeedRequestAddressCheck | null;
   /** Where the request came from; null for requests made before this was recorded. */
   source?: SeedRequestSource | null;
+  /** When it joined the optional waitlist (#455), if it did. */
+  waitlistedAt?: string | null;
+  releasedFromWaitlistAt?: string | null;
+  /** 1-based place in line; only on the waitlist endpoint. */
+  waitlistPosition?: number;
+  /** Mailing cost estimate kept when it was marked done, and the actual cost if recorded. */
+  estimatedCostCents?: number | null;
+  actualCostCents?: number | null;
 }
 
 export interface SeedRequestAddressCheck {
@@ -163,7 +171,7 @@ export interface SeedRequestSource {
   firstSeenAt?: string;
 }
 
-export type SeedRequestStatus = 'open' | 'handled' | 'cancelled';
+export type SeedRequestStatus = 'open' | 'handled' | 'cancelled' | 'waitlisted';
 
 export type SeedRequestPinVisibility = 'named' | 'anonymous' | 'none';
 
@@ -475,6 +483,8 @@ export async function markSeedRequestHandled(
     review_notes?: string;
     /** Location for the public "seeds sent" map pin. */
     map_location?: { lat: number; lng: number; precision?: 'city' | 'nearby' };
+    /** What mailing it actually cost, in cents, when known (#455). */
+    actual_cost_cents?: number;
   }
 ): Promise<MarkSeedRequestHandledResponse> {
   return requestJson<MarkSeedRequestHandledResponse>(
@@ -501,7 +511,8 @@ export async function cancelSeedRequest(
 
 export interface ReopenSeedRequestResponse {
   id: string;
-  requestStatus: 'open';
+  /** `waitlisted` when it was cancelled from the waitlist: it goes back to its place. */
+  requestStatus: 'open' | 'waitlisted';
   previousStatus: 'handled' | 'cancelled';
   /** null when the server couldn't remove the pin. */
   mapPinRemoved: boolean | null;
@@ -697,6 +708,173 @@ export async function getPayItForwardReport(
   const search = params.toString();
   const url = `${getOkraAdminApiBaseUrl()}/reports/pay-it-forward${search ? `?${search}` : ''}`;
   return requestJson<PayItForwardReport>(url, accessToken);
+}
+
+// --- Seed fulfillment costs, budget and waitlist (#455) ---
+
+export interface SeedFulfillmentSettings {
+  version: number;
+  effectiveFrom: string;
+  changedAt: string | null;
+  changedByCognitoSub: string | null;
+  changedByEmail: string | null;
+  note: string | null;
+  changedFields: string[];
+  postageCents: number;
+  packagingCents: number;
+  /** Estimated cost of one mailed packet: postage plus packaging. */
+  costPerPacketCents: number;
+  costBasis: 'estimate';
+  /** Optional gross monthly mailing budget; null when unset. */
+  monthlyBudgetCents: number | null;
+  budgetTimeZone: string;
+  alertThresholdsPercent: number[];
+  waitlistEnabled: boolean;
+}
+
+export interface SeedFulfillmentSettingsResponse {
+  settings: SeedFulfillmentSettings;
+  /** Newest first; version 0 is the built-in defaults. */
+  history: SeedFulfillmentSettings[];
+}
+
+export interface SeedFulfillmentSettingsUpdate {
+  expected_version: number;
+  note?: string;
+  postage_cents?: number;
+  packaging_cents?: number;
+  monthly_budget_cents?: number | null;
+  budget_time_zone?: string;
+  alert_thresholds_percent?: number[];
+  waitlist_enabled?: boolean;
+}
+
+export async function getSeedFulfillmentSettings(accessToken: string): Promise<SeedFulfillmentSettingsResponse> {
+  return requestJson(`${getOkraAdminApiBaseUrl()}/settings/seed-fulfillment`, accessToken);
+}
+
+export async function updateSeedFulfillmentSettings(
+  accessToken: string,
+  update: SeedFulfillmentSettingsUpdate
+): Promise<{ changed: boolean; settings: SeedFulfillmentSettings }> {
+  return requestJson(`${getOkraAdminApiBaseUrl()}/settings/seed-fulfillment`, accessToken, {
+    method: 'PUT',
+    body: JSON.stringify(update),
+  });
+}
+
+export interface SeedFulfillmentCosts {
+  packets: number;
+  estimatedCents: number;
+  /** Actual cost where recorded, the estimate otherwise. */
+  bestKnownCents: number;
+  actual: { packets: number; cents: number; estimatedCentsForSamePackets: number };
+}
+
+export interface SeedFulfillmentTotals {
+  received: number;
+  receivedMail: number;
+  fulfilled: number;
+  fulfilledMail: number;
+  cancelled: number;
+  enteredWaitlist: number;
+  releasedFromWaitlist: number;
+  incurred: SeedFulfillmentCosts;
+  netDonationsCents: number | null;
+  revenueCoverageRate: number | null;
+  netFundingGapCents: number | null;
+}
+
+export interface SeedBudgetThreshold {
+  percent: number;
+  thresholdCents: number;
+  committedCrossed: boolean;
+  projectedCrossed: boolean;
+  alert: { state: string; basis: string[]; detectedAt: string | null; publishedAt: string | null } | null;
+}
+
+export interface SeedBudgetStatus {
+  period: { month: string; start: string; end: string; timeZone: string; daysInMonth: number; elapsedDays: number; remainingDays: number };
+  budgetSet: boolean;
+  monthlyBudgetCents: number | null;
+  costPerPacketCents: number;
+  settingsVersion: number;
+  incurred: SeedFulfillmentCosts;
+  outstandingCommitted: { mailRequests: number; estimatedCents: number };
+  waitlistedUncommitted: { mailRequests: number; estimatedCents: number };
+  committedCents: number;
+  projection: {
+    label: 'projection';
+    formula: string;
+    mailRequestsThisMonth: number;
+    dailyDemand: number;
+    waitlistEnabled: boolean;
+    projectedNewRequests: number;
+    projectedWaitlistAdditions: number;
+    projectedNewCents: number;
+    projectedEndOfMonthCents: number;
+  };
+  remainingBudget: { afterCommittedCents: number; afterProjectedCents: number } | null;
+  percentOfBudget: { committed: number | null; projected: number | null } | null;
+  netDonationsCents: number | null;
+  netFundingGap: { incurredCents: number; committedCents: number; projectedCents: number } | null;
+  thresholds: SeedBudgetThreshold[];
+}
+
+export interface SeedFulfillmentReport {
+  range: { from: string; to: string; granularity: 'day' | 'week' | 'month'; timeZone: string };
+  definitions: Record<string, string>;
+  costBasis: { basis: 'estimate'; costPerPacketCents: number; postageCents: number; packagingCents: number; settingsVersion: number; effectiveFrom: string };
+  donationsAvailable: boolean;
+  totals: SeedFulfillmentTotals;
+  buckets: Array<SeedFulfillmentTotals & { periodStart: string }>;
+  current: {
+    asOf: string;
+    outstanding: { requests: number; mailRequests: number; committedEstimatedCents: number };
+    waitlisted: { requests: number; mailRequests: number; uncommittedEstimatedCents: number };
+    waitlistEnabled: boolean;
+  };
+  budget: SeedBudgetStatus;
+}
+
+export async function getSeedFulfillmentReport(
+  accessToken: string,
+  options: { from?: string; to?: string; granularity?: 'day' | 'week' | 'month' } = {}
+): Promise<SeedFulfillmentReport> {
+  const params = new URLSearchParams();
+  if (options.from) params.set('from', options.from);
+  if (options.to) params.set('to', options.to);
+  if (options.granularity) params.set('granularity', options.granularity);
+  const search = params.toString();
+  return requestJson(`${getOkraAdminApiBaseUrl()}/reports/seed-fulfillment${search ? `?${search}` : ''}`, accessToken);
+}
+
+export interface SeedWaitlistResponse {
+  waitlistEnabled: boolean;
+  total: number;
+  /** Oldest first, in release order. */
+  data: SeedRequestQueueItem[];
+}
+
+export async function getSeedWaitlist(accessToken: string): Promise<SeedWaitlistResponse> {
+  return requestJson(`${getOkraAdminApiBaseUrl()}/requests/waitlist`, accessToken);
+}
+
+export interface ReleaseSeedWaitlistResponse {
+  released: Array<{ id: string; releasedFromWaitlistAt: string }>;
+  skipped: string[];
+  throughWasWaitlisted: boolean;
+  complete: boolean;
+  stoppedAt: string | null;
+  remaining: number;
+}
+
+/** Release waitlisted requests oldest first, up to and including `throughId`. Safe to retry. */
+export async function releaseSeedWaitlist(accessToken: string, throughId: string): Promise<ReleaseSeedWaitlistResponse> {
+  return requestJson(`${getOkraAdminApiBaseUrl()}/requests/waitlist/releases`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ through_id: throughId }),
+  });
 }
 
 export async function getFinanceRevenue(

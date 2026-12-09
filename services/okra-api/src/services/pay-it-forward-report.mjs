@@ -100,7 +100,7 @@ export function estimateFeeCents(amountCents) {
 const SETTLED = new Set(['paid', 'refunded']);
 
 /** Money totals for a set of gifts. Only settled gifts (money arrived) carry money. */
-function moneyOf(gifts) {
+export function moneyOf(gifts) {
   const settled = gifts.filter((gift) => SETTLED.has(gift.paymentStatus));
   let grossCents = 0;
   let refundedCents = 0;
@@ -295,7 +295,7 @@ async function loadRequests({ from, to }) {
   return items.filter(isSeedRequest);
 }
 
-function toGift(row) {
+export function toGift(row) {
   return {
     seedRequestRef: row.seed_request_ref,
     checkoutSessionId: row.stripe_checkout_session_id ?? null,

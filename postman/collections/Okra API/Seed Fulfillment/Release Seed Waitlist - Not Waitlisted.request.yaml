@@ -1,0 +1,34 @@
+$kind: http-request
+name: Release Seed Waitlist - Not Waitlisted
+description: |-
+  Naming a request that was never on the waitlist releases nothing, and the
+  batch counts as complete: a retried release is a safe no-op.
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/waitlist/releases'
+order: 12000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-waitlist-release-noop
+body:
+  mode: raw
+  raw: '{ "through_id": "00000000-0000-4000-8000-000000000000" }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Nothing was released", function () {
+          const body = pm.response.json();
+          pm.expect(body.released).to.eql([]);
+          pm.expect(body.throughWasWaitlisted).to.eql(false);
+          pm.expect(body.complete).to.eql(true);
+          pm.expect(body.stoppedAt).to.eql(null);
+          pm.expect(body.remaining).to.be.a("number");
+      });

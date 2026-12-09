@@ -1,7 +1,8 @@
 /**
  * Report tools (area `reports`): read-only views of how the foundation is
- * doing — the dashboard numbers, the activity feed, revenue and the
- * pay-it-forward ask after a seed request.
+ * doing — the dashboard numbers, the activity feed, revenue, the
+ * pay-it-forward ask after a seed request, and seed fulfillment costs and
+ * budget (#455).
  */
 
 import { z } from 'zod';
@@ -70,6 +71,46 @@ export function registerReportTools(r, { backends, logger }) {
     },
     guarded(async ({ from, to, granularity }) =>
       backends.request('okra', { path: '/reports/pay-it-forward', query: { from, to, granularity } }), logger),
+    { backends, services: ['okra'] }
+  );
+
+  r.register(
+    'get_seed_fulfillment_report',
+    {
+      title: 'Get seed fulfillment report',
+      description: 'Seed mailing costs and budget: requests received, fulfilled, cancelled and waitlisted in the range, by day, week or month; ' +
+        'estimated incurred fulfillment cost (actual cost where recorded, labelled), outstanding committed cost (open mailed requests) and ' +
+        'waitlisted cost kept separate as uncommitted; net seed-associated (pay-it-forward) donations, revenue coverage and net funding gap. ' +
+        'budget covers the current budget month in its time zone: the optional gross monthly budget (null when unset), committed and ' +
+        'projected end-of-month expense (a labelled projection from elapsed days and this month\'s demand; formula included), ' +
+        'remaining budget and each alert threshold with the basis that crossed it. Packet costs are estimates, not accounting figures. ' +
+        'Plain dates are local midnight in the budget time zone. Defaults to the current budget month by day. Aggregates only.',
+      inputSchema: z.object({
+        from: day.optional(),
+        to: day.optional().describe('Exclusive end of the range, YYYY-MM-DD (or a full ISO time).'),
+        granularity: z.enum(['day', 'week', 'month']).optional()
+      }),
+      annotations: READ
+    },
+    guarded(async ({ from, to, granularity }) =>
+      backends.request('okra', { path: '/reports/seed-fulfillment', query: { from, to, granularity } }), logger),
+    { backends, services: ['okra'] }
+  );
+
+  r.register(
+    'estimate_seed_mailing_cost',
+    {
+      title: 'Estimate seed mailing cost',
+      description: 'What mailing a number of seed packets is estimated to cost, from the admin-set packet cost (postage plus packaging), ' +
+        'in cents. Pass at to use the cost that was in effect then. An estimate, not an accounting figure; useful for sponsorship impact.',
+      inputSchema: z.object({
+        packets: z.number().int().min(0).max(1_000_000),
+        at: day.optional().describe('Optional: use the packet cost in effect at this date or time.')
+      }),
+      annotations: READ
+    },
+    guarded(async ({ packets, at }) =>
+      backends.request('okra', { path: '/reports/seed-fulfillment/estimate', query: { packets, at } }), logger),
     { backends, services: ['okra'] }
   );
 }

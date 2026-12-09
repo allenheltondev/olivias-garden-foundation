@@ -1,0 +1,137 @@
+/**
+ * An in-memory stand-in for the seed requests table, enough for the
+ * fulfillment settings, waitlist and budget alert code (#455): GetItem,
+ * Scan (filtered by status), UpdateItem and TransactWriteItems with the
+ * SET / REMOVE / ADD expressions and conditions those modules write.
+ */
+
+export function conditionFailed(name = 'ConditionalCheckFailedException') {
+  const err = new Error('The conditional request failed');
+  err.name = name;
+  return err;
+}
+
+function splitTopLevel(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of text) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) {
+      out.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) out.push(current.trim());
+  return out;
+}
+
+export function applyUpdateExpression(item: any, expression: string, names: Record<string, string> = {}, values: Record<string, any> = {}) {
+  const next = { ...item };
+  const name = (token: string) => names[token] ?? token;
+  const clauses = expression.split(/\b(?=SET |REMOVE |ADD )/);
+  for (const raw of clauses) {
+    const clause = raw.trim();
+    if (clause.startsWith('SET ')) {
+      for (const assignment of splitTopLevel(clause.slice(4))) {
+        const [lhs, rhs] = assignment.split('=').map((part) => part.trim());
+        const ifNotExists = /^if_not_exists\((#\w+),\s*(:\w+)\)$/.exec(rhs);
+        if (ifNotExists) {
+          const key = name(ifNotExists[1]);
+          next[name(lhs)] = next[key] !== undefined ? next[key] : structuredClone(values[ifNotExists[2]]);
+        } else {
+          next[name(lhs)] = structuredClone(values[rhs]);
+        }
+      }
+    } else if (clause.startsWith('REMOVE ')) {
+      for (const token of splitTopLevel(clause.slice(7))) delete next[name(token)];
+    } else if (clause.startsWith('ADD ')) {
+      for (const pair of splitTopLevel(clause.slice(4))) {
+        const [token, value] = pair.split(/\s+/);
+        next[name(token)] = (next[name(token)] ?? 0) + values[value];
+      }
+    }
+  }
+  return next;
+}
+
+function checkCondition(item: any, input: any): boolean {
+  const condition: string | undefined = input.ConditionExpression;
+  if (!condition) return true;
+  const vals = input.ExpressionAttributeValues ?? {};
+  if (condition === 'attribute_not_exists(requestId)') return item === undefined;
+  if (':fromStatus' in vals) {
+    const status = item?.requestStatus ?? 'open';
+    const version = item?.statusVersion ?? 0;
+    return Boolean(item) && status === vals[':fromStatus'] && version === vals[':expectedVersion'];
+  }
+  if (':expected' in vals) return item?.version === vals[':expected'];
+  if (':nowMs' in vals) {
+    // Alert claim: free, or a lease that has expired.
+    return item?.alertState === undefined || (item.alertState === 'publishing' && item.leaseUntil <= vals[':nowMs']);
+  }
+  if (':lease' in vals && ':publishing' in vals) {
+    return item?.alertState === 'publishing' && item.leaseUntil === vals[':lease'];
+  }
+  throw new Error(`fake table: unsupported condition ${condition}`);
+}
+
+export function createFakeSeedTable() {
+  const store = new Map<string, any>();
+  const log: any[] = [];
+
+  function update(input: any) {
+    const key = input.Key.requestId;
+    const item = store.get(key);
+    if (!checkCondition(item, input)) return { ok: false };
+    const next = applyUpdateExpression(item ?? { requestId: key }, input.UpdateExpression, input.ExpressionAttributeNames, input.ExpressionAttributeValues);
+    return { ok: true, apply: () => store.set(key, next), next };
+  }
+
+  function put(input: any) {
+    const key = input.Item.requestId;
+    if (!checkCondition(store.get(key), input)) return { ok: false };
+    return { ok: true, apply: () => store.set(key, structuredClone(input.Item)) };
+  }
+
+  function scan(input: any) {
+    const vals = input.ExpressionAttributeValues ?? {};
+    const wanted = vals[':waitlisted'] ?? vals[':status'];
+    const filter = String(input.FilterExpression ?? '');
+    const items = [...store.values()].filter((item) => {
+      if (filter.includes('createdAt') && item.createdAt === undefined) return false;
+      if (wanted === undefined) return true;
+      const status = item.requestStatus ?? 'open';
+      return status === wanted;
+    });
+    return { Items: structuredClone(items) };
+  }
+
+  async function send(command: any) {
+    const type = command._type ?? command.constructor?.name;
+    log.push({ type, input: command.input });
+    if (type === 'GetCommand') {
+      const item = store.get(command.input.Key.requestId);
+      return { Item: item ? structuredClone(item) : undefined };
+    }
+    if (type === 'ScanCommand') return scan(command.input);
+    if (type === 'UpdateCommand') {
+      const result = update(command.input);
+      if (!result.ok) throw conditionFailed();
+      result.apply!();
+      return command.input.ReturnValues === 'ALL_NEW' ? { Attributes: structuredClone(result.next) } : {};
+    }
+    if (type === 'TransactWriteCommand') {
+      const ops = command.input.TransactItems.map((op: any) => (op.Update ? update(op.Update) : put(op.Put)));
+      if (ops.some((op: any) => !op.ok)) throw conditionFailed('TransactionCanceledException');
+      ops.forEach((op: any) => op.apply());
+      return {};
+    }
+    throw new Error(`fake table: unsupported command ${type}`);
+  }
+
+  return { store, log, send };
+}

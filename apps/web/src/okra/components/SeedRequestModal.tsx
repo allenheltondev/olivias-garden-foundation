@@ -87,6 +87,8 @@ export function SeedRequestModal({
   const [submitSuccess, setSubmitSuccess] = useState(false);
   // Returned by okra-api with a new request; links an optional gift to it (#454).
   const [donationRef, setDonationRef] = useState<string | null>(null);
+  // okra-api says `waitlisted` when the optional waitlist is on (#455).
+  const [waitlisted, setWaitlisted] = useState(false);
   const [payItForwardStage, setPayItForwardStage] = useState<PayItForwardStage>('prompt');
   const idempotencyKeyRef = useRef<string>('');
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -97,6 +99,7 @@ export function SeedRequestModal({
       setSubmitError(null);
       setSubmitSuccess(false);
       setDonationRef(null);
+      setWaitlisted(false);
       setPayItForwardStage('prompt');
       idempotencyKeyRef.current = createCorrelationId();
     }
@@ -246,10 +249,11 @@ export function SeedRequestModal({
       }
 
       try {
-        const created = await response.json() as { donationRef?: unknown };
+        const created = await response.json() as { donationRef?: unknown; requestStatus?: unknown };
         if (typeof created?.donationRef === 'string' && created.donationRef) {
           setDonationRef(created.donationRef);
         }
+        setWaitlisted(created?.requestStatus === 'waitlisted');
       } catch {
         // The request is in; without a ref the confirmation just skips the ask.
       }
@@ -298,7 +302,16 @@ export function SeedRequestModal({
                 <h3 ref={successHeadingRef} tabIndex={-1} className="seed-request__confirmation-title">
                   Your seed request is in
                 </h3>
-                <p>Request received. We&apos;ll be in touch by email soon.</p>
+                {waitlisted ? (
+                  <p>
+                    Request received, and you&apos;re on our waitlist. We&apos;re getting more requests than we can mail
+                    right away, so we&apos;re sending seeds in the order requests came in. Yours may take longer than
+                    usual, and we can&apos;t give a shipping date yet. Your place in line stays the same whether or not you
+                    give. We&apos;ll email you when your seeds are on the way.
+                  </p>
+                ) : (
+                  <p>Request received. We&apos;ll be in touch by email soon.</p>
+                )}
               </div>
               {donationRef ? (
                 <PayItForward

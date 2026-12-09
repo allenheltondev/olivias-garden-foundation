@@ -6,8 +6,10 @@ import type { SeedRequestQueueItem } from '../api';
 const api = vi.hoisted(() => ({
   addSeedRequestMapPin: vi.fn(),
   cancelSeedRequest: vi.fn(),
+  getSeedWaitlist: vi.fn(),
   listSeedRequestQueue: vi.fn(),
   markSeedRequestHandled: vi.fn(),
+  releaseSeedWaitlist: vi.fn(),
   removeSeedRequestMapPin: vi.fn(),
   reopenSeedRequest: vi.fn(),
   setSeedRequestPinAddress: vi.fn(),
@@ -200,5 +202,53 @@ describe('reviewing an open request', () => {
     expect(check.className).toContain('admin-request-card__warning');
     expect(screen.getByText('From chatgpt.com · landed on /okra/free-okra-seeds')).toBeTruthy();
     expect(screen.getByText('Search')).toBeTruthy();
+  });
+});
+
+describe('the waitlist tab (#455)', () => {
+  function waitlisted(n: number): SeedRequestQueueItem {
+    return {
+      ...doneInPerson(),
+      id: `wl-${n}`,
+      name: `Person ${n}`,
+      fulfillmentMethod: 'mail',
+      shippingAddress: { line1: '1 Main St', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' },
+      pinAddress: null,
+      requestStatus: 'waitlisted',
+      handledAt: null,
+      mapPin: null,
+      createdAt: `2026-12-0${n}T00:00:00.000Z`,
+      waitlistPosition: n,
+    };
+  }
+
+  it('lists the waitlist in release order and releases through the chosen request', async () => {
+    api.getSeedWaitlist.mockResolvedValue({ waitlistEnabled: false, total: 2, data: [waitlisted(1), waitlisted(2)] });
+    api.releaseSeedWaitlist.mockResolvedValue({ released: [{ id: 'wl-1' }, { id: 'wl-2' }], skipped: [], throughWasWaitlisted: true, complete: true, stoppedAt: null, remaining: 0 });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<SeedRequestsPage session={session} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Waitlist' }));
+    expect(await screen.findByText(/#1 in line/)).toBeTruthy();
+    expect(screen.getByText(/#2 in line/)).toBeTruthy();
+    expect(screen.getByText(/The waitlist is off: new requests go straight to the open queue/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mark as done' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Release the first 2' }));
+    await waitFor(() => expect(api.releaseSeedWaitlist).toHaveBeenCalledWith('token', 'wl-2'));
+    expect(await screen.findByText(/Released 2 requests into the open queue. 0 still waiting./)).toBeTruthy();
+  });
+
+  it('says when a release stopped at an older request, without claiming the rest were released', async () => {
+    api.getSeedWaitlist.mockResolvedValue({ waitlistEnabled: true, total: 3, data: [waitlisted(1), waitlisted(2), waitlisted(3)] });
+    api.releaseSeedWaitlist.mockResolvedValue({ released: [{ id: 'wl-1' }], skipped: [], throughWasWaitlisted: true, complete: false, stoppedAt: 'wl-2', remaining: 2 });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<SeedRequestsPage session={session} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Waitlist' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Release the first 3' }));
+
+    expect(await screen.findByText(/Released 1 request into the open queue. Stopped at an older request that was being changed/)).toBeTruthy();
+    expect(screen.queryByText(/still waiting/)).toBeNull();
   });
 });
