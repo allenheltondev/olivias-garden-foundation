@@ -58,7 +58,7 @@ function report(overrides: Partial<Report['budget']> = {}): Report {
       netDonationsCents: 1853,
       netFundingGap: { incurredCents: -1564, committedCents: -1208, projectedCents: -273 },
       thresholds: [
-        { percent: 75, thresholdCents: 750, committedCrossed: false, projectedCrossed: true, alert: { state: 'sent', basis: ['projected'], detectedAt: null, sentAt: '2026-12-10T12:00:00.000Z' } },
+        { percent: 75, thresholdCents: 750, committedCrossed: false, projectedCrossed: true, alert: { state: 'published', basis: ['projected'], detectedAt: null, publishedAt: '2026-12-10T12:00:00.000Z' } },
         { percent: 100, thresholdCents: 1000, committedCrossed: false, projectedCrossed: true, alert: null },
       ],
       ...overrides,
@@ -90,7 +90,7 @@ describe('SeedFulfillmentReport', () => {
     expect(screen.getByText('Projected by month end (projection)')).toBeTruthy();
     expect(screen.getByText('$15.80 · 158.0%')).toBeTruthy();
     expect(screen.getByText('Waitlisted, not committed')).toBeTruthy();
-    expect(screen.getByText(/75% \(\$7\.50\): crossed by projected expense; alert sent/)).toBeTruthy();
+    expect(screen.getByText(/75% \(\$7\.50\): crossed by projected expense; alert issued/)).toBeTruthy();
     expect(screen.getByText(/\$2\.58 estimated; 1 packets with actual cost/)).toBeTruthy();
     expect(vi.mocked(getSeedFulfillmentReport)).toHaveBeenCalledWith('token', { from: '2026-12-01', to: '2027-01-01', granularity: 'day' });
   });

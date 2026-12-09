@@ -224,7 +224,7 @@ describe('the waitlist tab (#455)', () => {
 
   it('lists the waitlist in release order and releases through the chosen request', async () => {
     api.getSeedWaitlist.mockResolvedValue({ waitlistEnabled: false, total: 2, data: [waitlisted(1), waitlisted(2)] });
-    api.releaseSeedWaitlist.mockResolvedValue({ released: [{ id: 'wl-1' }, { id: 'wl-2' }], skipped: [], throughWasWaitlisted: true, remaining: 0 });
+    api.releaseSeedWaitlist.mockResolvedValue({ released: [{ id: 'wl-1' }, { id: 'wl-2' }], skipped: [], throughWasWaitlisted: true, complete: true, stoppedAt: null, remaining: 0 });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(<SeedRequestsPage session={session} />);
@@ -237,5 +237,18 @@ describe('the waitlist tab (#455)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Release the first 2' }));
     await waitFor(() => expect(api.releaseSeedWaitlist).toHaveBeenCalledWith('token', 'wl-2'));
     expect(await screen.findByText(/Released 2 requests into the open queue. 0 still waiting./)).toBeTruthy();
+  });
+
+  it('says when a release stopped at an older request, without claiming the rest were released', async () => {
+    api.getSeedWaitlist.mockResolvedValue({ waitlistEnabled: true, total: 3, data: [waitlisted(1), waitlisted(2), waitlisted(3)] });
+    api.releaseSeedWaitlist.mockResolvedValue({ released: [{ id: 'wl-1' }], skipped: [], throughWasWaitlisted: true, complete: false, stoppedAt: 'wl-2', remaining: 2 });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<SeedRequestsPage session={session} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Waitlist' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Release the first 3' }));
+
+    expect(await screen.findByText(/Released 1 request into the open queue. Stopped at an older request that was being changed/)).toBeTruthy();
+    expect(screen.queryByText(/still waiting/)).toBeNull();
   });
 });

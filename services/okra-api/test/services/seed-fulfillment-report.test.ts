@@ -15,6 +15,7 @@ import {
   resolveFulfillmentRange,
 } from '../../src/services/seed-fulfillment-report.mjs';
 import { DEFAULT_SETTINGS } from '../../src/services/seed-fulfillment-settings.mjs';
+import { zonedPeriodStart } from '../../src/services/zoned-time.mjs';
 
 const TZ = 'America/Chicago';
 // Midnight starting Dec 11 in Chicago (UTC-6): 10 of December's 31 days have passed.
@@ -218,6 +219,92 @@ describe('buildSeedFulfillmentReport', () => {
     });
     expect(monthly.buckets.map((b: any) => b.periodStart)).toEqual(['2026-11-01T05:00:00.000Z', '2026-12-01T06:00:00.000Z']);
     expect(monthly.buckets.map((b: any) => b.fulfilled)).toEqual([1, 4]);
+  });
+
+  it('buckets a large history in one pass, matching each event’s local period across DST changes', () => {
+    // Two years of daily demand: 8,000 requests with every kind of event, and gifts.
+    const start = Date.parse('2025-01-01T06:00:00Z');
+    const span = 731 * 86_400_000;
+    let seed = 7;
+    const rand = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    const at = (base: number, maxDays: number) => new Date(base + rand() * maxDays * 86_400_000).toISOString();
+    const statuses = ['open', 'handled', 'cancelled', 'waitlisted'];
+    const requests = Array.from({ length: 8_000 }, (_, i) => {
+      const createdAt = at(start, 731);
+      const created = Date.parse(createdAt);
+      const status = statuses[i % statuses.length];
+      const released = i % 5 === 0;
+      return req({
+        createdAt,
+        fulfillmentMethod: i % 7 === 0 ? 'in_person' : 'mail',
+        requestStatus: status,
+        handledAt: status === 'handled' ? at(created, 20) : undefined,
+        cancelledAt: status === 'cancelled' ? at(created, 20) : undefined,
+        waitlistedAt: status === 'waitlisted' || released ? createdAt : undefined,
+        releasedFromWaitlistAt: released && status !== 'waitlisted' ? at(created, 10) : undefined,
+        estimatedCostCents: status === 'handled' ? 89 : undefined,
+      });
+    });
+    const gifts = Array.from({ length: 2_000 }, () => gift(at(start, 731), 500, { feeCents: 45 }));
+    const now = new Date(start + span + 86_400_000);
+
+    for (const granularity of ['day', 'week', 'month']) {
+      const range = resolveFulfillmentRange({ from: '2025-01-01', to: '2027-01-01', granularity }, TZ, now);
+      const began = performance.now();
+      const report = buildSeedFulfillmentReport({ range, requests, settings: settings(), versions, donations: gifts, now });
+      const elapsed = performance.now() - began;
+
+      // The reference keys every event by zonedPeriodStart directly.
+      const expected = new Map<string, Record<string, number>>();
+      const add = (timestamp: unknown, key: string, amount = 1) => {
+        if (typeof timestamp !== 'string') return;
+        const t = Date.parse(timestamp);
+        if (t < range.from.getTime() || t >= range.to.getTime()) return;
+        const bucket = zonedPeriodStart(timestamp, granularity, TZ);
+        const row = expected.get(bucket) ?? {};
+        row[key] = (row[key] ?? 0) + amount;
+        expected.set(bucket, row);
+      };
+      for (const r of requests) {
+        add(r.createdAt, 'received');
+        if (r.status === 'handled') add(r.handledAt, 'fulfilled');
+        if (r.status === 'handled' && r.fulfillmentMethod === 'mail') add(r.handledAt, 'incurred', 89);
+        if (r.status === 'cancelled') add(r.cancelledAt, 'cancelled');
+        add(r.waitlistedAt, 'enteredWaitlist');
+        add(r.releasedFromWaitlistAt, 'releasedFromWaitlist');
+      }
+      for (const g of gifts) add(g.paidAt, 'net', 455);
+
+      for (const bucket of report.buckets) {
+        const row = expected.get(bucket.periodStart) ?? {};
+        expect({
+          received: bucket.received,
+          fulfilled: bucket.fulfilled,
+          cancelled: bucket.cancelled,
+          enteredWaitlist: bucket.enteredWaitlist,
+          releasedFromWaitlist: bucket.releasedFromWaitlist,
+          incurred: bucket.incurred.bestKnownCents,
+          net: bucket.netDonationsCents,
+        }).toEqual({
+          received: row.received ?? 0,
+          fulfilled: row.fulfilled ?? 0,
+          cancelled: row.cancelled ?? 0,
+          enteredWaitlist: row.enteredWaitlist ?? 0,
+          releasedFromWaitlist: row.releasedFromWaitlist ?? 0,
+          incurred: row.incurred ?? 0,
+          net: row.net ?? 0,
+        });
+      }
+      expect(report.buckets.map((b: any) => b.periodStart)).toEqual(expect.arrayContaining([...expected.keys()]));
+      const expectedReceived = [...expected.values()].reduce((total, row) => total + (row.received ?? 0), 0);
+      expect(expectedReceived).toBeGreaterThan(7_900);
+      expect(report.totals.received).toBe(expectedReceived);
+      // Bucketing events × buckets took minutes here; one pass takes well under a second.
+      expect(elapsed).toBeLessThan(3_000);
+    }
   });
 
   it('defaults to the current budget month by day', () => {

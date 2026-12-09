@@ -207,11 +207,18 @@ check the current budget month. When committed or projected expense reaches a
 threshold, okra-api publishes `okra.seed-requests` /
 `seed-budget.threshold-crossed`, which services/notifications records in
 Activity and posts to Slack, naming the basis (committed, projected or both)
-that crossed. Each budget month and threshold alerts once: a conditional claim
-item (`budget-alert#2026-12#075`) admits one run, a failed publish hands the
-claim back for the next run, and the consumer stores the alert under that id
-so a republished alert is still posted once. No budget, no alerts. Alerts
-never block requests or turn on the waitlist.
+that crossed. Each budget month and threshold is published once: a conditional
+claim item (`budget-alert#2026-12#075`) admits one run, a failed publish hands
+the claim back for the next run, and the claim then says `published` (accepted
+by EventBridge, not yet proof Slack got it). The consumer keys the Activity row
+and a Slack delivery record (`NOTIFICATION_DELIVERY` /
+`okra-seed-budget-alert#2026-12#075`, the same mechanism as the seed digest) on
+that id. A failed or unconfigured Slack post is retried up to 3 attempts in
+all, then recorded as `failed` and left in the consumer's dead-letter queue.
+Delivery is at least once within those attempts, not exactly once: Slack
+webhooks take no idempotency key, so a post whose response was lost may be
+repeated. No budget, no alerts. Alerts never block requests or turn on the
+waitlist.
 
 ### Waitlist
 
@@ -228,8 +235,16 @@ Off by default and only turned on by an admin; there is no daily cap.
   releases every waitlisted request up to and including that one, oldest
   first, into the open queue (then the usual "mark done" flow). Each release
   is a versioned conditional write, so concurrent or retried releases never
-  release a request twice; a retry releases nothing more. At most 100 per
-  call. Waitlisted requests can be cancelled; reopening one cancelled from the
+  release a request twice. A request someone else released or cancelled
+  meanwhile is skipped. One still waiting that keeps changing under the
+  release (3 attempts) stops the batch there: nothing younger is released
+  ahead of it, the response says `complete: false` and `stoppedAt`, and a
+  retry with the same `through_id` carries on. If `through_id` already left
+  the waitlist, a retry still releases anything older that is waiting, so it
+  finishes the batch; once nothing older waits it releases nothing. The
+  waitlist is read with a consistent scan; a request reopened back onto the
+  waitlist while a batch runs may be released after younger ones in that
+  batch. At most 100 per call. Waitlisted requests can be cancelled; reopening one cancelled from the
   waitlist puts it back in its place. They can't be marked done until released.
 - **Off:** new requests go straight to the open queue again. Everyone already
   on the waitlist stays there, in order, until released or cancelled.

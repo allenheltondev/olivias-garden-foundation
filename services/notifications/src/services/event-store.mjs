@@ -53,22 +53,31 @@ export async function putActivityEvent({ eventId, source, detailType, occurredAt
 }
 
 
-const DIGEST_MAX_ATTEMPTS = 3;
+// Slack posts that must not be lost (the seed digest, seed budget alerts) get
+// a delivery record of their own, separate from the Activity row: a duplicate
+// Activity write must not decide whether Slack was reached.
+const DELIVERY_MAX_ATTEMPTS = 3;
 // Exceeds the consumer's 10-second timeout and expires before Lambda's
 // first asynchronous retry (normally one minute later).
-const DIGEST_LEASE_MS = 30_000;
+const DELIVERY_LEASE_MS = 30_000;
 
-function digestDeliveryKey(windowEnd) {
-  return { pk: 'NOTIFICATION_DELIVERY', sk: `okra-seed-digest#${windowEnd}` };
+function deliveryKey(deliveryId) {
+  if (!deliveryId) throw new Error('deliveryId is required');
+  return { pk: 'NOTIFICATION_DELIVERY', sk: deliveryId };
 }
 
-export async function claimDigestDelivery(windowEnd) {
+/**
+ * Claims one delivery attempt. Returns { leaseUntil, atLimit }, or null when
+ * the delivery is sent, failed for good, or held by a live attempt.
+ * `occurredAt` sets the record's TTL.
+ */
+export async function claimDelivery(deliveryId, occurredAt) {
   const now = Date.now();
-  const leaseUntil = now + DIGEST_LEASE_MS;
+  const leaseUntil = now + DELIVERY_LEASE_MS;
   try {
     const result = await getDocClient().send(new UpdateCommand({
       TableName: getTableName(),
-      Key: digestDeliveryKey(windowEnd),
+      Key: deliveryKey(deliveryId),
       UpdateExpression: 'SET #state = :sending, leaseUntil = :lease, expiresAt = :ttl ADD attempts :one',
       ConditionExpression: 'attribute_not_exists(#state) OR (attempts < :max AND (#state = :pending OR (#state = :sending AND leaseUntil <= :now)))',
       ExpressionAttributeNames: { '#state': 'deliveryState' },
@@ -77,23 +86,23 @@ export async function claimDigestDelivery(windowEnd) {
         ':pending': 'pending',
         ':lease': leaseUntil,
         ':now': now,
-        ':ttl': ttlSeconds(windowEnd),
+        ':ttl': ttlSeconds(occurredAt),
         ':one': 1,
-        ':max': DIGEST_MAX_ATTEMPTS
+        ':max': DELIVERY_MAX_ATTEMPTS
       },
       ReturnValues: 'ALL_NEW'
     }));
-    return { leaseUntil, atLimit: result.Attributes.attempts >= DIGEST_MAX_ATTEMPTS };
+    return { leaseUntil, atLimit: result.Attributes.attempts >= DELIVERY_MAX_ATTEMPTS };
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') return null;
     throw error;
   }
 }
 
-export async function finishDigestDelivery(windowEnd, leaseUntil, state) {
+export async function finishDelivery(deliveryId, leaseUntil, state) {
   await getDocClient().send(new UpdateCommand({
     TableName: getTableName(),
-    Key: digestDeliveryKey(windowEnd),
+    Key: deliveryKey(deliveryId),
     UpdateExpression: 'SET #state = :state REMOVE leaseUntil',
     ConditionExpression: '#state = :sending AND leaseUntil = :lease',
     ExpressionAttributeNames: { '#state': 'deliveryState' },

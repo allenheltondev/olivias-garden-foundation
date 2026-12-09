@@ -1,6 +1,6 @@
-import { claimDigestDelivery, finishDigestDelivery, putActivityEvent } from '../services/event-store.mjs';
+import { claimDelivery, finishDelivery, putActivityEvent } from '../services/event-store.mjs';
 import { renderEvent, isContactEvent } from '../services/renderers.mjs';
-import { postSlackDigest, postToSlack } from '../services/slack.mjs';
+import { postSlackTracked, postToSlack } from '../services/slack.mjs';
 
 function resolveCorrelationId(event) {
   return event?.detail?.correlationId ?? event?.id ?? 'unknown';
@@ -61,12 +61,16 @@ export async function handler(event) {
     ? detail.alertId
     : null;
   const occurredAt = isSeedDigest ? detail.windowEnd : resolveOccurredAt(event);
-  // EventBridge republishing may assign a new id for the same scheduled window.
-  // A budget alert can be published again by a retried run; its id (budget
-  // month and threshold) makes the Activity row, and so the Slack post, once.
+  // EventBridge republishing may assign a new id for the same scheduled window,
+  // and a retried budget alert run may publish the same alert again. Both keep
+  // one Activity row under a stable id, and a delivery record of their own
+  // decides whether Slack still needs the post.
   const activityId = isSeedDigest
     ? 'okra-seed-digest'
     : budgetAlertId ? `okra-seed-budget-alert#${budgetAlertId}` : eventId;
+  const deliveryId = isSeedDigest
+    ? `okra-seed-digest#${occurredAt}`
+    : budgetAlertId ? `okra-seed-budget-alert#${budgetAlertId}` : null;
 
   try {
     await putActivityEvent({
@@ -79,7 +83,7 @@ export async function handler(event) {
     });
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') {
-      if (!isSeedDigest) {
+      if (!deliveryId) {
         console.info(JSON.stringify({
           level: 'info',
           correlationId,
@@ -90,8 +94,8 @@ export async function handler(event) {
         }));
         return;
       }
-      // This digest's Activity row exists, but the Slack delivery might still
-      // be pending. Its independent record decides whether to send.
+      // The Activity row exists, but the Slack delivery might still be
+      // pending. Its independent record decides whether to send.
     } else {
       console.error(JSON.stringify({
         level: 'error',
@@ -106,23 +110,29 @@ export async function handler(event) {
     }
   }
 
-  if (isSeedDigest) {
-    const lease = await claimDigestDelivery(occurredAt);
+  if (deliveryId) {
+    // At least once within DELIVERY_MAX_ATTEMPTS, not exactly once: Slack
+    // webhooks take no idempotency key, so a post whose response was lost is
+    // retried and may appear twice.
+    const lease = await claimDelivery(deliveryId, occurredAt);
     if (!lease) return;
     try {
-      await postSlackDigest(resolveSlackWebhook(source), rendered.slack);
+      await postSlackTracked(resolveSlackWebhook(source), rendered.slack);
     } catch (error) {
-      await finishDigestDelivery(occurredAt, lease.leaseUntil, lease.atLimit ? 'failed' : 'pending');
+      await finishDelivery(deliveryId, lease.leaseUntil, lease.atLimit ? 'failed' : 'pending');
       console.error(JSON.stringify({
         level: 'error',
         correlationId,
-        windowEnd: occurredAt,
-        message: lease.atLimit ? 'Seed digest delivery exhausted retries' : 'Seed digest delivery will retry',
+        source,
+        detailType,
+        deliveryId,
+        message: lease.atLimit ? 'Slack delivery exhausted retries' : 'Slack delivery will retry',
         error: error.message
       }));
       throw error;
     }
-    await finishDigestDelivery(occurredAt, lease.leaseUntil, 'sent');
+    await finishDelivery(deliveryId, lease.leaseUntil, 'sent');
+    console.info(JSON.stringify({ level: 'info', correlationId, source, detailType, deliveryId, message: 'Delivered Slack notification' }));
     return;
   }
 

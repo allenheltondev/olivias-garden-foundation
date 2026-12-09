@@ -231,7 +231,81 @@ describe('the waitlist', () => {
     expect(table.current.store.get(id(3)).requestStatus).toBe('waitlisted');
 
     const retry = await call('POST', '/requests/waitlist/releases', { body: { through_id: id(2) } });
-    expect(retry.body).toMatchObject({ released: [], throughWasWaitlisted: false, remaining: 1 });
+    expect(retry.body).toMatchObject({ released: [], throughWasWaitlisted: false, complete: true, stoppedAt: null, remaining: 1 });
+  });
+
+  // Another writer changes `n` (its version moves on, it stays waitlisted)
+  // just before each of our release writes, until `until()` says stop.
+  function contend(n: number, until: () => boolean) {
+    const original = table.current.send.bind(table.current);
+    table.current.send = async (command: any) => {
+      const touches = command._type === 'TransactWriteCommand'
+        && command.input.TransactItems.some((t: any) => t.Update?.Key?.requestId === id(n));
+      if (touches && !until()) {
+        const row = table.current.store.get(id(n));
+        table.current.store.set(id(n), { ...row, statusVersion: (row.statusVersion ?? 0) + 1 });
+      }
+      return original(command);
+    };
+  }
+
+  it('stops at an older request it cannot release, releases nothing younger, and a retry carries on', async () => {
+    waitlisted(1);
+    waitlisted(2);
+    waitlisted(3);
+    let settled = false;
+    contend(2, () => settled);
+
+    const first = await call('POST', '/requests/waitlist/releases', { body: { through_id: id(3) } });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.body).toMatchObject({ complete: false, stoppedAt: id(2), skipped: [], throughWasWaitlisted: true, remaining: 2 });
+    expect(first.body.released.map((r: any) => r.id)).toEqual([id(1)]);
+    expect(table.current.store.get(id(2)).requestStatus).toBe('waitlisted');
+    expect(table.current.store.get(id(3)).requestStatus).toBe('waitlisted');
+
+    settled = true;
+    const retry = await call('POST', '/requests/waitlist/releases', { body: { through_id: id(3) } });
+
+    expect(retry.body).toMatchObject({ complete: true, stoppedAt: null, remaining: 0 });
+    expect(retry.body.released.map((r: any) => r.id)).toEqual([id(2), id(3)]);
+    expect(Date.parse(table.current.store.get(id(2)).releasedFromWaitlistAt))
+      .toBeLessThanOrEqual(Date.parse(table.current.store.get(id(3)).releasedFromWaitlistAt));
+  });
+
+  it('skips a request someone else cancelled meanwhile and keeps going', async () => {
+    waitlisted(1);
+    waitlisted(2);
+    const original = table.current.send.bind(table.current);
+    let cancelled = false;
+    table.current.send = async (command: any) => {
+      if (!cancelled && command._type === 'TransactWriteCommand') {
+        cancelled = true;
+        const row = table.current.store.get(id(1));
+        table.current.store.set(id(1), { ...row, requestStatus: 'cancelled', statusVersion: row.statusVersion + 1 });
+      }
+      return original(command);
+    };
+
+    const { body } = await call('POST', '/requests/waitlist/releases', { body: { through_id: id(2) } });
+
+    expect(body).toMatchObject({ complete: true, stoppedAt: null, skipped: [id(1)] });
+    expect(body.released.map((r: any) => r.id)).toEqual([id(2)]);
+  });
+
+  it('releases older requests still waiting when the named one already left the waitlist', async () => {
+    waitlisted(1);
+    waitlisted(2);
+    waitlisted(3);
+    waitlisted(4);
+    // Released out of order by an earlier build or another path: 3 left, 1 and 2 still wait.
+    seed(3, { requestStatus: 'open', waitlistedAt: '2026-12-03T15:00:00.000Z', releasedFromWaitlistAt: '2026-12-05T00:00:00.000Z', statusVersion: 1 });
+
+    const { body } = await call('POST', '/requests/waitlist/releases', { body: { through_id: id(3) } });
+
+    expect(body).toMatchObject({ throughWasWaitlisted: false, complete: true, remaining: 1 });
+    expect(body.released.map((r: any) => r.id)).toEqual([id(1), id(2)]);
+    expect(table.current.store.get(id(4)).requestStatus).toBe('waitlisted');
   });
 
   it('releases each request once when two admins release at the same time', async () => {

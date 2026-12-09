@@ -674,10 +674,14 @@ paths:
       summary: Release waitlisted requests into the open queue, oldest first
       description: >-
         Releases every waitlisted request up to and including `through_id`, in
-        FIFO order, each with a versioned conditional write. Idempotent: if
-        `through_id` is no longer waitlisted, nothing is released (200). A
-        request changed concurrently is skipped, not overwritten. At most 100
-        per call.
+        FIFO order, each with a versioned conditional write. A request someone
+        else released or cancelled meanwhile is skipped, not overwritten. A
+        request still waiting that kept changing under the release stops the
+        batch there: nothing younger is released ahead of it, `complete` is
+        false and `stoppedAt` names it; retry with the same `through_id`.
+        Idempotent: if `through_id` is no longer waitlisted, only older
+        requests still waiting are released, and nothing once none are left
+        (200). At most 100 per call.
       tags:
         - admin
       requestBody:
@@ -698,7 +702,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [released, skipped, throughWasWaitlisted, remaining]
+                required: [released, skipped, throughWasWaitlisted, complete, stoppedAt, remaining]
                 properties:
                   released:
                     type: array
@@ -712,6 +716,13 @@ paths:
                     items: { type: string }
                   throughWasWaitlisted:
                     type: boolean
+                  complete:
+                    type: boolean
+                    description: True when every request up to through_id has left the waitlist.
+                  stoppedAt:
+                    type: string
+                    nullable: true
+                    description: The still-waitlisted request the batch stopped at, or null.
                   remaining:
                     type: integer
         '400':

@@ -276,9 +276,12 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
     try {
       const result = await releaseSeedWaitlist(session.accessToken, request.id);
       const count = result.released.length;
-      setNotice(count > 0
-        ? { tone: 'success', message: `Released ${count} request${count === 1 ? '' : 's'} into the open queue. ${result.remaining} still waiting.` }
-        : { tone: 'info', message: 'Nothing to release: those requests already left the waitlist.' });
+      const releasedText = `Released ${count} request${count === 1 ? '' : 's'} into the open queue.`;
+      setNotice(result.stoppedAt
+        ? { tone: 'info', message: `${count > 0 ? `${releasedText} ` : ''}Stopped at an older request that was being changed, so nothing behind it was released. Try again to release the rest.` }
+        : count > 0
+          ? { tone: 'success', message: `${releasedText} ${result.remaining} still waiting.` }
+          : { tone: 'info', message: 'Nothing to release: those requests already left the waitlist.' });
       setPage(1);
       await load(status, 1);
     } catch (err) {

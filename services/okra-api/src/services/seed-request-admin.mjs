@@ -635,6 +635,9 @@ function waitlistOrder(a, b) {
 async function scanWaitlisted() {
   const items = await scanAll({
     TableName: getSeedRequestsTableName(),
+    // A consistent scan sees every write made before it, so a request that
+    // just joined (or rejoined) the waitlist is not passed over.
+    ConsistentRead: true,
     FilterExpression: 'attribute_exists(createdAt) AND #status = :waitlisted',
     ExpressionAttributeNames: { '#status': 'requestStatus' },
     ExpressionAttributeValues: { ':waitlisted': 'waitlisted' },
@@ -648,25 +651,75 @@ export async function listWaitlist() {
   return items.map((item, index) => ({ ...toQueueItem(item), waitlistPosition: index + 1 }));
 }
 
+const RELEASE_ATTEMPTS = 3;
+
+/**
+ * Moves one waitlisted request into the open queue. Returns 'released',
+ * 'left' (someone else released or cancelled it: it is no longer waiting) or
+ * 'conflict' (it is still waiting, but kept changing under us).
+ */
+async function releaseOne(listed, cognitoSub) {
+  let item = listed;
+  for (let attempt = 0; attempt < RELEASE_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) {
+      // The scan or our last read was stale: re-read before trying again.
+      item = await getSeedRequest(listed.requestId);
+      if (!item || statusOf(item) !== 'waitlisted') return { outcome: 'left' };
+    }
+    const releasedAt = new Date().toISOString();
+    const { update } = versionedRequestUpdate(item.requestId, item, {
+      set: ['#status = :open', '#releasedAt = :releasedAt', '#releasedBy = :releasedBy'],
+      names: { '#releasedAt': 'releasedFromWaitlistAt', '#releasedBy': 'releasedFromWaitlistByCognitoSub' },
+      values: { ':open': 'open', ':releasedAt': releasedAt, ':releasedBy': cognitoSub },
+    });
+    try {
+      await runTransition([update]);
+      return { outcome: 'released', releasedAt };
+    } catch (err) {
+      if (!(err instanceof SeedRequestTransitionError)) throw err;
+    }
+  }
+  const latest = await getSeedRequest(listed.requestId);
+  return { outcome: latest && statusOf(latest) === 'waitlisted' ? 'conflict' : 'left' };
+}
+
 /**
  * Releases waitlisted requests into the open queue, oldest first, up to and
  * including `throughId`. Naming the last request to release (rather than a
  * count) makes the call idempotent: a retry, or a second admin clicking at
- * the same time, releases nothing more, because everything up to that
- * request has already left the waitlist.
+ * the same time, releases nothing more once everything up to that request
+ * has left the waitlist.
  *
  * Each release is its own versioned conditional write, in order, so the open
- * queue receives them in FIFO order. A request that changed under us
- * (released or cancelled by someone else) is skipped, not overwritten.
+ * queue receives them in FIFO order. A request someone else released or
+ * cancelled meanwhile is skipped, not overwritten. A request that is still
+ * waiting but kept changing under us stops the batch there (`stoppedAt`):
+ * nothing younger is released ahead of it, and `complete` is false. Retrying
+ * with the same `throughId` carries on from it.
  *
- * @returns {{ released: Array<{id, releasedFromWaitlistAt}>, skipped: string[], throughWasWaitlisted: boolean, remaining: number }}
+ * If `throughId` has already left the waitlist (a retry after a partial
+ * release, or another admin got there first), anything older that is still
+ * waiting is released, so a retry finishes the batch instead of answering
+ * that there is nothing to do.
+ *
+ * FIFO holds against everything the consistent scan saw. A request that
+ * rejoins the waitlist (reopened from cancelled) while a batch is running
+ * may be released after younger ones in that batch.
+ *
+ * @returns {{ released: Array<{id, releasedFromWaitlistAt}>, skipped: string[], throughWasWaitlisted: boolean,
+ *   complete: boolean, stoppedAt: string|null, remaining: number }}
  */
 export async function releaseWaitlist(throughId, cognitoSub) {
   const queue = await scanWaitlisted();
-  const index = queue.findIndex((item) => item.requestId === throughId);
-  if (index === -1) {
-    // Already released (or cancelled): nothing older is left to release.
-    return { released: [], skipped: [], throughWasWaitlisted: false, remaining: queue.length };
+  let index = queue.findIndex((item) => item.requestId === throughId);
+  const throughWasWaitlisted = index !== -1;
+  if (!throughWasWaitlisted) {
+    const through = await getSeedRequest(throughId);
+    index = through?.waitlistedAt ? queue.findLastIndex((item) => waitlistOrder(item, through) < 0) : -1;
+    if (index === -1) {
+      // Nothing older than it is still waiting: the batch is done.
+      return { released: [], skipped: [], throughWasWaitlisted, complete: true, stoppedAt: null, remaining: queue.length };
+    }
   }
   if (index + 1 > MAX_WAITLIST_RELEASE) {
     throw new SeedRequestTransitionError(
@@ -677,45 +730,36 @@ export async function releaseWaitlist(throughId, cognitoSub) {
 
   const released = [];
   const skipped = [];
+  let stoppedAt = null;
   for (const listed of queue.slice(0, index + 1)) {
-    // The scan can be a moment stale; on a conflict, re-read once and retry
-    // if the request is still waiting.
-    let item = listed;
-    let done = false;
-    for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
-      if (attempt > 0) {
-        item = await getSeedRequest(listed.requestId);
-        if (!item || statusOf(item) !== 'waitlisted') break;
-      }
-      const releasedAt = new Date().toISOString();
-      const { update } = versionedRequestUpdate(item.requestId, item, {
-        set: ['#status = :open', '#releasedAt = :releasedAt', '#releasedBy = :releasedBy'],
-        names: { '#releasedAt': 'releasedFromWaitlistAt', '#releasedBy': 'releasedFromWaitlistByCognitoSub' },
-        values: { ':open': 'open', ':releasedAt': releasedAt, ':releasedBy': cognitoSub },
-      });
-      try {
-        await runTransition([update]);
-        released.push({ id: item.requestId, releasedFromWaitlistAt: releasedAt });
-        done = true;
-      } catch (err) {
-        if (!(err instanceof SeedRequestTransitionError)) throw err;
-      }
+    const result = await releaseOne(listed, cognitoSub);
+    if (result.outcome === 'released') {
+      released.push({ id: listed.requestId, releasedFromWaitlistAt: result.releasedAt });
+    } else if (result.outcome === 'left') {
+      skipped.push(listed.requestId);
+    } else {
+      stoppedAt = listed.requestId;
+      break;
     }
-    if (!done) skipped.push(listed.requestId);
   }
 
-  log('info', 'Released seed requests from the waitlist', {
+  log(stoppedAt ? 'warn' : 'info', stoppedAt
+    ? 'Stopped releasing seed requests at one still waiting that kept changing'
+    : 'Released seed requests from the waitlist', {
     endpoint: 'POST /admin/requests/waitlist/releases',
     throughId,
     released: released.length,
     skipped: skipped.length,
+    stoppedAt,
     releasedByCognitoSub: cognitoSub,
   });
 
   return {
     released,
     skipped,
-    throughWasWaitlisted: true,
+    throughWasWaitlisted,
+    complete: stoppedAt === null,
+    stoppedAt,
     remaining: queue.length - released.length - skipped.length,
   };
 }

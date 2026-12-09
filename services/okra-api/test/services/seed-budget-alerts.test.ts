@@ -49,7 +49,7 @@ describe('evaluateBudgetAlerts', () => {
   it('sends nothing when no budget is set, however much is committed', async () => {
     const bus = events();
     const result = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => openMail(500), eventsClient: bus });
-    expect(result).toEqual({ skipped: 'budget-unset', sent: [] });
+    expect(result).toEqual({ skipped: 'budget-unset', published: [] });
     expect(bus.send).not.toHaveBeenCalled();
   });
 
@@ -58,7 +58,7 @@ describe('evaluateBudgetAlerts', () => {
     const bus = events();
     // 10 open packets at 89¢ = 890¢ committed (89%); no demand this month, so projected = committed.
     const result = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => openMail(10), eventsClient: bus });
-    expect(result.sent).toEqual([
+    expect(result.published).toEqual([
       { percent: 75, basis: ['committed', 'projected'] },
     ]);
     expect(bus.details()[0]).toMatchObject({
@@ -79,11 +79,11 @@ describe('evaluateBudgetAlerts', () => {
     const requests = openMail(2, '2026-12-05T15:00:00Z');
     const result = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => requests, eventsClient: bus });
     // committed 178¢ (17.8%), projected 178 + round(4.2 × 89) = 552¢ (55%): nothing yet.
-    expect(result.sent).toEqual([]);
+    expect(result.published).toEqual([]);
     const busier = openMail(4, '2026-12-05T15:00:00Z');
     // committed 356¢, projected 356 + round(8.4 × 89) = 1104¢: every threshold, on projection only.
     const second = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => busier, eventsClient: bus });
-    expect(second.sent).toEqual([
+    expect(second.published).toEqual([
       { percent: 75, basis: ['projected'] },
       { percent: 90, basis: ['projected'] },
       { percent: 100, basis: ['projected'] },
@@ -98,7 +98,7 @@ describe('evaluateBudgetAlerts', () => {
     await evaluateBudgetAlerts({ now: new Date('2026-12-20T00:00:00Z'), loadRequests: async () => openMail(14), eventsClient: bus });
     expect(bus.details().map((d: any) => d.alertId)).toEqual(['2026-12#075', '2026-12#090', '2026-12#100']);
     const recorded = await loadAlerts('2026-12', [75, 90, 100]);
-    expect([...recorded.values()].map((a: any) => a.state)).toEqual(['sent', 'sent', 'sent']);
+    expect([...recorded.values()].map((a: any) => a.state)).toEqual(['published', 'published', 'published']);
   });
 
   it('alerts again in the next budget month', async () => {
@@ -117,7 +117,7 @@ describe('evaluateBudgetAlerts', () => {
     expect(bus.send).toHaveBeenCalledTimes(1);
   });
 
-  it('retries a failed publish on the next run, then stops once sent', async () => {
+  it('retries a failed publish on the next run, then stops once published', async () => {
     await setBudget(1000);
     const bus = events();
     bus.send.mockRejectedValueOnce(new Error('EventBridge down'));
@@ -127,7 +127,7 @@ describe('evaluateBudgetAlerts', () => {
 
     const later = new Date(NOW.getTime() + 1000);
     const retry = await evaluateBudgetAlerts({ now: later, loadRequests: async () => openMail(9), eventsClient: bus });
-    expect(retry.sent).toEqual([{ percent: 75, basis: ['committed', 'projected'] }]);
+    expect(retry.published).toEqual([{ percent: 75, basis: ['committed', 'projected'] }]);
     // Same alert id and occurredAt as the first attempt, so the notifier dedupes a double publish.
     const [first, second] = bus.send.mock.calls.map(([c]) => JSON.parse(c.input.Entries[0].Detail));
     expect(second.alertId).toBe(first.alertId);
@@ -142,7 +142,7 @@ describe('evaluateBudgetAlerts', () => {
     bus.send.mockResolvedValueOnce({ FailedEntryCount: 1 });
     await expect(evaluateBudgetAlerts({ now: NOW, loadRequests: async () => openMail(9), eventsClient: bus })).rejects.toThrow();
     const retry = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => openMail(9), eventsClient: bus });
-    expect(retry.sent).toHaveLength(1);
+    expect(retry.published).toHaveLength(1);
   });
 
   it('takes over a claim whose run died, once its lease expires', async () => {
@@ -152,9 +152,9 @@ describe('evaluateBudgetAlerts', () => {
     });
     const bus = events();
     const held = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => openMail(9), eventsClient: bus });
-    expect(held.sent).toEqual([]);
+    expect(held.published).toEqual([]);
     const expired = await evaluateBudgetAlerts({ now: new Date(NOW.getTime() + 61_000), loadRequests: async () => openMail(9), eventsClient: bus });
-    expect(expired.sent).toHaveLength(1);
+    expect(expired.published).toHaveLength(1);
     expect(bus.details()[0].occurredAt).toBe('2026-12-10T00:00:00.000Z');
   });
 
@@ -172,6 +172,6 @@ describe('evaluateBudgetAlerts', () => {
     await setBudget(1000, { alertThresholdsPercent: [50] });
     const bus = events();
     const result = await evaluateBudgetAlerts({ now: NOW, loadRequests: async () => openMail(6), eventsClient: bus });
-    expect(result.sent).toEqual([{ percent: 50, basis: ['committed', 'projected'] }]);
+    expect(result.published).toEqual([{ percent: 50, basis: ['committed', 'projected'] }]);
   });
 });

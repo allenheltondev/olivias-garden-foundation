@@ -8,15 +8,20 @@
  * event on the default bus, which services/notifications records in the admin
  * Activity feed and posts to Slack.
  *
- * Once per month and threshold, even with retries and concurrent runs:
+ * Published once per month and threshold, even with retries and concurrent
+ * runs:
  * 1. A claim item `budget-alert#<month>#<threshold>` in the seed requests
  *    table is taken with a conditional update. Only one run can hold it; a
  *    run that dies holding it leaves a lease that expires, and the next run
- *    takes over. An item that says `sent` is never claimed again.
- * 2. The event carries a deterministic alert id, and the notifications
- *    consumer stores the Activity row under it conditionally, so an event
- *    published twice (a run that published, then failed to mark `sent`) is
- *    still only notified once.
+ *    takes over. An item that says `published` is never claimed again.
+ * 2. `published` means EventBridge accepted the event, not that Slack got it.
+ *    The event carries a deterministic alert id; the notifications consumer
+ *    keys the Activity row and a durable Slack delivery record on it, retries
+ *    a failed post a bounded number of times, and records a delivery that
+ *    exhausted its retries as failed. An event published twice (a run that
+ *    published, then failed to mark `published`) shares that record.
+ *    Delivery is at least once within those attempts: a Slack webhook takes
+ *    no idempotency key, so a post whose response was lost may appear twice.
  *
  * No budget, no alerts. Crossing a threshold only notifies: it never blocks
  * seed requests or turns the waitlist on.
@@ -87,10 +92,11 @@ export async function loadAlerts(month, thresholds) {
     const item = result.Item;
     if (!item) return;
     alerts.set(thresholds[index], {
-      state: item.alertState,
+      state: item.alertState === 'sent' ? 'published' : item.alertState,
       basis: item.basis ?? [],
       detectedAt: item.detectedAt ?? null,
-      sentAt: item.sentAt ?? null
+      // Earlier builds of this change (staging) wrote `sent`.
+      publishedAt: item.publishedAt ?? item.sentAt ?? null
     });
   });
   return alerts;
@@ -98,7 +104,7 @@ export async function loadAlerts(month, thresholds) {
 
 /**
  * Takes the claim for one month/threshold. Returns { leaseUntil, detectedAt },
- * or null if it is sent or held. `detectedAt` is kept from the first claim, so
+ * or null if it is published or held. `detectedAt` is kept from the first claim, so
  * a republished alert has the same occurredAt (the Activity key) as before.
  */
 async function claim(month, crossing, status, now) {
@@ -152,17 +158,21 @@ async function claim(month, crossing, status, now) {
   }
 }
 
-async function finish(month, percent, leaseUntil, sent, now) {
+async function finish(month, percent, leaseUntil, published, now) {
   await getDynamo().send(new UpdateCommand({
     TableName: getTableName(),
     Key: alertKey(month, percent),
-    UpdateExpression: sent ? 'SET #state = :sent, #sentAt = :now REMOVE #lease' : 'SET #lease = :zero',
+    UpdateExpression: published ? 'SET #state = :published, #publishedAt = :now REMOVE #lease' : 'SET #lease = :zero',
     ConditionExpression: '#state = :publishing AND #lease = :lease',
-    ExpressionAttributeNames: { '#state': 'alertState', '#lease': 'leaseUntil', ...(sent ? { '#sentAt': 'sentAt' } : {}) },
+    ExpressionAttributeNames: {
+      '#state': 'alertState',
+      '#lease': 'leaseUntil',
+      ...(published ? { '#publishedAt': 'publishedAt' } : {})
+    },
     ExpressionAttributeValues: {
       ':publishing': 'publishing',
       ':lease': leaseUntil,
-      ...(sent ? { ':sent': 'sent', ':now': now.toISOString() } : { ':zero': 0 })
+      ...(published ? { ':published': 'published', ':now': now.toISOString() } : { ':zero': 0 })
     }
   }));
 }
@@ -187,9 +197,9 @@ export function alertDetail(status, crossing, detectedAt) {
 }
 
 /**
- * Checks this budget month against its thresholds and notifies once per
+ * Checks this budget month against its thresholds and publishes one alert per
  * newly crossed threshold. Safe to run any number of times, concurrently.
- * Throws after trying every threshold if any notification could not be
+ * Throws after trying every threshold if any alert could not be
  * published, so a scheduled run is retried.
  */
 export async function evaluateBudgetAlerts({
@@ -199,13 +209,13 @@ export async function evaluateBudgetAlerts({
   correlationId
 } = {}) {
   const settings = await getCurrentSettings();
-  if (settings.monthlyBudgetCents === null) return { skipped: 'budget-unset', sent: [] };
+  if (settings.monthlyBudgetCents === null) return { skipped: 'budget-unset', published: [] };
 
   const month = monthPeriod(now, settings.budgetTimeZone).key;
   const [versions, requests] = await Promise.all([getSettingsHistory(settings), loadRequests()]);
   // Donations don't affect the gross expense budget.
   const status = buildBudgetStatus({ requests, settings, versions, donations: null, now });
-  const sent = [];
+  const published = [];
   const failures = [];
 
   for (const crossing of crossedThresholds(status)) {
@@ -222,9 +232,9 @@ export async function evaluateBudgetAlerts({
       }));
       if ((result?.FailedEntryCount ?? 0) > 0) throw new Error('EventBridge rejected the budget alert');
       await finish(month, crossing.percent, lease, true, now);
-      sent.push({ percent: crossing.percent, basis: crossing.basis });
+      published.push({ percent: crossing.percent, basis: crossing.basis });
       console.info(JSON.stringify({
-        level: 'info', correlationId, message: 'Seed budget alert sent', budgetMonth: month,
+        level: 'info', correlationId, message: 'Seed budget alert published', budgetMonth: month,
         thresholdPercent: crossing.percent, basis: crossing.basis
       }));
     } catch (error) {
@@ -232,13 +242,13 @@ export async function evaluateBudgetAlerts({
       // Hand the claim back so the next run can retry right away.
       await finish(month, crossing.percent, lease, false, now).catch(() => {});
       console.error(JSON.stringify({
-        level: 'error', correlationId, message: 'Seed budget alert could not be sent; will retry',
+        level: 'error', correlationId, message: 'Seed budget alert could not be published; will retry',
         budgetMonth: month, thresholdPercent: crossing.percent,
         error: error instanceof Error ? error.message : String(error)
       }));
     }
   }
 
-  if (failures.length > 0) throw new Error(`Budget alerts not sent for thresholds: ${failures.join(', ')}`);
-  return { month, sent };
+  if (failures.length > 0) throw new Error(`Budget alerts not published for thresholds: ${failures.join(', ')}`);
+  return { month, published };
 }

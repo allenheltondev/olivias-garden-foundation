@@ -41,8 +41,9 @@ function thresholdStatus(threshold: SeedBudgetStatus['thresholds'][number]): str
   const now = crossed.length ? `crossed by ${crossed.join(' and ')} expense` : 'not crossed';
   if (!threshold.alert) return now;
   const basis = threshold.alert.basis.map((b) => BASIS_LABELS[b] ?? b).join(' and ');
-  const when = threshold.alert.sentAt ? new Date(threshold.alert.sentAt).toLocaleString() : 'sending';
-  return `${now}; alert ${threshold.alert.state === 'sent' ? `sent ${when}` : 'pending'} (${basis})`;
+  // Published means handed to notifications; Slack delivery is tracked there.
+  const when = threshold.alert.publishedAt ? new Date(threshold.alert.publishedAt).toLocaleString() : '';
+  return `${now}; alert ${threshold.alert.state === 'published' ? `issued ${when}`.trim() : 'pending'} (${basis})`;
 }
 
 function BudgetCard({ budget }: { budget: SeedBudgetStatus }) {

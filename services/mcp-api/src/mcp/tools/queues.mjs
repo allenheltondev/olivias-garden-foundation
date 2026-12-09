@@ -351,6 +351,8 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       description:
         'Move the oldest waitlisted requests into the open queue, in order, so they are sent through the usual flow. ' +
         'Give through_id (the last request to release, from list_seed_waitlist): retrying with the same id releases nothing more. ' +
+        'If complete is false, the batch stopped at stoppedAt, an older request that is still waiting but was being changed; ' +
+        'nothing behind it was released, and retrying with the same through_id carries on. ' +
         'Or give count to release the next N; the result says which id that was. At most 100 at once.',
       inputSchema: z.object({
         through_id: uuid('last waitlisted seed request to release').optional(),
@@ -364,7 +366,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       if (!throughId) {
         const waitlist = await backends.request('okra', { path: '/requests/waitlist' });
         const rows = waitlist.data ?? [];
-        if (rows.length === 0) return { released: [], skipped: [], remaining: 0, note: 'The waitlist is empty.' };
+        if (rows.length === 0) return { released: [], skipped: [], complete: true, stoppedAt: null, remaining: 0, note: 'The waitlist is empty.' };
         throughId = rows[Math.min(count, rows.length) - 1].id;
       }
       const result = await backends.request('okra', {

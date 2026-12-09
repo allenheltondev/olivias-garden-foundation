@@ -790,7 +790,7 @@ export interface SeedBudgetThreshold {
   thresholdCents: number;
   committedCrossed: boolean;
   projectedCrossed: boolean;
-  alert: { state: string; basis: string[]; detectedAt: string | null; sentAt: string | null } | null;
+  alert: { state: string; basis: string[]; detectedAt: string | null; publishedAt: string | null } | null;
 }
 
 export interface SeedBudgetStatus {
@@ -864,6 +864,8 @@ export interface ReleaseSeedWaitlistResponse {
   released: Array<{ id: string; releasedFromWaitlistAt: string }>;
   skipped: string[];
   throughWasWaitlisted: boolean;
+  complete: boolean;
+  stoppedAt: string | null;
   remaining: number;
 }
 

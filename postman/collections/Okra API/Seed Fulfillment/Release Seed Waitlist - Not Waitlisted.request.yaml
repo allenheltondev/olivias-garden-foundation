@@ -1,8 +1,8 @@
 $kind: http-request
 name: Release Seed Waitlist - Not Waitlisted
 description: |-
-  Naming a request that isn't on the waitlist (already released, or never
-  there) releases nothing: a retried release is a safe no-op.
+  Naming a request that was never on the waitlist releases nothing, and the
+  batch counts as complete: a retried release is a safe no-op.
 method: POST
 url: '{{okraAdminBaseUrl}}/requests/waitlist/releases'
 order: 12000
@@ -28,5 +28,7 @@ scripts:
           const body = pm.response.json();
           pm.expect(body.released).to.eql([]);
           pm.expect(body.throughWasWaitlisted).to.eql(false);
+          pm.expect(body.complete).to.eql(true);
+          pm.expect(body.stoppedAt).to.eql(null);
           pm.expect(body.remaining).to.be.a("number");
       });

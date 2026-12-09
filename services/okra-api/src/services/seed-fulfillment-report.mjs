@@ -299,6 +299,27 @@ function bucketStarts({ from, to, granularity }, timeZone) {
 }
 
 /**
+ * Index of the bucket holding `timestamp`: the last bucket starting at or
+ * before it, or -1 before the first. Buckets are contiguous and ascending, so
+ * this matches zonedPeriodStart for any time in the range.
+ */
+function bucketLocator(starts) {
+  const startMs = starts.map((start) => Date.parse(start));
+  return (timestamp) => {
+    const t = Date.parse(timestamp);
+    if (!Number.isFinite(t) || t < startMs[0]) return -1;
+    let low = 0;
+    let high = startMs.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (startMs[mid] <= t) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+}
+
+/**
  * Builds the report from loaded rows. Pure, for tests.
  * @param {object} input
  * @param {{from: Date, to: Date, granularity: string}} input.range
@@ -337,21 +358,28 @@ export function buildSeedFulfillmentReport({ range, requests, settings, versions
     };
   };
 
-  const keyOf = (timestamp) => zonedPeriodStart(timestamp, granularity, timeZone);
-  const buckets = bucketStarts(range, timeZone).map((periodStart) => {
-    const inBucket = (timestamp) => Boolean(timestamp) && keyOf(timestamp) === periodStart;
-    return {
-      periodStart,
-      ...totalsFor({
-        received: received.filter((r) => inBucket(r.createdAt)),
-        fulfilled: fulfilled.filter((r) => inBucket(r.handledAt)),
-        cancelled: cancelled.filter((r) => inBucket(r.cancelledAt)),
-        enteredWaitlist: enteredWaitlist.filter((r) => inBucket(r.waitlistedAt)),
-        released: released.filter((r) => inBucket(r.releasedFromWaitlistAt)),
-        donations: rangeDonations ? rangeDonations.filter((gift) => inBucket(gift.paidAt)) : null
-      })
-    };
-  });
+  // One pass per event type: each event goes to its bucket by binary search
+  // over the bucket boundaries, which are computed once in the time zone, so
+  // the work grows with events plus buckets, not events × buckets.
+  const starts = bucketStarts(range, timeZone);
+  const groups = starts.map(() => ({
+    received: [], fulfilled: [], cancelled: [], enteredWaitlist: [], released: [],
+    donations: rangeDonations ? [] : null
+  }));
+  const locate = bucketLocator(starts);
+  const group = (events, field, timestampOf) => {
+    for (const event of events) {
+      const index = locate(timestampOf(event));
+      if (index !== -1) groups[index][field].push(event);
+    }
+  };
+  group(received, 'received', (r) => r.createdAt);
+  group(fulfilled, 'fulfilled', (r) => r.handledAt);
+  group(cancelled, 'cancelled', (r) => r.cancelledAt);
+  group(enteredWaitlist, 'enteredWaitlist', (r) => r.waitlistedAt);
+  group(released, 'released', (r) => r.releasedFromWaitlistAt);
+  if (rangeDonations) group(rangeDonations, 'donations', (gift) => gift.paidAt);
+  const buckets = starts.map((periodStart, index) => ({ periodStart, ...totalsFor(groups[index]) }));
 
   const outstanding = requests.filter((r) => r.status === 'open');
   const waitlisted = requests.filter((r) => r.status === 'waitlisted');
