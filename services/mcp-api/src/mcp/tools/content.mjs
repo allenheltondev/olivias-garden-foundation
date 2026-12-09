@@ -1,7 +1,7 @@
 /**
- * Site content tools (area `content`): the impact metrics and testimonials the
- * public site shows, on the admin API. Each list is saved whole, as the admin
- * app saves it, so the set_* tools replace the list.
+ * Site content tools (area `content`): the impact metrics, testimonials and
+ * site-wide announcement the public site shows, on the admin API. Each is saved
+ * whole, as the admin app saves it, so the set_* tools replace it.
  */
 
 import { z } from 'zod';
@@ -46,6 +46,46 @@ export function registerContentTools(r, { backends, logger }) {
     },
     guarded(async ({ metrics }) =>
       backends.request('admin', { method: 'PUT', path: '/admin/impact-metrics', body: { metrics } }), logger),
+    admin
+  );
+
+  r.register(
+    'get_site_announcement',
+    {
+      title: 'Get site announcement',
+      description:
+        'The announcement shown at the top of every page of the public site: whether it is on, its message and ' +
+        'optional link. Separate from the seed waitlist.',
+      inputSchema: z.object({}),
+      annotations: READ
+    },
+    guarded(async () => backends.request('admin', { path: '/admin/site-announcement' }), logger),
+    admin
+  );
+
+  r.register(
+    'set_site_announcement',
+    {
+      title: 'Save site announcement',
+      description:
+        'Turn the public site announcement on or off and set its message (at most 280 characters) and optional ' +
+        'link. Every visitor sees it within a few minutes. The whole announcement is replaced: get_site_announcement ' +
+        'first to keep what you are not changing. Turning it off keeps the message. Confirm the wording with the ' +
+        'person before turning it on.',
+      inputSchema: z.object({
+        enabled: z.boolean().describe('Show it on the site.'),
+        message: z.string().max(280).describe('Required when enabled.'),
+        link_url: z.string().max(500).nullish().describe('A site path like "/okra" or an https:// address.'),
+        link_label: z.string().max(40).nullish().describe('The link text; required with link_url.')
+      }),
+      annotations: DESTRUCTIVE
+    },
+    guarded(async ({ enabled, message, link_url, link_label }) =>
+      backends.request('admin', {
+        method: 'PUT',
+        path: '/admin/site-announcement',
+        body: { enabled, message, link_url: link_url ?? null, link_label: link_label ?? null }
+      }), logger),
     admin
   );
 

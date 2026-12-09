@@ -1,0 +1,47 @@
+$kind: http-request
+name: Get Site Announcement
+description: |-
+  Public read of the site-wide announcement set in the admin app (Impact page).
+  `announcement` is null when it is switched off, has no message, or the table
+  has not been migrated yet. Never exposes who saved it.
+method: GET
+url: '{{webBaseUrl}}/site-announcement'
+order: 1300
+headers:
+  - key: X-Correlation-Id
+    value: postman-site-announcement
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("GET /site-announcement returns 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Response has an announcement key that is null or an object", function () {
+          pm.expect(body).to.have.property("announcement");
+          pm.expect(body.announcement === null || typeof body.announcement === "object").to.eql(true);
+      });
+
+      pm.test("A shown announcement has a message and a complete or absent link", function () {
+          const a = body.announcement;
+          if (!a) return;
+          pm.expect(a.message).to.be.a("string").and.not.empty;
+          pm.expect(a.updatedAt).to.be.a("string").and.not.empty;
+          pm.expect(Boolean(a.linkUrl)).to.eql(Boolean(a.linkLabel));
+          if (a.linkUrl) {
+              pm.expect(a.linkUrl.startsWith("https://") || (a.linkUrl.startsWith("/") && !a.linkUrl.startsWith("//"))).to.eql(true);
+          }
+          pm.expect(a).to.not.have.property("updatedBy");
+          pm.expect(a).to.not.have.property("updated_by");
+      });
+
+      pm.test("Response is cacheable for a short time", function () {
+          pm.expect(pm.response.headers.get("cache-control") || "").to.include("max-age=60");
+      });
+
+      pm.test("Response includes correlation id header", function () {
+          pm.expect(pm.response.headers.get("x-correlation-id")).to.be.a("string").and.not.empty;
+      });

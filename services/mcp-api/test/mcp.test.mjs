@@ -379,6 +379,28 @@ describe('the endpoint', () => {
     assert.equal(JSON.parse(fake.calls[0].event.body).status, 'draft');
   });
 
+  it('content keys read and set the site announcement on the admin API', async () => {
+    assert.deepEqual(await toolNames(await mint(['content:read'])), ['get_impact_metrics', 'get_site_announcement', 'get_testimonials', 'whoami']);
+    const write = await toolNames(await mint(['content:write']));
+    assert.ok(write.includes('set_site_announcement'));
+
+    responder = (_s, event) => ({ statusCode: 200, body: event.body ?? JSON.stringify({ enabled: false, message: '' }) });
+    const result = await call(await mint(['content:write']), 'set_site_announcement', {
+      enabled: true,
+      message: 'Seed requests are taking longer than usual.'
+    });
+    assert.equal(result.isError, undefined);
+    const sent = fake.calls.at(-1).event;
+    assert.equal(sent.httpMethod, 'PUT');
+    assert.equal(sent.path, '/admin/site-announcement');
+    assert.deepEqual(JSON.parse(sent.body), {
+      enabled: true,
+      message: 'Seed requests are taking longer than usual.',
+      link_url: null,
+      link_label: null
+    });
+  });
+
   it('rejects bad arguments without calling the service', async () => {
     const result = await rpc(await mint(['store:write']), 'tools/call', {
       name: 'create_store_product',

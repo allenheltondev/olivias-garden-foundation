@@ -1180,6 +1180,36 @@ export async function saveTestimonials(
   return response.items;
 }
 
+export interface SiteAnnouncement {
+  enabled: boolean;
+  message: string;
+  link_url: string | null;
+  link_label: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+export interface SiteAnnouncementInput {
+  enabled: boolean;
+  message: string;
+  link_url: string | null;
+  link_label: string | null;
+}
+
+export async function getSiteAnnouncement(accessToken: string): Promise<SiteAnnouncement> {
+  return requestJson<SiteAnnouncement>(`${getAdminApiBaseUrl()}/admin/site-announcement`, accessToken);
+}
+
+export async function saveSiteAnnouncement(
+  accessToken: string,
+  announcement: SiteAnnouncementInput
+): Promise<SiteAnnouncement> {
+  return requestJson<SiteAnnouncement>(`${getAdminApiBaseUrl()}/admin/site-announcement`, accessToken, {
+    method: 'PUT',
+    body: JSON.stringify(announcement),
+  });
+}
+
 export interface ApiAccessRequestQueueItem {
   id: string;
   status: 'pending' | 'approved' | 'denied';

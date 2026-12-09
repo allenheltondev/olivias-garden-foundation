@@ -1,0 +1,27 @@
+$kind: http-request
+name: Save Site Announcement - Unsafe Link
+description: |-
+  Ensure PUT /admin/site-announcement refuses this body. Validation runs
+  before any database write, so this does not change the live announcement.
+method: PUT
+url: '{{baseUrl}}/admin/site-announcement'
+order: 3102
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"enabled": true, "message": "Hello", "link_url": "javascript:alert(1)", "link_label": "Go"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("PUT /admin/site-announcement rejects the body with 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Response names the field that is wrong", function () {
+          const body = pm.response.json();
+          pm.expect(body.error || body.message).to.include("announcement.link_url");
+      });
