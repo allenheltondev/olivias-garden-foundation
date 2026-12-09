@@ -114,7 +114,6 @@ export function DonatePage({
             'donation_completed',
             donationEventParams(pending),
           );
-          // A gift made from the seed request confirmation (#454).
           // A seed program sponsorship (#456). Browser analytics only: the
           // backend's settled gifts are the authority for what was given.
           if (pending?.kind === 'sponsorship') {
@@ -124,6 +123,7 @@ export function DonatePage({
               { value: pending.amountCents / 100, currency: 'USD' },
             );
           }
+          // A gift made from the seed request confirmation (#454).
           if (pending?.kind === 'pay_it_forward') {
             trackEventOnce(
               `pay_it_forward_checkout_completed:${status.sessionId}`,

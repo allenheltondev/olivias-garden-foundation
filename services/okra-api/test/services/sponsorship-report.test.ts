@@ -110,6 +110,20 @@ describe('sponsorship report loading', () => {
     expect(result.sponsorships).toMatchObject({ settledGifts: 1, netCents: 9_680, estimatedFundedPackets: 108 });
   });
 
+  it('loads failed gifts by when they were made, so the failed count is real and carries no money', async () => {
+    const paid = { donation_kind: 'sponsorship', sponsor_type: 'individual', payment_status: 'paid', amount_cents: 10_000, refunded_amount_cents: 0, stripe_fee_cents: 320, paid_at: new Date('2026-12-02T00:00:00Z'), stripe_checkout_session_id: 'cs_1' };
+    const failed = { donation_kind: 'sponsorship', sponsor_type: 'organization', payment_status: 'failed', amount_cents: 25_000, refunded_amount_cents: 0, stripe_fee_cents: null, paid_at: null, stripe_checkout_session_id: 'cs_2' };
+    const query = vi.fn(async (text: string) => (text.includes('donation_checkout_sessions') ? { rows: [] } : { rows: [paid, failed] }));
+    const result = await getSponsorshipReport(
+      { from: '2026-12-01', to: '2027-01-01' },
+      { loadSettings: async () => DEFAULT_SETTINGS, makeDbClient: (async () => ({ connect: vi.fn(), query, end: vi.fn() })) as any },
+    );
+    expect(query.mock.calls[0][0]).toContain("payment_status in ('pending', 'failed') and received_at >= $1 and received_at < $2");
+    expect(result.sponsorships.gifts).toEqual({ pending: 0, failed: 1, paid: 1, refunded: 0 });
+    expect(result.sponsorships).toMatchObject({ settledGifts: 1, grossCents: 10_000, netCents: 9_680 });
+    expect(result.sponsorships.funnel).toMatchObject({ checkoutsStarted: 2, checkoutsCompleted: 1 });
+  });
+
   it('reports unavailable until the web-api migration has run', async () => {
     const client = { connect: vi.fn(), end: vi.fn(), query: vi.fn().mockRejectedValue(Object.assign(new Error('no column'), { code: '42703' })) };
     await expect(getSponsorshipReport({}, { loadSettings: async () => DEFAULT_SETTINGS, makeDbClient: (async () => client) as any }))

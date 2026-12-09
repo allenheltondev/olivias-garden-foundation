@@ -29,7 +29,7 @@ import { costPerPacketCents, getCurrentSettings } from './seed-fulfillment-setti
 
 export const DEFINITIONS = {
   groups: 'sponsorships are seed program sponsorships; requestAssociated are pay-it-forward gifts made after a seed request; ordinary are all other donations (one-time and Garden Club). Each gift is in exactly one group, and all is their sum.',
-  settled: 'Gifts whose money arrived (paid, or paid then refunded), bucketed by payment date. Pending bank debits and failed payments carry no money and are counted separately.',
+  settled: 'Gifts whose money arrived (paid, or paid then refunded), bucketed by payment date. Pending bank debits and failed payments carry no money and are counted separately (in gifts), by the day the gift was made.',
   netCents: `Gross minus refunds minus Stripe fees (actual where recorded, otherwise estimated at ${ESTIMATED_FEE.percent}% + ${ESTIMATED_FEE.fixedCents}¢ and counted in fees.estimatedCents).`,
   estimatedFundedPackets: 'Net sponsorship revenue divided by the current estimated packet cost, rounded down. An estimate of mailing capacity at today\'s cost, not a count of packets sent, people or families helped, and not an accounting figure. Null when no packet cost is set.',
   fund: 'Sponsorship is an attribution category for reporting. It is general support for the foundation, not a restricted fund: the report does not say money was spent on the seed program.',
@@ -171,15 +171,16 @@ export function toSponsorshipGift(row) {
 }
 
 async function loadGifts(client, { from, to }) {
-  // Settled gifts by when they were paid; pending ones (no paid_at yet) by when
-  // they were received, so a delayed gift shows as pending in the range it was made.
+  // Settled gifts by when they were paid; pending and failed ones (never paid)
+  // by when they were received, so they show in the range the gift was made.
+  // Only settled gifts carry money; the others are counted.
   const gifts = await client.query(
     `select ${GIFT_COLUMNS}
        from donation_events
       where (
               payment_status in ('paid', 'refunded') and paid_at >= $1 and paid_at < $2
             ) or (
-              payment_status = 'pending' and received_at >= $1 and received_at < $2
+              payment_status in ('pending', 'failed') and received_at >= $1 and received_at < $2
             )`,
     [from, to]
   );
