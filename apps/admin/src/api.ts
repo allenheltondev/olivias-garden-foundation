@@ -727,7 +727,14 @@ export interface SponsorshipReport {
     byType: Record<'individual' | 'organization', { settledGifts: number; grossCents: number; netCents: number }>;
     anonymousGifts: number;
     recognitionConsentGifts: number;
-    funnel: { checkoutsStarted: number; checkoutsCompleted: number; checkoutCompletionRate: number | null };
+    funnel: {
+      basis: string;
+      checkoutsStarted: number;
+      checkoutsCompleted: number;
+      checkoutsPending: number;
+      checkoutCompletionRate: number | null;
+      settledGiftsWithoutStartRecord: number;
+    };
     buckets: Array<PayItForwardMoney & { periodStart: string; estimatedFundedPackets: number | null }>;
   };
   requestAssociated: SponsorshipGroupMoney;
@@ -820,8 +827,15 @@ export interface SeedFulfillmentTotals {
   releasedFromWaitlist: number;
   incurred: SeedFulfillmentCosts;
   netDonationsCents: number | null;
+  netDonationsByKind: SeedProgramRevenueByKind | null;
   revenueCoverageRate: number | null;
   netFundingGapCents: number | null;
+}
+
+/** Net seed program revenue split by kind; the two add up to netDonationsCents. */
+export interface SeedProgramRevenueByKind {
+  payItForwardCents: number;
+  sponsorshipCents: number;
 }
 
 export interface SeedBudgetThreshold {
@@ -856,6 +870,7 @@ export interface SeedBudgetStatus {
   remainingBudget: { afterCommittedCents: number; afterProjectedCents: number } | null;
   percentOfBudget: { committed: number | null; projected: number | null } | null;
   netDonationsCents: number | null;
+  netDonationsByKind: SeedProgramRevenueByKind | null;
   netFundingGap: { incurredCents: number; committedCents: number; projectedCents: number } | null;
   thresholds: SeedBudgetThreshold[];
 }

@@ -881,7 +881,9 @@ paths:
         Aggregates only. Settled sponsorship totals (gross, refunds, actual or
         estimated fees, net), counts by status, pending delayed gifts, split by
         individual and organization, anonymous and recognition-consent counts,
-        backend checkout completion, and estimated funded packet equivalents at
+        backend checkout completion (a cohort of checkouts started in the range,
+        in their current state, separate from payment-date money), and
+        estimated funded packet equivalents at
         the current shared packet cost. Request-associated (pay-it-forward) and
         ordinary gifts are reported separately; every gift is in exactly one
         group, so `all` is their sum. Defaults to the last 12 weeks by week.
@@ -928,7 +930,9 @@ paths:
       description: >-
         Aggregates only. Totals and day/week/month buckets for the range
         (received, fulfilled, cancelled, waitlisted; estimated and actual
-        incurred cost; net pay-it-forward donations, coverage and funding gap),
+        incurred cost; net seed program revenue, which is pay-it-forward gifts
+        plus seed program sponsorships with a `netDonationsByKind` split,
+        coverage and funding gap),
         current outstanding (committed) and waitlisted (uncommitted) cost, and
         the current budget month in the budget time zone with a labelled
         projection (formula in `definitions.projection`), remaining budget and

@@ -43,6 +43,9 @@ export type DonationCheckoutSessionStatus = {
   status: string;
   paymentStatus: string | null;
   customerEmail: string | null;
+  /** Validated from the Stripe session's metadata; absent from older API versions. */
+  donationKind?: DonationKind;
+  amountTotalCents?: number | null;
 };
 
 let stripePromise: Promise<Stripe | null> | null = null;

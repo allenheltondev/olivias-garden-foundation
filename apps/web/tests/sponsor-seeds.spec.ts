@@ -130,3 +130,39 @@ test.describe('seed program sponsorships', () => {
     await expect(page).toHaveURL(/\/sponsor-seeds$/);
   });
 });
+
+// The return page learns what kind of gift it was from the checkout status
+// API, not from browser storage, which a different browser, a cleared
+// session or a private window will not have.
+test.describe('returning from a paid checkout', () => {
+  async function stubStatus(page: Page, body: Record<string, unknown>) {
+    await page.route('**/donations/checkout-session-status**', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'complete',
+        paymentStatus: 'paid',
+        customerEmail: 'sponsor@example.com',
+        ...body,
+      }),
+    }));
+  }
+
+  test('a paid sponsorship with nothing stored in the browser does not promise a garden bee', async ({ page }) => {
+    await stubStatus(page, { sessionId: 'cs_test_sponsor', donationKind: 'sponsorship', amountTotalCents: 25000 });
+    await gotoAndWait(page, '/donate?session_id=cs_test_sponsor');
+
+    const card = page.locator('.donate-status-card--success');
+    await expect(card).toContainText('Thank you for sponsoring free seeds.');
+    await expect(card).not.toContainText('permanent bee');
+  });
+
+  test('a paid ordinary donation still gets the garden bee copy', async ({ page }) => {
+    await stubStatus(page, { sessionId: 'cs_test_standard', donationKind: 'standard', amountTotalCents: 2500 });
+    await gotoAndWait(page, '/donate?session_id=cs_test_standard');
+
+    const card = page.locator('.donate-status-card--success');
+    await expect(card).toContainText('permanent bee');
+    await expect(card).not.toContainText('sponsoring free seeds');
+  });
+});

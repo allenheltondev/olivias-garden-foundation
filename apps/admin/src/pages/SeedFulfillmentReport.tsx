@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Button, Card, EmptyState, FormFeedback, SectionHeading } from '@olivias/ui';
-import { getSeedFulfillmentReport, type SeedBudgetStatus, type SeedFulfillmentReport as Report } from '../api';
+import {
+  getSeedFulfillmentReport,
+  type SeedBudgetStatus,
+  type SeedFulfillmentReport as Report,
+  type SeedProgramRevenueByKind,
+} from '../api';
 import { SeedFulfillmentSettingsPanel } from './SeedFulfillmentSettingsPanel';
 
 type Granularity = 'day' | 'week' | 'month';
@@ -29,6 +34,11 @@ function periodLabel(periodStart: string, granularity: Granularity, timeZone: st
   if (granularity === 'day') return day;
   if (granularity === 'week') return `Week of ${day}`;
   return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone });
+}
+
+/** Pay it forward and sponsorship shares of seed program revenue. */
+function byKindText(split: SeedProgramRevenueByKind): string {
+  return `${money(split.payItForwardCents)} pay it forward, ${money(split.sponsorshipCents)} sponsorships`;
 }
 
 const BASIS_LABELS: Record<string, string> = { committed: 'committed', projected: 'projected' };
@@ -73,7 +83,13 @@ function BudgetCard({ budget }: { budget: SeedBudgetStatus }) {
             <div><dt>Left after projection</dt><dd>{money(budget.remainingBudget.afterProjectedCents)}</dd></div>
           </>
         ) : null}
-        <div><dt>Net seed donations this month</dt><dd>{money(budget.netDonationsCents)}</dd></div>
+        <div>
+          <dt>Net seed program gifts this month</dt>
+          <dd>
+            {money(budget.netDonationsCents)}
+            {budget.netDonationsByKind ? ` (${byKindText(budget.netDonationsByKind)})` : ''}
+          </dd>
+        </div>
         <div>
           <dt>Net funding gap (projected)</dt>
           <dd>{budget.netFundingGap ? money(budget.netFundingGap.projectedCents) : '—'}</dd>
@@ -181,11 +197,11 @@ export function SeedFulfillmentReport({ accessToken, from, to, granularity }: Se
               </p>
             </Card>
             <Card className="admin-finance__tile">
-              <p className="admin-finance__tile-label">Covered by seed donations</p>
+              <p className="admin-finance__tile-label">Covered by seed program gifts</p>
               <p className="admin-finance__tile-value">{percent(totals.revenueCoverageRate)}</p>
               <p className="admin-pif__tile-note">
                 {report.donationsAvailable
-                  ? `${money(totals.netDonationsCents)} net; gap ${money(totals.netFundingGapCents)}`
+                  ? `${money(totals.netDonationsCents)} net${totals.netDonationsByKind ? ` (${byKindText(totals.netDonationsByKind)})` : ''}; gap ${money(totals.netFundingGapCents)}`
                   : 'Donations unavailable right now'}
               </p>
             </Card>

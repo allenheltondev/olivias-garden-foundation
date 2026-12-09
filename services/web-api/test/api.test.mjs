@@ -280,9 +280,38 @@ describe('web-api donation handler', () => {
       sessionId: 'cs_test_123',
       status: 'complete',
       paymentStatus: 'paid',
-      customerEmail: 'donor@example.com'
+      customerEmail: 'donor@example.com',
+      donationKind: 'standard',
+      amountTotalCents: null
     });
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('reports the donation kind from the session metadata, and treats an unknown kind as standard', async () => {
+    process.env.STRIPE_SECRET_KEY = 'sk_test_123';
+    const sessions = {
+      cs_sponsor: { id: 'cs_sponsor', status: 'complete', payment_status: 'paid', amount_total: 25000, metadata: { donation_kind: 'sponsorship' } },
+      cs_forward: { id: 'cs_forward', status: 'complete', payment_status: 'paid', amount_total: 500, metadata: { donation_kind: 'pay_it_forward' } },
+      cs_odd: { id: 'cs_odd', status: 'complete', payment_status: 'paid', amount_total: 100, metadata: { donation_kind: 'garden_club' } }
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url) => ({
+      ok: true,
+      json: async () => sessions[String(url).split('/').pop()]
+    })));
+
+    const kindOf = async (sessionId) => {
+      const response = await handler(createApiGatewayEvent({
+        method: 'GET',
+        path: '/donations/checkout-session-status',
+        queryStringParameters: { session_id: sessionId }
+      }));
+      expect(response.statusCode).toBe(200);
+      return JSON.parse(response.body);
+    };
+
+    expect(await kindOf('cs_sponsor')).toMatchObject({ donationKind: 'sponsorship', amountTotalCents: 25000 });
+    expect(await kindOf('cs_forward')).toMatchObject({ donationKind: 'pay_it_forward', amountTotalCents: 500 });
+    expect(await kindOf('cs_odd')).toMatchObject({ donationKind: 'standard' });
   });
 
   it('routes requests that arrive with the /web base-path prefix (shared custom domain)', async () => {

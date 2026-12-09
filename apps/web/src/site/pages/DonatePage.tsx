@@ -15,8 +15,18 @@ import {
   readPendingDonation,
   rememberPendingDonation,
   type DonationCheckoutSessionStatus,
+  type DonationKind,
   type DonationMode,
 } from '../../donations/checkout';
+
+/**
+ * What kind of gift a returned checkout was. The API reads it back from the
+ * Stripe session itself; the browser's pending record is only a fallback for
+ * an older API that does not send it.
+ */
+function completedDonationKind(status: DonationCheckoutSessionStatus): DonationKind | undefined {
+  return status.donationKind ?? readPendingDonation(status.sessionId)?.kind;
+}
 
 export function DonatePage({
   onNavigate,
@@ -109,6 +119,10 @@ export function DonatePage({
         // delayed successes are still recorded server-side in admin.
         if (status.status === 'complete' && status.paymentStatus === 'paid') {
           const pending = readPendingDonation(status.sessionId);
+          const kind = completedDonationKind(status);
+          const valueCents = typeof status.amountTotalCents === 'number'
+            ? status.amountTotalCents
+            : pending?.amountCents;
           trackEventOnce(
             `donation_completed:${status.sessionId}`,
             'donation_completed',
@@ -116,19 +130,19 @@ export function DonatePage({
           );
           // A seed program sponsorship (#456). Browser analytics only: the
           // backend's settled gifts are the authority for what was given.
-          if (pending?.kind === 'sponsorship') {
+          if (kind === 'sponsorship' && typeof valueCents === 'number') {
             trackEventOnce(
               `sponsorship_checkout_completed:${status.sessionId}`,
               'sponsorship_checkout_completed',
-              { value: pending.amountCents / 100, currency: 'USD' },
+              { value: valueCents / 100, currency: 'USD' },
             );
           }
           // A gift made from the seed request confirmation (#454).
-          if (pending?.kind === 'pay_it_forward') {
+          if (kind === 'pay_it_forward' && typeof valueCents === 'number') {
             trackEventOnce(
               `pay_it_forward_checkout_completed:${status.sessionId}`,
               'pay_it_forward_checkout_completed',
-              { value: pending.amountCents / 100, currency: 'USD' },
+              { value: valueCents / 100, currency: 'USD' },
             );
           }
         }
@@ -285,7 +299,7 @@ export function DonatePage({
     }
   };
 
-  const completedKind = checkoutStatus ? readPendingDonation(checkoutStatus.sessionId)?.kind : undefined;
+  const completedKind = checkoutStatus ? completedDonationKind(checkoutStatus) : undefined;
 
   return (
     <>

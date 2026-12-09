@@ -61,8 +61,10 @@ describe('GET /okra-admin/reports/sponsorships', () => {
     mockQuery.mockReset();
     mockEnd.mockReset();
     mockDynamoSend.mockResolvedValue({ Item: undefined });
-    mockQuery.mockImplementation(async (text: string) => (text.includes('donation_checkout_sessions')
-      ? { rows: [{ stripe_checkout_session_id: 'cs_1' }] }
+    mockQuery.mockImplementation(async (text: string) => (text.includes('count(*)')
+      ? { rows: [{ count: 0 }] }
+      : text.includes('from donation_checkout_sessions s')
+      ? { rows: [{ stripe_checkout_session_id: 'cs_1', settled: true, pending: false }] }
       : { rows: [{ donation_kind: 'sponsorship', sponsor_type: 'organization', anonymous: false, public_recognition_consent: false, payment_status: 'paid', amount_cents: 25000, refunded_amount_cents: 0, stripe_fee_cents: 755, paid_at: new Date('2026-12-02T00:00:00Z'), stripe_checkout_session_id: 'cs_1' }] }));
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });

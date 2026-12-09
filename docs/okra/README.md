@@ -184,11 +184,16 @@ month) start at local midnight. It defaults to the current budget month by day.
 - Incurred cost is reported as `estimatedCents` (all estimates),
   `actual` (only packets with a recorded actual cost) and `bestKnownCents`
   (actual where recorded, estimate otherwise), which the budget uses.
-- **Net seed-associated donations** are pay-it-forward gifts (USD), one per
-  payment (duplicate rows collapse), by the day the money arrived, net of
-  refunds and Stripe fees at their current state. A refund comes off the
-  month the gift was paid. Coverage is net donations ÷ best-known incurred
-  cost; the net funding gap is cost minus net donations.
+- **Net seed program revenue** (`netDonationsCents`) is pay-it-forward gifts
+  plus seed program sponsorships (#456), in USD, one per payment (duplicate
+  rows collapse), by the day the money arrived, net of refunds and Stripe
+  fees at their current state. `netDonationsByKind` splits it into
+  `payItForwardCents` and `sponsorshipCents`, which add up to the total.
+  Ordinary one-time and Garden Club donations are not included. A refund
+  comes off the month the gift was paid. Coverage is net revenue ÷
+  best-known incurred cost; the net funding gap is cost minus net revenue.
+  This is attribution for reporting: neither kind is a restricted fund, and
+  coverage doesn't show the money was spent on mailing.
 - The budget is **gross**: it is compared with expense, never expense net of
   donations.
 - **Projection** (labelled as such):
@@ -300,9 +305,15 @@ filled.
   gross, refunds, actual or estimated fees, net, status counts, pending delayed
   gifts, individual vs organization, anonymous and recognition counts, backend
   checkout completion and estimated funded packet equivalents at the current
-  packet cost, beside the request-associated and ordinary groups. The net
-  pay-it-forward line in the fulfillment report is unchanged and excludes
-  sponsorships.
+  packet cost, beside the request-associated and ordinary groups. Money is
+  bucketed by payment date; checkout completion is a separate cohort of
+  checkouts started in the range, each in its current state, so a checkout
+  paid after the range still counts as completed in the range it started in.
+  Start times come from the record made at checkout or, failing that, from
+  Stripe's session creation time recorded at settlement or expiry; settled
+  gifts with neither are counted (`settledGiftsWithoutStartRecord`) and left
+  out of the cohort. The fulfillment report's seed program revenue includes
+  sponsorships beside pay it forward, split by kind.
 - **Funnel analytics.** Consent-aware GA4 events `sponsorship_page_viewed`,
   `sponsorship_amount_selected`, `sponsorship_checkout_started` and
   `sponsorship_checkout_completed` carry amounts and sponsor type only, never

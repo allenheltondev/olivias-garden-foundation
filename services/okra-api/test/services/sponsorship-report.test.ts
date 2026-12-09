@@ -24,7 +24,17 @@ const gifts = [
   gift({ kind: 'standard', checkoutSessionId: 'cs_7', amountCents: 2_500, feeCents: 103, donorKey: 'e' }),
   gift({ kind: 'standard', checkoutSessionId: null, amountCents: 500, feeCents: null, donorKey: 'f' }),
 ];
-const sessions = [{ checkoutSessionId: 'cs_1' }, { checkoutSessionId: 'cs_2' }, { checkoutSessionId: 'cs_8' }];
+// The cohort started in the range, in its current state. cs_3 (refunded) and
+// cs_4 (pending) were started last month; cs_8 was abandoned; cs_9 was started
+// this month and paid next month, so its money is not in this range.
+const sessions = [
+  { checkoutSessionId: 'cs_1', settled: true, pending: false },
+  { checkoutSessionId: 'cs_2', settled: true, pending: false },
+  { checkoutSessionId: 'cs_5', settled: false, pending: false },
+  { checkoutSessionId: 'cs_8', settled: false, pending: false },
+  { checkoutSessionId: 'cs_9', settled: true, pending: false },
+  { checkoutSessionId: 'cs_10', settled: false, pending: true },
+];
 
 describe('sponsorship report', () => {
   const report = buildSponsorshipReport({ range, gifts, sessions, cost });
@@ -71,10 +81,27 @@ describe('sponsorship report', () => {
     expect(report.sponsorships.byType.individual).toMatchObject({ settledGifts: 2, grossCents: 35_000 });
     expect(report.sponsorships.anonymousGifts).toBe(1);
     expect(report.sponsorships.recognitionConsentGifts).toBe(1);
-    // cs_1, cs_2, cs_8 started (plus the gifts' own sessions); cs_1, cs_2 and cs_3 settled.
-    expect(report.sponsorships.funnel.checkoutsStarted).toBe(6);
-    expect(report.sponsorships.funnel.checkoutsCompleted).toBe(3);
+    expect(report.sponsorships.funnel).toMatchObject({ checkoutsStarted: 6, checkoutsCompleted: 3, checkoutsPending: 1, checkoutCompletionRate: 0.5 });
     expect(JSON.stringify(report)).not.toMatch(/cs_\d|donorKey/);
+  });
+
+  it('builds the funnel from checkouts started in the range, in their current state, apart from payment-date money', () => {
+    const { funnel } = report.sponsorships;
+    // cs_9 was paid after the range: completed in its cohort, but not in this range's money.
+    expect(funnel.checkoutsCompleted).toBe(3);
+    expect(report.sponsorships.settledGifts).toBe(3);
+    // cs_3 was started last month and settled this month: in the money, not in the funnel.
+    const lastMonthOnly = buildSponsorshipReport({ range, gifts: [gift({ checkoutSessionId: 'cs_3' })], sessions: [], cost });
+    expect(lastMonthOnly.sponsorships.settledGifts).toBe(1);
+    expect(lastMonthOnly.sponsorships.funnel).toMatchObject({ checkoutsStarted: 0, checkoutsCompleted: 0, checkoutCompletionRate: null });
+    // Completed never exceeds started.
+    expect(funnel.checkoutsCompleted).toBeLessThanOrEqual(funnel.checkoutsStarted);
+  });
+
+  it('counts settled gifts it could not place in a cohort instead of guessing their start', () => {
+    const r = buildSponsorshipReport({ range, gifts, sessions, cost, settledGiftsWithoutStartRecord: 2 });
+    expect(r.sponsorships.funnel.settledGiftsWithoutStartRecord).toBe(2);
+    expect(r.sponsorships.funnel.checkoutsStarted).toBe(6);
   });
 
   it('handles an empty range', () => {
@@ -96,8 +123,10 @@ describe('sponsorship report loading', () => {
   });
 
   it('queries settled gifts by payment date and builds the report', async () => {
-    const query = vi.fn(async (text: string) => (text.includes('donation_checkout_sessions')
-      ? { rows: [{ stripe_checkout_session_id: 'cs_1' }] }
+    const query = vi.fn(async (text: string) => (text.includes('count(*)')
+      ? { rows: [{ count: 0 }] }
+      : text.includes('from donation_checkout_sessions s')
+      ? { rows: [{ stripe_checkout_session_id: 'cs_1', settled: true, pending: false }] }
       : { rows: [{ donation_kind: 'sponsorship', sponsor_type: 'individual', payment_status: 'paid', amount_cents: 10_000, refunded_amount_cents: 0, stripe_fee_cents: 320, paid_at: new Date('2026-12-02T00:00:00Z'), stripe_checkout_session_id: 'cs_1' }] }));
     const end = vi.fn();
     const result = await getSponsorshipReport(
@@ -105,15 +134,38 @@ describe('sponsorship report loading', () => {
       { loadSettings: async () => DEFAULT_SETTINGS, makeDbClient: (async () => ({ connect: vi.fn(), query, end })) as any },
     );
     expect(query.mock.calls[0][0]).toContain("payment_status in ('paid', 'refunded')");
-    expect(query.mock.calls[1][0]).toContain("donation_kind = 'sponsorship'");
+    expect(query.mock.calls[1][0]).toContain("s.donation_kind = 'sponsorship'");
+    expect(query.mock.calls[1][0]).toContain('s.created_at >= $1 and s.created_at < $2');
+    expect(query.mock.calls[1][0]).not.toContain('paid_at');
     expect(end).toHaveBeenCalledTimes(1);
     expect(result.sponsorships).toMatchObject({ settledGifts: 1, netCents: 9_680, estimatedFundedPackets: 108 });
+  });
+
+  it('places a delayed payment in the cohort it was started in, and counts payments with no start record', async () => {
+    // cs_old: started last month, paid this month. cs_new: started this month, paid next month.
+    const paidThisMonth = { donation_kind: 'sponsorship', sponsor_type: 'individual', payment_status: 'paid', amount_cents: 10_000, refunded_amount_cents: 0, stripe_fee_cents: 320, paid_at: new Date('2026-12-03T00:00:00Z'), stripe_checkout_session_id: 'cs_old' };
+    const query = vi.fn(async (text: string) => (text.includes('count(*)')
+      ? { rows: [{ count: 1 }] }
+      : text.includes('from donation_checkout_sessions s')
+        ? { rows: [{ stripe_checkout_session_id: 'cs_new', settled: true, pending: false }] }
+        : { rows: [paidThisMonth] }));
+    const result = await getSponsorshipReport(
+      { from: '2026-12-01', to: '2027-01-01' },
+      { loadSettings: async () => DEFAULT_SETTINGS, makeDbClient: (async () => ({ connect: vi.fn(), query, end: vi.fn() })) as any },
+    );
+    expect(result.sponsorships).toMatchObject({ settledGifts: 1, netCents: 9_680 });
+    expect(result.sponsorships.funnel).toMatchObject({ checkoutsStarted: 1, checkoutsCompleted: 1, checkoutCompletionRate: 1, settledGiftsWithoutStartRecord: 1 });
+    expect(query.mock.calls[2][0]).toContain('not exists');
   });
 
   it('loads failed gifts by when they were made, so the failed count is real and carries no money', async () => {
     const paid = { donation_kind: 'sponsorship', sponsor_type: 'individual', payment_status: 'paid', amount_cents: 10_000, refunded_amount_cents: 0, stripe_fee_cents: 320, paid_at: new Date('2026-12-02T00:00:00Z'), stripe_checkout_session_id: 'cs_1' };
     const failed = { donation_kind: 'sponsorship', sponsor_type: 'organization', payment_status: 'failed', amount_cents: 25_000, refunded_amount_cents: 0, stripe_fee_cents: null, paid_at: null, stripe_checkout_session_id: 'cs_2' };
-    const query = vi.fn(async (text: string) => (text.includes('donation_checkout_sessions') ? { rows: [] } : { rows: [paid, failed] }));
+    const query = vi.fn(async (text: string) => (text.includes('count(*)')
+      ? { rows: [{ count: 0 }] }
+      : text.includes('from donation_checkout_sessions s')
+        ? { rows: [{ stripe_checkout_session_id: 'cs_1', settled: true, pending: false }, { stripe_checkout_session_id: 'cs_2', settled: false, pending: false }] }
+        : { rows: [paid, failed] }));
     const result = await getSponsorshipReport(
       { from: '2026-12-01', to: '2027-01-01' },
       { loadSettings: async () => DEFAULT_SETTINGS, makeDbClient: (async () => ({ connect: vi.fn(), query, end: vi.fn() })) as any },
@@ -121,7 +173,7 @@ describe('sponsorship report loading', () => {
     expect(query.mock.calls[0][0]).toContain("payment_status in ('pending', 'failed') and received_at >= $1 and received_at < $2");
     expect(result.sponsorships.gifts).toEqual({ pending: 0, failed: 1, paid: 1, refunded: 0 });
     expect(result.sponsorships).toMatchObject({ settledGifts: 1, grossCents: 10_000, netCents: 9_680 });
-    expect(result.sponsorships.funnel).toMatchObject({ checkoutsStarted: 2, checkoutsCompleted: 1 });
+    expect(result.sponsorships.funnel).toMatchObject({ checkoutsStarted: 2, checkoutsCompleted: 1, checkoutsPending: 0 });
   });
 
   it('reports unavailable until the web-api migration has run', async () => {

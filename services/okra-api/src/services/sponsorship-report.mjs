@@ -33,7 +33,7 @@ export const DEFINITIONS = {
   netCents: `Gross minus refunds minus Stripe fees (actual where recorded, otherwise estimated at ${ESTIMATED_FEE.percent}% + ${ESTIMATED_FEE.fixedCents}¢ and counted in fees.estimatedCents).`,
   estimatedFundedPackets: 'Net sponsorship revenue divided by the current estimated packet cost, rounded down. An estimate of mailing capacity at today\'s cost, not a count of packets sent, people or families helped, and not an accounting figure. Null when no packet cost is set.',
   fund: 'Sponsorship is an attribution category for reporting. It is general support for the foundation, not a restricted fund: the report does not say money was spent on the seed program.',
-  funnel: 'Checkouts started and completed are backend records; abandoned or expired checkouts count as started only. Page views and amount selections are browser analytics (consent-aware) and are not in this report.'
+  funnel: 'A cohort of sponsorship checkouts started in the range (by when the checkout was created), each in its current state: completed (paid, or paid then refunded) whenever it was paid, pending, or neither (abandoned, expired or failed). It is separate from the money, which is bucketed by payment date, so a checkout started in the range and paid after it still counts as completed here, and one started before the range does not count at all. Start times come from the record made at checkout, or else Stripe\'s own session creation time recorded at settlement or expiry. settledGiftsWithoutStartRecord counts settled gifts paid in the range whose checkout has no start record; they are left out of the cohort. Page views and amount selections are browser analytics (consent-aware) and are not in this report.'
 };
 
 function giftCounts(gifts) {
@@ -71,10 +71,12 @@ function packetsFor(netCents, perPacketCents) {
  * @param {Array} input.gifts every gift received in the range, any kind or status:
  *   { kind, sponsorType, anonymous, recognitionConsent, paymentStatus, amountCents,
  *     refundedAmountCents, feeCents, paidAt, donorKey, checkoutSessionId }
- * @param {Array} input.sessions sponsorship checkout sessions started in the range: { checkoutSessionId }
+ * @param {Array} input.sessions sponsorship checkout sessions started in the range, with their current
+ *   state: { checkoutSessionId, settled, pending }
+ * @param {number} [input.settledGiftsWithoutStartRecord] settled sponsorship gifts paid in the range with no start record
  * @param {{costPerPacketCents: number, settingsVersion: number}} input.cost
  */
-export function buildSponsorshipReport({ range, gifts, sessions, cost }) {
+export function buildSponsorshipReport({ range, gifts, sessions, cost, settledGiftsWithoutStartRecord = 0 }) {
   const { granularity } = range;
   const perPacket = cost?.costPerPacketCents ?? 0;
   const byKind = (kind) => gifts.filter((gift) => gift.kind === kind);
@@ -93,11 +95,12 @@ export function buildSponsorshipReport({ range, gifts, sessions, cost }) {
       return { periodStart: start, ...money, estimatedFundedPackets: packetsFor(money.netCents, perPacket) };
     });
 
-  const sponsorSessions = new Set([
-    ...sessions.map((session) => session.checkoutSessionId),
-    ...sponsorships.map((gift) => gift.checkoutSessionId).filter(Boolean)
-  ]);
-  const completedSessions = new Set(settledSponsorships.map((gift) => gift.checkoutSessionId).filter(Boolean));
+  // The funnel is a cohort of checkouts started in the range, each in its
+  // current state; payment dates play no part in it.
+  const cohort = new Map(sessions.map((session) => [session.checkoutSessionId, session]));
+  const started = cohort.size;
+  const completed = [...cohort.values()].filter((session) => session.settled).length;
+  const pendingCheckouts = [...cohort.values()].filter((session) => !session.settled && session.pending).length;
 
   const typeSplit = (type) => {
     const money = moneyOf(settledSponsorships.filter((gift) => gift.sponsorType === type));
@@ -128,11 +131,12 @@ export function buildSponsorshipReport({ range, gifts, sessions, cost }) {
       anonymousGifts: settledSponsorships.filter((gift) => gift.anonymous).length,
       recognitionConsentGifts: settledSponsorships.filter((gift) => gift.recognitionConsent).length,
       funnel: {
-        checkoutsStarted: sponsorSessions.size,
-        checkoutsCompleted: completedSessions.size,
-        checkoutCompletionRate: sponsorSessions.size > 0
-          ? Math.round((completedSessions.size / sponsorSessions.size) * 10_000) / 10_000
-          : null
+        basis: 'started-in-range cohort, current state',
+        checkoutsStarted: started,
+        checkoutsCompleted: completed,
+        checkoutsPending: pendingCheckouts,
+        checkoutCompletionRate: started > 0 ? Math.round((completed / started) * 10_000) / 10_000 : null,
+        settledGiftsWithoutStartRecord
       },
       buckets
     },
@@ -184,16 +188,47 @@ async function loadGifts(client, { from, to }) {
             )`,
     [from, to]
   );
+  // The funnel cohort: checkouts started in the range, each with its current
+  // state, whenever it was paid.
   const sessions = await client.query(
-    `select stripe_checkout_session_id
-       from donation_checkout_sessions
-      where donation_kind = 'sponsorship'
-        and created_at >= $1 and created_at < $2`,
+    `select s.stripe_checkout_session_id,
+            exists (
+              select 1 from donation_events e
+               where e.stripe_checkout_session_id = s.stripe_checkout_session_id
+                 and e.payment_status in ('paid', 'refunded')
+            ) as settled,
+            exists (
+              select 1 from donation_events e
+               where e.stripe_checkout_session_id = s.stripe_checkout_session_id
+                 and e.payment_status = 'pending'
+            ) as pending
+       from donation_checkout_sessions s
+      where s.donation_kind = 'sponsorship'
+        and s.created_at >= $1 and s.created_at < $2`,
+    [from, to]
+  );
+  // Settled gifts whose checkout has no start record can't be placed in a
+  // cohort; they are counted so the gap is visible.
+  const unplaced = await client.query(
+    `select count(*)::int as count
+       from donation_events e
+      where e.donation_kind = 'sponsorship'
+        and e.payment_status in ('paid', 'refunded')
+        and e.paid_at >= $1 and e.paid_at < $2
+        and not exists (
+          select 1 from donation_checkout_sessions s
+           where s.stripe_checkout_session_id = e.stripe_checkout_session_id
+        )`,
     [from, to]
   );
   return {
     gifts: gifts.rows.map(toSponsorshipGift),
-    sessions: sessions.rows.map((row) => ({ checkoutSessionId: row.stripe_checkout_session_id }))
+    sessions: sessions.rows.map((row) => ({
+      checkoutSessionId: row.stripe_checkout_session_id,
+      settled: row.settled === true,
+      pending: row.pending === true
+    })),
+    settledGiftsWithoutStartRecord: Number(unplaced.rows[0]?.count ?? 0)
   };
 }
 

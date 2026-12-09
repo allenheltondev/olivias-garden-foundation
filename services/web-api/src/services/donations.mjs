@@ -740,6 +740,8 @@ async function settleCheckoutSession(client, eventId, eventType, object, correla
     message: outcome.recorded ? 'Recorded donation checkout session' : 'Donation checkout session already recorded'
   }));
 
+  await recordSettledSessionStart(client, object, donationKind, seedRequestRef, correlationId);
+
   // A gift refunded in full before it settled is never announced. The
   // announcement goes first: the fee below is reporting and must never cost
   // a donor their notification.
@@ -1534,6 +1536,44 @@ async function recordCheckoutSessionStarted(
   }
 }
 
+/**
+ * Backstop start record for a reported checkout session (pay it forward or
+ * sponsorship), dated by Stripe's own session creation time, so reports can
+ * put a completed or pending session in the cohort it was started in even
+ * when the record made at checkout creation was lost. Runs after the gift is
+ * committed and never throws: reporting must not hold up settlement.
+ */
+async function recordSettledSessionStart(client, object, donationKind, seedRequestRef, correlationId) {
+  if ((donationKind !== 'pay_it_forward' && donationKind !== 'sponsorship') || !object?.id) return;
+  const createdSeconds = Number(object.created);
+  if (!Number.isFinite(createdSeconds) || createdSeconds <= 0) return;
+  try {
+    await client.query({
+      text: `
+        insert into donation_checkout_sessions (stripe_checkout_session_id, donation_kind, seed_request_ref, amount_cents, created_at)
+        values ($1, $2, $3, $4, to_timestamp($5))
+        on conflict (stripe_checkout_session_id) do nothing
+      `,
+      values: [
+        object.id,
+        donationKind,
+        donationKind === 'pay_it_forward' ? seedRequestRef ?? null : null,
+        Number.isFinite(Number(object.amount_total)) ? Number(object.amount_total) : null,
+        createdSeconds
+      ],
+      query_timeout: REPORTING_DEADLINES.feeUpdateMs
+    });
+  } catch (error) {
+    console.warn(JSON.stringify({
+      level: 'warn',
+      correlationId,
+      checkoutSessionId: object.id,
+      message: 'Could not backfill the checkout session start record',
+      error: error instanceof Error ? error.message : String(error)
+    }));
+  }
+}
+
 /** checkout.session.expired for a donation: the backstop record of a started pay-it-forward session. */
 async function persistCheckoutSessionExpired(client, eventId, object, correlationId) {
   const metadata = object.metadata ?? null;
@@ -1732,7 +1772,12 @@ export async function retrieveCheckoutSessionStatus(sessionId) {
     sessionId: stripePayload.id,
     status: stripePayload.status,
     paymentStatus: stripePayload.payment_status ?? null,
-    customerEmail: stripePayload.customer_details?.email ?? stripePayload.customer_email ?? null
+    customerEmail: stripePayload.customer_details?.email ?? stripePayload.customer_email ?? null,
+    // The kind the checkout was created as, read back from the session's own
+    // metadata and validated, so the return page does not depend on browser
+    // storage to know a sponsorship from an ordinary gift.
+    donationKind: extractDonationKind(stripePayload.metadata),
+    amountTotalCents: Number.isInteger(stripePayload.amount_total) ? stripePayload.amount_total : null
   };
 }
 

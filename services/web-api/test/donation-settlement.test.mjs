@@ -64,7 +64,7 @@ function createFakeDb() {
           expired_at: prior?.expired_at ?? 'now',
         });
       } else if (!prior) {
-        checkoutSessions.set(params[0], { donation_kind: params[1], seed_request_ref: params[2], amount_cents: params[3], expired_at: null });
+        checkoutSessions.set(params[0], { donation_kind: params[1], seed_request_ref: params[2], amount_cents: params[3], expired_at: null, ...(params[4] !== undefined ? { created_at: params[4] } : {}) });
       }
       return { rowCount: 1, rows: [] };
     }
@@ -1301,6 +1301,40 @@ describe('seed program sponsorships (#456)', () => {
     });
 
     expect(db.rows[0]).toMatchObject({ payment_status: 'refunded', refunded_amount_cents: 25000, donation_kind: 'sponsorship' });
+  });
+
+  it('backfills a missing start record from Stripe’s session creation time when a sponsorship settles', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    const event = sponsorshipSession('evt_1', 'checkout.session.completed', { payment: 'paid' });
+    event.detail.data.object.created = 1796000000;
+
+    await handleEventBridgeEvent(event);
+
+    expect(db.rows[0]).toMatchObject({ payment_status: 'paid', donation_kind: 'sponsorship' });
+    expect(db.checkoutSessions.get('cs_sp')).toMatchObject({ donation_kind: 'sponsorship', seed_request_ref: null, amount_cents: 25000, created_at: 1796000000 });
+  });
+
+  it('keeps the start record made at checkout and still settles when the backfill fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    db.checkoutSessions.set('cs_sp', { donation_kind: 'sponsorship', seed_request_ref: null, amount_cents: 25000, expired_at: null, created_at: 'at-checkout' });
+    const event = sponsorshipSession('evt_1', 'checkout.session.completed', { payment: 'paid' });
+    event.detail.data.object.created = 1796000000;
+
+    await handleEventBridgeEvent(event);
+    expect(db.checkoutSessions.get('cs_sp').created_at).toBe('at-checkout');
+
+    const original = db.client.query.getMockImplementation();
+    db.client.query.mockImplementation((q, params) => {
+      const sql = typeof q === 'string' ? q : q.text;
+      if (sql.includes('insert into donation_checkout_sessions')) return Promise.reject(new Error('relation does not exist'));
+      return original(q, params);
+    });
+    const second = sponsorshipSession('evt_2', 'checkout.session.completed', { payment: 'paid' });
+    second.detail.data.object.id = 'cs_sp2';
+    second.detail.data.object.payment_intent = 'pi_sp2';
+    second.detail.data.object.created = 1796000100;
+    await expect(handleEventBridgeEvent(second)).resolves.not.toThrow();
+    expect(db.rows.find((r) => r.stripe_checkout_session_id === 'cs_sp2')).toMatchObject({ payment_status: 'paid' });
   });
 
   it('records an expired sponsorship session as a sponsorship', async () => {

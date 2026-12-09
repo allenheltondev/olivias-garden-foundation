@@ -108,7 +108,8 @@ export function SponsorshipReport({ accessToken, from, to, granularity }: Sponso
               <p className="admin-finance__tile-label">Checkouts completed</p>
               <p className="admin-finance__tile-value">{percent(sponsorships.funnel.checkoutCompletionRate)}</p>
               <p className="admin-pif__tile-note">
-                {sponsorships.funnel.checkoutsCompleted} of {sponsorships.funnel.checkoutsStarted} started
+                {sponsorships.funnel.checkoutsCompleted} of {sponsorships.funnel.checkoutsStarted} started in this range
+                {sponsorships.funnel.checkoutsPending > 0 ? `, ${sponsorships.funnel.checkoutsPending} pending` : ''}
               </p>
             </Card>
           </div>

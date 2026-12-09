@@ -462,6 +462,13 @@ components:
           type: [string, 'null']
         customerEmail:
           type: [string, 'null']
+        donationKind:
+          type: string
+          enum: [standard, pay_it_forward, sponsorship]
+          description: The kind the checkout was created as, read from the Stripe session's metadata. Unknown values are reported as standard.
+        amountTotalCents:
+          type: [integer, 'null']
+          description: The session's total in cents, when Stripe reports one.
     Workshop:
       type: object
       required: [id, slug, title, status, is_paid, currency]

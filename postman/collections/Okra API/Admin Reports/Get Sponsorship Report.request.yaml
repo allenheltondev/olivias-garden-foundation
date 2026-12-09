@@ -43,6 +43,16 @@ scripts:
           pm.expect(packets === null || Number.isInteger(packets)).to.eql(true);
       });
 
+      pm.test("Checkout funnel is a started-in-range cohort", function () {
+          const funnel = body.sponsorships.funnel;
+          pm.expect(funnel.basis).to.eql("started-in-range cohort, current state");
+          ["checkoutsStarted", "checkoutsCompleted", "checkoutsPending", "settledGiftsWithoutStartRecord"].forEach(function (key) {
+              pm.expect(Number.isInteger(funnel[key]), key).to.eql(true);
+          });
+          pm.expect(funnel.checkoutsCompleted + funnel.checkoutsPending).to.be.at.most(funnel.checkoutsStarted);
+          if (funnel.checkoutsStarted === 0) pm.expect(funnel.checkoutCompletionRate).to.eql(null);
+      });
+
       pm.test("No personal details are returned", function () {
           pm.expect(JSON.stringify(body)).to.not.match(/@|organizationName|donor_email/);
       });

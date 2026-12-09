@@ -22,7 +22,7 @@ const report: Report = {
     byType: { individual: { settledGifts: 2, grossCents: 35000, netCents: 30000 }, organization: { settledGifts: 1, grossCents: 100000, netCents: 90000 } },
     anonymousGifts: 1,
     recognitionConsentGifts: 1,
-    funnel: { checkoutsStarted: 6, checkoutsCompleted: 3, checkoutCompletionRate: 0.5 },
+    funnel: { basis: 'started-in-range cohort, current state', checkoutsStarted: 6, checkoutsCompleted: 3, checkoutsPending: 1, checkoutCompletionRate: 0.5, settledGiftsWithoutStartRecord: 0 },
     buckets: [],
   },
   requestAssociated: group({ settledGifts: 1, grossCents: 500, netCents: 455 }),
@@ -66,7 +66,7 @@ describe('SponsorshipReport', () => {
   it('says so when there are no sponsorships', async () => {
     vi.mocked(getSponsorshipReport).mockResolvedValue({
       ...report,
-      sponsorships: { ...report.sponsorships, ...group(), funnel: { checkoutsStarted: 0, checkoutsCompleted: 0, checkoutCompletionRate: null } },
+      sponsorships: { ...report.sponsorships, ...group(), funnel: { basis: 'started-in-range cohort, current state', checkoutsStarted: 0, checkoutsCompleted: 0, checkoutsPending: 0, checkoutCompletionRate: null, settledGiftsWithoutStartRecord: 0 } },
     });
     render(<SponsorshipReport {...props} />);
 
