@@ -29,6 +29,7 @@ import {
   listTestimonials,
   replaceTestimonials
 } from '../services/testimonials.mjs';
+import { getSiteAnnouncement, saveSiteAnnouncement } from '../services/site-announcement.mjs';
 import {
   createWorkshop,
   createWorkshopImageUploadIntent,
@@ -276,6 +277,42 @@ app.put('/admin/testimonials', async ({ event }) => {
       error: error instanceof Error ? error.message : String(error),
       errorName: error instanceof Error ? error.name : 'UnknownError',
       stack: error instanceof Error ? error.stack : undefined
+    });
+    return mapApiError(error, correlationId);
+  }
+});
+
+app.get('/admin/site-announcement', async ({ event }) => {
+  const correlationId = getCorrelationId(event);
+  logRouteHit('GET /admin/site-announcement', event);
+
+  try {
+    const result = await getSiteAnnouncement();
+    return jsonResponse(200, result, correlationId);
+  } catch (error) {
+    logger.error('GET /admin/site-announcement failed', {
+      correlationId,
+      error: error instanceof Error ? error.message : String(error),
+      errorName: error instanceof Error ? error.name : 'UnknownError'
+    });
+    return mapApiError(error, correlationId);
+  }
+});
+
+app.put('/admin/site-announcement', async ({ event }) => {
+  const correlationId = getCorrelationId(event);
+  logRouteHit('PUT /admin/site-announcement', event);
+
+  try {
+    const payload = parseJsonBody(event);
+    const result = await saveSiteAnnouncement(event, payload);
+    logger.info('Site announcement saved', { correlationId, enabled: result.enabled });
+    return jsonResponse(200, result, correlationId);
+  } catch (error) {
+    logger.error('PUT /admin/site-announcement failed', {
+      correlationId,
+      error: error instanceof Error ? error.message : String(error),
+      errorName: error instanceof Error ? error.name : 'UnknownError'
     });
     return mapApiError(error, correlationId);
   }

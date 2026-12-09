@@ -33,6 +33,7 @@ import {
 } from '../services/newsletter.mjs';
 import { listPublicImpactMetrics } from '../services/impact-metrics.mjs';
 import { listPublicTestimonials } from '../services/testimonials.mjs';
+import { getPublicSiteAnnouncement } from '../services/site-announcement.mjs';
 import {
   cancelMyWorkshopSignup,
   getPublicWorkshopBySlug,
@@ -419,6 +420,29 @@ app.get('/testimonials', async ({ event }) => {
     };
   } catch (error) {
     logger.error('GET /testimonials failed', {
+      correlationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return mapApiError(error, correlationId);
+  }
+});
+
+app.get('/site-announcement', async ({ event }) => {
+  const correlationId = getCorrelationId(event);
+  try {
+    const result = await getPublicSiteAnnouncement();
+    return {
+      statusCode: 200,
+      headers: {
+        'x-correlation-id': correlationId,
+        // Short, so turning the announcement on or off shows up within a
+        // minute or so; the site also keeps it for the browser session.
+        'cache-control': 'public, max-age=60, stale-while-revalidate=60'
+      },
+      body: result
+    };
+  } catch (error) {
+    logger.error('GET /site-announcement failed', {
       correlationId,
       error: error instanceof Error ? error.message : String(error)
     });

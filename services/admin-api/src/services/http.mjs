@@ -90,6 +90,7 @@ export function mapApiError(error, correlationId) {
     || message.includes('metrics[')
     || message.includes('testimonials must')
     || message.includes('testimonials[')
+    || message.includes('announcement.')
   ) {
     return errorResponse(400, message, correlationId);
   }

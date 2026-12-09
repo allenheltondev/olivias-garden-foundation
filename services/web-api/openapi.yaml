@@ -63,6 +63,47 @@ paths:
                           type: [string, 'null']
                         sortOrder:
                           type: integer
+  /site-announcement:
+    get:
+      summary: The site-wide announcement shown under the header on every page
+      description: |
+        Public read of the announcement set in the admin app (Impact page) or with the operator
+        MCP server's set_site_announcement tool. `announcement` is null when it is switched off,
+        has no message, or before the backing table has been migrated. Who saved it is never
+        returned. Cached for 60 seconds; the site also keeps it for the browser session and looks
+        again after 10 minutes.
+      responses:
+        '200':
+          description: The announcement, or null
+          headers:
+            cache-control:
+              schema:
+                type: string
+                example: public, max-age=60, stale-while-revalidate=60
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcement]
+                properties:
+                  announcement:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        required: [message, linkUrl, linkLabel, updatedAt]
+                        properties:
+                          message:
+                            type: string
+                            maxLength: 280
+                          linkUrl:
+                            type: [string, 'null']
+                            description: A path on the site (starting with /) or an https:// address.
+                          linkLabel:
+                            type: [string, 'null']
+                            description: Present exactly when linkUrl is.
+                          updatedAt:
+                            type: string
+                            format: date-time
   /newsletter:
     post:
       summary: Subscribe an email address to the foundation newsletter

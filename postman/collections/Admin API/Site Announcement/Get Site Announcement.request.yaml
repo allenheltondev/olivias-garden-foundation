@@ -1,0 +1,25 @@
+$kind: http-request
+name: Get Site Announcement
+description: |-
+  Retrieve the site-wide announcement for the admin console. Returns a
+  switched-off, empty announcement when none has been saved yet.
+method: GET
+url: '{{baseUrl}}/admin/site-announcement'
+order: 3100
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+
+      pm.test("Response has the editable announcement fields", function () {
+          pm.expect(body.enabled).to.be.a("boolean");
+          pm.expect(body.message).to.be.a("string");
+          pm.expect(body).to.have.property("link_url");
+          pm.expect(body).to.have.property("link_label");
+          pm.expect(body).to.have.property("updated_at");
+      });

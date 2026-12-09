@@ -4,7 +4,8 @@ The foundation exposes a [Model Context Protocol](https://modelcontextprotocol.i
 server for the **site operator**: point an AI agent (Claude Code, Claude Desktop,
 any MCP client) at it and run the back office in conversation — add or change
 store products and workshops, mark seed requests done, review okra photos and
-API access requests, edit the site's impact numbers and testimonials, and read
+API access requests, edit the site's impact numbers, testimonials and site-wide
+announcement, and read
 activity and revenue.
 
 It is modeled on kids-and-dragons' MCP server (`packages/server/src/mcp/` there):
@@ -172,6 +173,8 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `request_workshop_image_upload` | `workshops:write` | A presigned URL for a cover image; set the returned `s3Key` as `image_s3_key`. |
 | `get_impact_metrics` / `get_testimonials` | `content:read` | The site's impact numbers and testimonials. |
 | `set_impact_metrics` / `set_testimonials` | `content:write` | Replace the whole list (get it first, send it back changed). |
+| `get_site_announcement` | `content:read` | The announcement at the top of every page of the public site: on or off, message, optional link. |
+| `set_site_announcement` | `content:write` | Turn it on or off and set its message (at most 280 characters) and optional link (a site path or https). Replaces the whole announcement; turning it off keeps the message. |
 | `whats_pending` | `queues:read` | Open seed requests, okra photos to review, API access requests to decide: counts and the few waiting longest. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
 | `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
@@ -289,7 +292,7 @@ second implementation to drift.
 
 | Service | Function (stack output) | Used for |
 |---|---|---|
-| admin-api | `ApiFunctionArn` of `ogf-admin-<env>` | products, product images, workshops, impact metrics, testimonials, activity, revenue |
+| admin-api | `ApiFunctionArn` of `ogf-admin-<env>` | products, product images, workshops, impact metrics, testimonials, site announcement, activity, revenue |
 | okra-api | `AdminApiFunctionArn` of `ogf-okra-<env>` | seed requests, okra submissions, dashboard stats |
 | store-api | `ApiFunctionArn` of `ogf-store-<env>` | orders |
 | grn-api | `ApiFunctionArn` of `ogf-grn-<env>` | API access requests |

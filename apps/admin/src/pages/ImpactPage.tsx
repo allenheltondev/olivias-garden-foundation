@@ -9,6 +9,7 @@ import {
   type TestimonialInput,
 } from '../api';
 import type { AdminSession } from '../auth/session';
+import { SiteAnnouncementEditor } from './SiteAnnouncementEditor';
 
 export interface ImpactPageProps {
   session: AdminSession;
@@ -381,8 +382,9 @@ export function ImpactPage({ session }: ImpactPageProps) {
   return (
     <>
       <PageHeading title="Foundation impact">
-        <p>Manage the numbers and stories shared on the public site.</p>
+        <p>Manage the announcement, numbers and stories shared on the public site.</p>
       </PageHeading>
+      <SiteAnnouncementEditor session={session} />
       <MetricsEditor session={session} />
       <TestimonialsEditor session={session} />
     </>

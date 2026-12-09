@@ -14,6 +14,7 @@ import {
 } from './auth/cognito';
 import type { AuthSession } from './auth/session';
 import { SiteFooter, SiteHeader } from './site/chrome';
+import { SiteAnnouncement } from './site/components/SiteAnnouncement';
 import { webApiBase } from './site/routes';
 import { useRouteSeo } from './site/seo';
 import { LoginPage } from './site/pages/LoginPage';
@@ -346,6 +347,7 @@ function App() {
         avatarUrl={profileAvatarUrl}
         onLogout={handleLogout}
       />
+      <SiteAnnouncement pathname={pathname} onNavigate={navigate} />
       <main
         id="main-content"
         tabIndex={-1}
