@@ -1651,6 +1651,55 @@
       ]
     },
     {
+      "path": "/crops/{cropLibraryId}/journal",
+      "method": "GET",
+      "operationId": "getCropJournal",
+      "summary": "Read one crop's history",
+      "description": "Returns the private history of one of your crops across all seasons,\nnewest first: when it was added or planted, its harvests, care reminder\ncompletions recorded against it, and journal notes and photos linked to\nit. Only records explicitly linked to the crop are included; nothing is\nmatched by name, and garden-wide notes are left out. Each source returns\nat most its 200 most recent records. When a crop is deleted, its linked\nnotes, photos, reminders and completions are unlinked and stay in the\ngarden-wide journal.\n",
+      "tags": [
+        "Journal",
+        "Idempotent"
+      ],
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "cropLibraryId",
+          "in": "path",
+          "required": true,
+          "type": "string (uuid)",
+          "description": null
+        }
+      ],
+      "requestBody": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "The crop's history",
+          "shape": "CropJournalResponse"
+        },
+        {
+          "status": "400",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "401",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "404",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "500",
+          "description": "Error payload",
+          "shape": "object"
+        }
+      ]
+    },
+    {
       "path": "/feed/derived",
       "method": "GET",
       "operationId": "getDerivedFeed",
@@ -1992,7 +2041,7 @@
       "method": "POST",
       "operationId": "createJournalNote",
       "summary": "Add a journal note",
-      "description": null,
+      "description": "Saves a private note, optionally with a photo. Pass `growerCropId` to\nlink the note to one of your own crops so it appears in that crop's\nhistory; omit it for a garden-wide note. Linking a crop you do not own\nis a 400. Retrying with the same `Idempotency-Key` but a different\n`growerCropId` is a 409.\n",
       "tags": [
         "Journal",
         "Idempotent"
@@ -2029,6 +2078,11 @@
           "shape": "object"
         },
         {
+          "status": "409",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
           "status": "500",
           "description": "Error payload",
           "shape": "object"
@@ -2040,7 +2094,7 @@
       "method": "DELETE",
       "operationId": "deleteJournalNote",
       "summary": "Delete a journal note",
-      "description": null,
+      "description": "Removes the note and its photo from the garden journal and from any\ncrop history it was linked to.\n",
       "tags": [
         "Journal"
       ],

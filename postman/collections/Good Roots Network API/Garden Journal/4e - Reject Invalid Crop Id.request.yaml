@@ -1,0 +1,28 @@
+$kind: http-request
+name: Reject Journal Note With Invalid Crop Id
+description: A crop link must be a UUID; names are never used to infer an association.
+method: POST
+url: '{{baseUrl}}/journal/notes'
+order: 4500
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: 'journal-invalid-crop-{{$guid}}'
+body:
+  type: json
+  content: |-
+    {
+      "occurredOn": "2026-07-15",
+      "title": "Okra by name",
+      "growerCropId": "okra"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });

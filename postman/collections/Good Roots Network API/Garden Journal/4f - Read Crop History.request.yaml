@@ -1,0 +1,32 @@
+$kind: http-request
+name: Read Crop-Scoped Journal History
+description: The crop history includes only records explicitly linked to the crop.
+method: GET
+url: '{{baseUrl}}/crops/:cropLibraryId/journal'
+order: 4600
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+pathVariables:
+  - key: cropLibraryId
+    value: '{{journalCropId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("History is crop-scoped and private", function () {
+          const history = pm.response.json();
+          const cropId = pm.collectionVariables.get("journalCropId");
+          pm.expect(history).to.have.property("growerCropId", cropId);
+          pm.expect(history.entries).to.be.an("array").that.is.not.empty;
+          history.entries.forEach((entry) => {
+              pm.expect(entry).to.have.property("isPrivate", true);
+              pm.expect(entry, entry.id).to.have.property("growerCropId", cropId);
+          });
+          const ids = history.entries.map((entry) => entry.id);
+          pm.expect(ids).to.include(pm.collectionVariables.get("journalCropEntryId"));
+          pm.expect(ids, "garden-wide notes are not crop records").to.not.include(pm.collectionVariables.get("journalEntryId"));
+      });

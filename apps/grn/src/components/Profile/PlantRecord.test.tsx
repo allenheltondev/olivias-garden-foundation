@@ -3,10 +3,26 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { PlantRecord } from './PlantRecord';
-import { listHarvests, updateMyCrop, type HarvestItem } from '../../services/api';
+import {
+  createJournalNote,
+  getCropJournal,
+  listHarvests,
+  requestJournalPhotoUpload,
+  updateMyCrop,
+  uploadJournalPhoto,
+  type HarvestItem,
+  type JournalEntry,
+} from '../../services/api';
 import type { GrowerCropItem } from '../../types/listing';
 
-vi.mock('../../services/api', () => ({ listHarvests: vi.fn(), updateMyCrop: vi.fn() }));
+vi.mock('../../services/api', () => ({
+  listHarvests: vi.fn(),
+  updateMyCrop: vi.fn(),
+  getCropJournal: vi.fn(),
+  createJournalNote: vi.fn(),
+  requestJournalPhotoUpload: vi.fn(),
+  uploadJournalPhoto: vi.fn(),
+}));
 
 const crop: GrowerCropItem = {
   id: 'okra', userId: 'grower', canonicalId: null, cropName: 'Okra', varietyId: null,
@@ -15,6 +31,13 @@ const crop: GrowerCropItem = {
   plantingDate: '2026-04-01', expectedHarvestDate: '2026-06-01', plantCount: 3, spacingInches: 12,
   createdAt: '2026-03-01T12:00:00Z', updatedAt: '2026-03-01T12:00:00Z',
 };
+function journalEntry(overrides: Partial<JournalEntry>): JournalEntry {
+  return {
+    id: 'note:n1', kind: 'note', occurredAt: '2026-06-05', title: 'First flowers', detail: null,
+    sourceType: 'note', sourceId: 'n1', sourcePath: null, isPrivate: true, manual: true,
+    photoUrl: null, growerCropId: 'okra', ...overrides,
+  };
+}
 const harvest: HarvestItem = { id: 'h1', growerCropId: 'okra', amount: '2.5', unit: 'lb', harvestedOn: '2026-06-10', notes: 'Tender pods.', createdAt: '2026-06-10T12:00:00Z' };
 
 function setup(initial = crop, cached?: HarvestItem[]) {
@@ -36,6 +59,7 @@ beforeEach(() => {
   onlineManager.setOnline(true);
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   vi.mocked(listHarvests).mockResolvedValue({ growerCropId: 'okra', totalHarvested: '0', harvestCount: 0, harvests: [] });
+  vi.mocked(getCropJournal).mockResolvedValue({ growerCropId: 'okra', entries: [] });
 });
 afterEach(() => {
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
@@ -115,5 +139,83 @@ describe('PlantRecord', () => {
     expect(updateMyCrop).not.toHaveBeenCalled();
     fireEvent(window, new Event('online'));
     expect(screen.getByRole('button', { name: 'Save notes' })).toBeEnabled();
+  });
+
+  it('shows dated photo observations and care completions linked to this crop only', async () => {
+    vi.mocked(getCropJournal).mockResolvedValue({
+      growerCropId: 'okra',
+      entries: [
+        journalEntry({ detail: 'Pale yellow blooms.', photoUrl: 'https://photos.example/okra.jpg' }),
+        journalEntry({ id: 'reminder-completion:c1', kind: 'reminder', sourceType: 'reminder', sourceId: 'r1', occurredAt: '2026-06-07T14:00:00+00:00', title: 'Completed Water okra', manual: false }),
+        journalEntry({ id: 'note:garden', title: 'Garden-wide rain', growerCropId: null }),
+        journalEntry({ id: 'note:other', title: 'Tomato note', growerCropId: 'tomato' }),
+        journalEntry({ id: 'crop:okra:planted:2026-04-01', kind: 'planted', title: 'Planted Backyard okra', manual: false }),
+      ],
+    });
+    setup();
+    expect(await screen.findByRole('heading', { name: 'Completed Water okra' })).toBeInTheDocument();
+    const entries = within(screen.getByRole('list', { name: 'Plant history' })).getAllByRole('listitem');
+    expect(entries.map((entry) => within(entry).getByRole('heading').textContent)).toEqual(['Completed Water okra', 'First flowers', 'Planted', 'Added to your garden']);
+    expect(within(entries[1]).getByRole('img', { name: 'Observation: First flowers' })).toHaveAttribute('src', 'https://photos.example/okra.jpg');
+    expect(within(entries[1]).getByText('Pale yellow blooms.')).toBeInTheDocument();
+    expect(within(entries[1]).getByText('Jun 5, 2026', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText('Garden-wide rain')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tomato note')).not.toBeInTheDocument();
+  });
+
+  it('saves a crop-linked observation with a private photo and retries with the same key', async () => {
+    vi.mocked(requestJournalPhotoUpload).mockResolvedValue({ uploadUrl: 'https://upload.example', method: 'PUT', headers: { 'Content-Type': 'image/png' }, photoKey: 'journal-photos/grower/p1', expiresInSeconds: 900 });
+    vi.mocked(uploadJournalPhoto).mockResolvedValue();
+    vi.mocked(createJournalNote)
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce(journalEntry({ title: 'New leaves' }));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Add observation' }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-06-20' } });
+    await userEvent.type(screen.getByLabelText('What did you notice?'), 'New leaves');
+    await userEvent.upload(screen.getByLabelText('Photo (optional, private)'), new File(['png'], 'leaf.png', { type: 'image/png' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your draft is still here');
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    expect(await screen.findByText('Observation saved.')).toBeInTheDocument();
+    expect(requestJournalPhotoUpload).toHaveBeenCalledTimes(1);
+    expect(createJournalNote).toHaveBeenCalledTimes(2);
+    const [first, second] = vi.mocked(createJournalNote).mock.calls;
+    expect(first[0]).toEqual({ occurredOn: '2026-06-20', title: 'New leaves', body: undefined, photoKey: 'journal-photos/grower/p1', growerCropId: 'okra' });
+    expect(second[1]).toBe(first[1]);
+  });
+
+  it('uses a new idempotency key when an observation draft is edited after a failure', async () => {
+    vi.mocked(createJournalNote).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(journalEntry({}));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Add observation' }));
+    await userEvent.type(screen.getByLabelText('What did you notice?'), 'Buds');
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('What did you notice?'), ' opening');
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    expect(await screen.findByText('Observation saved.')).toBeInTheDocument();
+    const [first, second] = vi.mocked(createJournalNote).mock.calls;
+    expect(second[0]).toMatchObject({ title: 'Buds opening', growerCropId: 'okra' });
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('rejects an unsupported photo before uploading anything', async () => {
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Add observation' }));
+    await userEvent.type(screen.getByLabelText('What did you notice?'), 'Leaf spots');
+    fireEvent.change(screen.getByLabelText('Photo (optional, private)'), { target: { files: [new File(['gif'], 'spots.gif', { type: 'image/gif' })] } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('JPEG, PNG, or WebP');
+    expect(requestJournalPhotoUpload).not.toHaveBeenCalled();
+    expect(createJournalNote).not.toHaveBeenCalled();
+  });
+
+  it('keeps showing harvests when care and observation history cannot load', async () => {
+    vi.mocked(getCropJournal).mockRejectedValue(new Error('Unavailable'));
+    vi.mocked(listHarvests).mockResolvedValue({ growerCropId: 'okra', totalHarvested: '2.5', harvestCount: 1, harvests: [harvest] });
+    setup();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Care and observation history could not refresh');
+    expect(screen.getByRole('heading', { name: 'Harvested 2.5 lb' })).toBeInTheDocument();
   });
 });

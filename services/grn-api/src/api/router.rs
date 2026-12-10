@@ -248,6 +248,21 @@ async fn route_dynamic_routes(
             return handle(result);
         }
 
+        if let Some(crop_library_id) = rest.strip_suffix("/journal") {
+            let result = match event.method().as_str() {
+                "GET" => {
+                    Box::pin(journal::list_crop_history(
+                        event,
+                        correlation_id,
+                        crop_library_id,
+                    ))
+                    .await
+                }
+                _ => method_not_allowed(),
+            };
+            return handle(result);
+        }
+
         if let Some(crop_library_id) = rest.strip_suffix("/harvests") {
             let result = match event.method().as_str() {
                 "GET" => crop::list_harvests(event, correlation_id, crop_library_id).await,
@@ -589,6 +604,7 @@ fn is_journal_validation_message(message: &str) -> bool {
         || message.contains("occurredOn")
         || message.contains("body must be")
         || message.contains("photoKey must")
+        || message.contains("growerCropId must")
         || message.contains("noteId must")
         || message.contains("Idempotency-Key header is required")
 }
@@ -877,6 +893,13 @@ mod tests {
         let error = lambda_http::Error::from("Insufficient quantity remaining".to_string());
         let response = map_api_error_to_response(&error).unwrap();
         assert_eq!(response.status().as_u16(), 409);
+    }
+
+    #[test]
+    fn map_api_error_maps_journal_crop_link_validation_to_400() {
+        let error = lambda_http::Error::from("growerCropId must be a valid UUID".to_string());
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 400);
     }
 
     #[test]

@@ -1,0 +1,23 @@
+$kind: http-request
+name: Unlinked Reminder Stays Listed
+description: After its crop is deleted, the reminder remains as a garden-wide reminder.
+method: GET
+url: '{{baseUrl}}/reminders'
+order: 7800
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Reminder survives crop deletion without a crop link", function () {
+          const reminder = pm.response.json().items
+              .find((item) => item.id === pm.collectionVariables.get("careReminderId"));
+          pm.expect(reminder, "unlinked reminder").to.be.an("object");
+          pm.expect(reminder.growerCropId).to.eql(null);
+      });
+      pm.collectionVariables.unset("careCropId");

@@ -17,6 +17,13 @@ CreateReminderRequest:
     timezone:
       type: string
       nullable: true
+    growerCropId:
+      type: string
+      format: uuid
+      description: |-
+        Optional. Links the reminder to one of your own crops; completions
+        then appear in that crop's care history. Omit it for a garden-wide
+        reminder. Linking a crop you do not own is a 400.
 
 UpdateReminderStatusRequest:
   type: object
@@ -57,6 +64,11 @@ ReminderResponse:
     createdAt:
       type: string
       format: date-time
+    growerCropId:
+      type: string
+      format: uuid
+      nullable: true
+      description: The crop this reminder cares for, or null when garden-wide.
 
 ReminderListResponse:
   type: object

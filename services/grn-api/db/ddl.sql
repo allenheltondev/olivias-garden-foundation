@@ -578,12 +578,28 @@ create table if not exists reminder_completions (
   id uuid primary key,
   reminder_id uuid not null references reminder_rules(id) on delete cascade,
   user_id uuid not null references users(id) on delete cascade,
+  -- Copied from the reminder at completion time; unlinked if the crop is deleted.
+  grower_crop_id uuid references grower_crop_library(id) on delete set null,
   completed_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
 
 create index if not exists idx_reminder_completions_user_season
   on reminder_completions(user_id, completed_at desc, id desc);
+
+create index if not exists idx_reminder_completions_user_crop
+  on reminder_completions(user_id, grower_crop_id, completed_at desc, id desc)
+  where grower_crop_id is not null;
+
+-- Optional crop link for care reminders (reminder_rules is declared before the
+-- crop library). Deleting the crop unlinks the reminder instead of deleting it.
+alter table reminder_rules
+  add column if not exists grower_crop_id uuid
+    references grower_crop_library(id) on delete set null;
+
+create index if not exists idx_reminder_rules_crop
+  on reminder_rules(grower_crop_id)
+  where grower_crop_id is not null;
 
 -- ============================
 -- GARDEN JOURNAL NOTES (private)
@@ -597,6 +613,8 @@ create table if not exists garden_journal_notes (
   title text not null,
   body text,
   photo_key text,
+  -- Optional crop link; null means a garden-wide note. Unlinked on crop deletion.
+  grower_crop_id uuid references grower_crop_library(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
@@ -609,6 +627,10 @@ create table if not exists garden_journal_notes (
 create index if not exists idx_garden_journal_notes_user_season
   on garden_journal_notes(user_id, occurred_on desc, id desc)
   where deleted_at is null;
+
+create index if not exists idx_garden_journal_notes_user_crop
+  on garden_journal_notes(user_id, grower_crop_id, occurred_on desc, id desc)
+  where deleted_at is null and grower_crop_id is not null;
 
 -- ============================
 -- SURPLUS LISTINGS

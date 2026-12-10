@@ -6,6 +6,37 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::Row;
 use uuid::Uuid;
 
+const CROP_NOT_OWNED_MESSAGE: &str = "growerCropId does not reference one of your crops";
+
+/// The crop ownership check runs in the same statement as the insert, so a
+/// reminder can only be linked to one of the caller's own crops.
+const CREATE_REMINDER_SQL: &str = "
+    insert into reminder_rules (
+      user_id, title, reminder_type, cadence_days, start_date, timezone, status, next_run_at,
+      grower_crop_id
+    )
+    select $1::uuid, $2::text, $3::text, $4::int4, $5::date, $6::text, 'active',
+           $7::timestamptz, $8::uuid
+     where $8::uuid is null
+        or exists (
+             select 1 from grower_crop_library
+              where id = $8::uuid and user_id = $1::uuid
+           )
+    returning id, title, reminder_type, cadence_days, start_date::text as start_date,
+              timezone, status, next_run_at, last_run_at, created_at, grower_crop_id
+";
+
+/// A completion copies the reminder's crop link at completion time, so crop
+/// care history is a recorded fact that survives later reminder changes.
+const RECORD_COMPLETION_SQL: &str = "
+    insert into reminder_completions (id, reminder_id, user_id, grower_crop_id)
+    select $1, id, user_id, grower_crop_id
+      from reminder_rules
+     where id = $2 and user_id = $3 and deleted_at is null
+    on conflict (id) do nothing
+    returning id, grower_crop_id
+";
+
 const COMPLETE_REMINDER_SQL: &str = "
     update reminder_rules
        set last_run_at = now(),
@@ -15,12 +46,12 @@ const COMPLETE_REMINDER_SQL: &str = "
        and user_id = $2
        and deleted_at is null
     returning id, title, reminder_type, cadence_days, start_date::text as start_date,
-              timezone, status, next_run_at, last_run_at, created_at
+              timezone, status, next_run_at, last_run_at, created_at, grower_crop_id
 ";
 
 const SELECT_REMINDER_SQL: &str = "
     select id, title, reminder_type, cadence_days, start_date::text as start_date,
-           timezone, status, next_run_at, last_run_at, created_at
+           timezone, status, next_run_at, last_run_at, created_at, grower_crop_id
       from reminder_rules
      where id = $1 and user_id = $2 and deleted_at is null
 ";
@@ -33,6 +64,10 @@ pub struct CreateReminderRequest {
     pub cadence_days: i32,
     pub start_date: String,
     pub timezone: Option<String>,
+    /// Optional link to one of the caller's own crops. Older clients omit it
+    /// and get a garden-wide reminder.
+    #[serde(default)]
+    pub grower_crop_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +89,7 @@ pub struct ReminderResponse {
     pub next_run_at: String,
     pub last_run_at: Option<String>,
     pub created_at: String,
+    pub grower_crop_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,7 +109,7 @@ pub async fn list_reminders(
         .query(
             "
             select id, title, reminder_type, cadence_days, start_date::text as start_date,
-                   timezone, status, next_run_at, last_run_at, created_at
+                   timezone, status, next_run_at, last_run_at, created_at, grower_crop_id
               from reminder_rules
              where user_id = $1
                and deleted_at is null
@@ -126,21 +162,17 @@ pub async fn create_reminder(
 
     let start_date = chrono::NaiveDate::parse_from_str(&payload.start_date, "%Y-%m-%d")
         .map_err(|_| lambda_http::Error::from("startDate must use YYYY-MM-DD"))?;
+    let Ok(grower_crop_id) = parse_optional_crop_id(payload.grower_crop_id.as_deref()) else {
+        return error_response(400, "growerCropId must be a valid UUID");
+    };
     let timezone = payload.timezone.unwrap_or_else(|| "UTC".to_string());
 
     let next_run_at = calculate_next_run_at(start_date, payload.cadence_days);
 
     let client = db::connect().await?;
     let row = client
-        .query_one(
-            "
-            insert into reminder_rules (
-              user_id, title, reminder_type, cadence_days, start_date, timezone, status, next_run_at
-            )
-            values ($1, $2, $3, $4, $5, $6, 'active', $7)
-            returning id, title, reminder_type, cadence_days, start_date::text as start_date,
-                      timezone, status, next_run_at, last_run_at, created_at
-            ",
+        .query_opt(
+            CREATE_REMINDER_SQL,
             &[
                 &user_id,
                 &payload.title.trim(),
@@ -149,15 +181,26 @@ pub async fn create_reminder(
                 &start_date,
                 &timezone,
                 &next_run_at,
+                &grower_crop_id,
             ],
         )
         .await
         .map_err(|e| db_error(&e))?;
 
+    let Some(row) = row else {
+        tracing::warn!(
+            correlation_id = correlation_id,
+            user_id = %user_id,
+            "Rejected reminder linked to a crop the user does not own"
+        );
+        return error_response(400, CROP_NOT_OWNED_MESSAGE);
+    };
+
     tracing::info!(
         correlation_id = correlation_id,
         user_id = %user_id,
         reminder_id = %row.get::<_, Uuid>("id"),
+        grower_crop_id = ?grower_crop_id,
         "Created deterministic reminder"
     );
 
@@ -196,7 +239,7 @@ pub async fn update_reminder_status(
                and user_id = $2
                and deleted_at is null
             returning id, title, reminder_type, cadence_days, start_date::text as start_date,
-                      timezone, status, next_run_at, last_run_at, created_at
+                      timezone, status, next_run_at, last_run_at, created_at, grower_crop_id
             ",
             &[&reminder_uuid, &user_id, &payload.status],
         )
@@ -231,17 +274,7 @@ async fn complete_reminder(
         .await
         .map_err(|event| db_error(&event))?;
     let inserted = transaction
-        .query_opt(
-            "
-            insert into reminder_completions (id, reminder_id, user_id)
-            select $1, id, user_id
-              from reminder_rules
-             where id = $2 and user_id = $3 and deleted_at is null
-            on conflict (id) do nothing
-            returning id
-            ",
-            &[&completion_id, &reminder_id, &user_id],
-        )
+        .query_opt(RECORD_COMPLETION_SQL, &[&completion_id, &reminder_id, &user_id])
         .await
         .map_err(|event| db_error(&event))?;
 
@@ -282,6 +315,7 @@ async fn complete_reminder(
         user_id = %user_id,
         reminder_id = %reminder_id,
         completion_id = %completion_id,
+        grower_crop_id = ?row.get::<_, Option<Uuid>>("grower_crop_id"),
         idempotency_replay = is_replay,
         "Recorded deterministic reminder completion"
     );
@@ -299,6 +333,15 @@ fn derive_completion_id(user_id: Uuid, reminder_id: Uuid, idempotency_key: &str)
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     Uuid::from_bytes(bytes)
+}
+
+/// Absent or blank means a garden-wide reminder; anything else must be a UUID.
+fn parse_optional_crop_id(value: Option<&str>) -> Result<Option<Uuid>, uuid::Error> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(Uuid::parse_str)
+        .transpose()
 }
 
 fn extract_idempotency_key(request: &Request) -> Option<String> {
@@ -359,6 +402,9 @@ fn row_to_response(row: &Row) -> ReminderResponse {
         created_at: row
             .get::<_, chrono::DateTime<chrono::Utc>>("created_at")
             .to_rfc3339(),
+        grower_crop_id: row
+            .get::<_, Option<Uuid>>("grower_crop_id")
+            .map(|id| id.to_string()),
     }
 }
 
@@ -426,6 +472,61 @@ mod tests {
         assert!(COMPLETE_REMINDER_SQL.contains("last_run_at = now()"));
         assert!(COMPLETE_REMINDER_SQL.contains("greatest(next_run_at, now())"));
         assert!(COMPLETE_REMINDER_SQL.contains("cadence_days"));
+    }
+
+    #[test]
+    fn old_client_reminder_payload_without_crop_is_garden_wide() {
+        let payload: CreateReminderRequest = serde_json::from_value(serde_json::json!({
+            "title": "Water",
+            "reminderType": "watering",
+            "cadenceDays": 3,
+            "startDate": "2026-07-02",
+        }))
+        .unwrap();
+        let crop = parse_optional_crop_id(payload.grower_crop_id.as_deref()).unwrap();
+        assert_eq!(crop, None);
+    }
+
+    #[test]
+    fn reminder_crop_link_must_be_a_uuid() {
+        let crop = Uuid::new_v4();
+        let padded = format!(" {crop} ");
+        assert_eq!(parse_optional_crop_id(Some(&padded)).unwrap(), Some(crop));
+        assert_eq!(parse_optional_crop_id(Some("  ")).unwrap(), None);
+        assert!(parse_optional_crop_id(Some("okra")).is_err());
+    }
+
+    #[test]
+    fn reminder_writes_only_link_crops_the_caller_owns() {
+        assert!(CREATE_REMINDER_SQL.contains("$8::uuid is null"));
+        assert!(CREATE_REMINDER_SQL.contains("where id = $8::uuid and user_id = $1::uuid"));
+        assert!(CREATE_REMINDER_SQL.contains("grower_crop_id"));
+    }
+
+    #[test]
+    fn completion_records_the_reminder_crop_idempotently() {
+        assert!(RECORD_COMPLETION_SQL.contains("select $1, id, user_id, grower_crop_id"));
+        assert!(RECORD_COMPLETION_SQL.contains("on conflict (id) do nothing"));
+    }
+
+    #[test]
+    fn reminder_response_exposes_the_crop_link() {
+        let response = ReminderResponse {
+            id: Uuid::new_v4().to_string(),
+            title: "Water okra".to_string(),
+            reminder_type: "watering".to_string(),
+            cadence_days: 2,
+            start_date: "2026-07-02".to_string(),
+            timezone: "UTC".to_string(),
+            status: "active".to_string(),
+            next_run_at: "2026-07-04T09:00:00+00:00".to_string(),
+            last_run_at: None,
+            created_at: "2026-07-02T09:00:00+00:00".to_string(),
+            grower_crop_id: None,
+        };
+        let json = serde_json::to_value(response).unwrap();
+        assert!(json["growerCropId"].is_null());
+        assert_eq!(json["reminderType"], "watering");
     }
 
     #[test]

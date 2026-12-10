@@ -1,0 +1,25 @@
+$kind: http-request
+name: Garden Journal Lists Crop-Linked And Garden-Wide Notes
+description: The garden-wide journal is unchanged and exposes the explicit association field.
+method: GET
+url: '{{baseUrl}}/journal?season=2026'
+order: 4700
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Both notes appear with explicit association fields", function () {
+          const entries = pm.response.json().entries;
+          const linked = entries.find((entry) => entry.id === pm.collectionVariables.get("journalCropEntryId"));
+          const gardenWide = entries.find((entry) => entry.id === pm.collectionVariables.get("journalEntryId"));
+          pm.expect(linked, "crop-linked note").to.be.an("object");
+          pm.expect(linked.growerCropId).to.eql(pm.collectionVariables.get("journalCropId"));
+          pm.expect(gardenWide, "garden-wide note").to.be.an("object");
+          pm.expect(gardenWide.growerCropId).to.eql(null);
+      });
