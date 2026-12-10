@@ -1355,3 +1355,82 @@ export function createMcpKey(
 export async function revokeMcpKey(accessToken: string, id: string): Promise<void> {
   await mcpKeysRequest<void>(`/${encodeURIComponent(id)}`, accessToken, { method: 'DELETE' });
 }
+
+// ── Newsletter (read-only view of the newsletter service) ─────────────
+
+export interface NewsletterSubscriberSummary {
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  addedAt: string | null;
+  engagementCount: number;
+  lastEngagedIssue: number | null;
+  suspectedBot: boolean;
+}
+
+export interface NewsletterSubscriberDetail extends NewsletterSubscriberSummary {
+  timeZone: string | null;
+  interests: Array<{ topic: string; score: number; lastScoredAt: string | null }>;
+  recentActivity: Array<{ type: 'open' | 'click'; issue: number | null; at: string | null; url: string | null }>;
+}
+
+export interface NewsletterGrowth {
+  points: Array<{ issueNumber: number; subscribers: number; publishedAt: string | null }>;
+  netChange: number;
+}
+
+export interface NewsletterIssueEngagement {
+  issueNumber: number;
+  openRate: number;
+  clickRate: number;
+  delivered: number;
+  opens: number;
+  clicks: number;
+  newSubscribers: number;
+}
+
+export interface NewsletterEngagement {
+  issueCount: number;
+  avgOpenRate: number | null;
+  avgClickRate: number | null;
+  totalDelivered: number;
+  issues: NewsletterIssueEngagement[];
+}
+
+export interface NewsletterCohort {
+  count: number;
+  percentage: number;
+}
+
+export type NewsletterHealth =
+  | { bootstrap: true }
+  | { bootstrap: false; highlyEngaged: NewsletterCohort; occasional: NewsletterCohort; dormant: NewsletterCohort; total: number };
+
+export type NewsletterOverviewSection = 'totalSubscribers' | 'growth' | 'engagement' | 'health';
+
+export interface NewsletterOverview {
+  totalSubscribers: number | null;
+  latestIssueNumber: number | null;
+  growth: NewsletterGrowth | null;
+  engagement: NewsletterEngagement | null;
+  health: NewsletterHealth | null;
+  unavailable: NewsletterOverviewSection[];
+}
+
+export function getNewsletterOverview(accessToken: string): Promise<NewsletterOverview> {
+  return requestJson<NewsletterOverview>(`${getAdminApiBaseUrl()}/admin/newsletter/overview`, accessToken);
+}
+
+export function listNewsletterSubscribers(
+  accessToken: string
+): Promise<{ subscribers: NewsletterSubscriberSummary[]; total: number }> {
+  return requestJson(`${getAdminApiBaseUrl()}/admin/newsletter/subscribers`, accessToken);
+}
+
+export function getNewsletterSubscriber(accessToken: string, email: string): Promise<NewsletterSubscriberDetail> {
+  const params = new URLSearchParams({ email });
+  return requestJson<NewsletterSubscriberDetail>(
+    `${getAdminApiBaseUrl()}/admin/newsletter/subscriber?${params.toString()}`,
+    accessToken
+  );
+}

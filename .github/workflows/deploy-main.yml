@@ -894,6 +894,8 @@ jobs:
           DOMAIN_HOSTED_ZONE_ID: ${{ env.ENVIRONMENT == 'prod' && vars.FOUNDATION_WEB_DOMAIN_HOSTED_ZONE_ID_PROD || vars.FOUNDATION_WEB_DOMAIN_HOSTED_ZONE_ID_STAGING || '' }}
           FOUNDATION_DOMAIN_NAME: ${{ env.ENVIRONMENT == 'prod' && vars.FOUNDATION_WEB_DOMAIN_NAME_PROD || vars.FOUNDATION_WEB_DOMAIN_NAME_STAGING || '' }}
           STRIPE_SECRET_KEY: ${{ env.ENVIRONMENT == 'prod' && secrets.STRIPE_SECRET_KEY_PROD || secrets.STRIPE_SECRET_KEY_STAGING || '' }}
+          NEWSLETTER_API_KEY: ${{ secrets.NEWSLETTER_API_KEY }}
+          NEWSLETTER_DASHBOARD_API_URL: ${{ vars.NEWSLETTER_DASHBOARD_API_URL || '' }}
         run: |
           if [ -n "$FOUNDATION_DOMAIN_NAME" ]; then
             if [[ "$FOUNDATION_DOMAIN_NAME" != "${FOUNDATION_DOMAIN_NAME#"${FOUNDATION_DOMAIN_NAME%%[![:space:]]*}"}" || "$FOUNDATION_DOMAIN_NAME" != "${FOUNDATION_DOMAIN_NAME%"${FOUNDATION_DOMAIN_NAME##*[![:space:]]}"}" ]]; then
@@ -925,6 +927,12 @@ jobs:
           fi
           if [ -n "$STRIPE_SECRET_KEY" ]; then
             PARAM_OVERRIDES+=("StripeSecretKey=$STRIPE_SECRET_KEY")
+          fi
+          # Newsletter views in the admin console are read-only and stay
+          # dark (503 "not configured") until both values exist.
+          if [ -n "$NEWSLETTER_API_KEY" ] && [ -n "$NEWSLETTER_DASHBOARD_API_URL" ]; then
+            PARAM_OVERRIDES+=("NewsletterDashboardApiUrl=$NEWSLETTER_DASHBOARD_API_URL")
+            PARAM_OVERRIDES+=("NewsletterApiKey=$NEWSLETTER_API_KEY")
           fi
           # Deploy the BUILT template (esbuild output) — --template-file
           # pointed at the source template skips the esbuild artifact and
@@ -1139,6 +1147,7 @@ jobs:
           VITE_FOUNDATION_URL=${{ steps.get-foundation-url.outputs.url }}
           VITE_GRN_URL=${{ needs.deploy-backend.outputs.frontend-url }}
           VITE_GRN_API_URL=${{ needs.deploy-backend.outputs.api-url }}
+          VITE_NEWSLETTER_APP_URL=${{ vars.NEWSLETTER_APP_URL || '' }}
           EOF
 
       - name: Build admin frontend

@@ -33,6 +33,15 @@ Parameters:
     Default: ""
     NoEcho: true
     Description: Optional Stripe secret key for store product operations
+  NewsletterDashboardApiUrl:
+    Type: String
+    Default: ""
+    Description: Optional base URL of the newsletter service dashboard API (read-only subscriber and analytics views)
+  NewsletterApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional newsletter service API key, sent raw in the Authorization header
 
 Conditions:
   DeployFrontendCustomDomain: !And
@@ -307,6 +316,8 @@ Resources:
             - !Sub "${DomainProtocol}://admin.${DomainName}"
             - "*"
           STRIPE_SECRET_KEY: !Ref StripeSecretKey
+          NEWSLETTER_DASHBOARD_API_URL: !Ref NewsletterDashboardApiUrl
+          NEWSLETTER_API_KEY: !Ref NewsletterApiKey
           MEDIA_BUCKET_NAME: !ImportValue OGF-AssetsBucketName
           MEDIA_CDN_DOMAIN: !ImportValue OGF-AssetsPublicDomainName
           STORE_IMAGE_PROCESSING_EVENT_BUS_NAME: default
