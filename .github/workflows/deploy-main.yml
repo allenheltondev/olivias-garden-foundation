@@ -894,6 +894,7 @@ jobs:
           DOMAIN_HOSTED_ZONE_ID: ${{ env.ENVIRONMENT == 'prod' && vars.FOUNDATION_WEB_DOMAIN_HOSTED_ZONE_ID_PROD || vars.FOUNDATION_WEB_DOMAIN_HOSTED_ZONE_ID_STAGING || '' }}
           FOUNDATION_DOMAIN_NAME: ${{ env.ENVIRONMENT == 'prod' && vars.FOUNDATION_WEB_DOMAIN_NAME_PROD || vars.FOUNDATION_WEB_DOMAIN_NAME_STAGING || '' }}
           STRIPE_SECRET_KEY: ${{ env.ENVIRONMENT == 'prod' && secrets.STRIPE_SECRET_KEY_PROD || secrets.STRIPE_SECRET_KEY_STAGING || '' }}
+          NEWSLETTER_API_KEY: ${{ secrets.NEWSLETTER_API_KEY }}
         run: |
           if [ -n "$FOUNDATION_DOMAIN_NAME" ]; then
             if [[ "$FOUNDATION_DOMAIN_NAME" != "${FOUNDATION_DOMAIN_NAME#"${FOUNDATION_DOMAIN_NAME%%[![:space:]]*}"}" || "$FOUNDATION_DOMAIN_NAME" != "${FOUNDATION_DOMAIN_NAME%"${FOUNDATION_DOMAIN_NAME##*[![:space:]]}"}" ]]; then
@@ -925,6 +926,13 @@ jobs:
           fi
           if [ -n "$STRIPE_SECRET_KEY" ]; then
             PARAM_OVERRIDES+=("StripeSecretKey=$STRIPE_SECRET_KEY")
+          fi
+          # Newsletter views in the admin console read the production
+          # newsletter tenant, so only prod gets the key. Staging (and PR
+          # staging, which never passes it) shows "not connected" instead of
+          # exposing real subscriber data in a shared environment.
+          if [ "${{ env.ENVIRONMENT }}" = "prod" ] && [ -n "$NEWSLETTER_API_KEY" ]; then
+            PARAM_OVERRIDES+=("NewsletterApiKey=$NEWSLETTER_API_KEY")
           fi
           # Deploy the BUILT template (esbuild output) — --template-file
           # pointed at the source template skips the esbuild artifact and

@@ -1,0 +1,19 @@
+$kind: http-request
+name: Get Newsletter Subscriber - Invalid Email
+description: |-
+  The subscriber lookup rejects a malformed email before calling the
+  newsletter service.
+method: GET
+url: '{{baseUrl}}/admin/newsletter/subscriber?email=not-an-email'
+order: 3220
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error names the email field", function () {
+          pm.expect(pm.response.json().error).to.include("email must be a valid email address");
+      });

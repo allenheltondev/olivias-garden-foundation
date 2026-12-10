@@ -1,0 +1,38 @@
+$kind: http-request
+name: Get Newsletter Overview
+description: |-
+  Read-only newsletter stats for the admin console: list size, growth by
+  issue, recent issue engagement, and audience health. Returns 503 in
+  environments where the newsletter service is not configured.
+method: GET
+url: '{{baseUrl}}/admin/newsletter/overview'
+order: 3200
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 or 503 (not configured)", function () {
+          pm.expect([200, 503]).to.include(pm.response.code);
+      });
+
+      if (pm.response.code === 503) {
+          pm.test("Not-configured response has an error message", function () {
+              pm.expect(pm.response.json()).to.have.property("error");
+          });
+          return;
+      }
+
+      const response = pm.response.json();
+
+      pm.test("Overview exposes every section and the unavailable list", function () {
+          ["totalSubscribers", "latestIssueNumber", "growth", "engagement", "health", "unavailable"].forEach(function (key) {
+              pm.expect(response).to.have.property(key);
+          });
+          pm.expect(Array.isArray(response.unavailable)).to.eql(true);
+      });
+
+      pm.test("Growth points are ordered by issue number", function () {
+          if (!response.growth) return;
+          const numbers = response.growth.points.map(function (p) { return p.issueNumber; });
+          pm.expect(numbers).to.eql(numbers.slice().sort(function (a, b) { return a - b; }));
+      });

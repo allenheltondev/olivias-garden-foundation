@@ -1,4 +1,13 @@
 import assert from 'node:assert/strict';
+import {
+  getNewsletterOverview,
+  getNewsletterSubscriber,
+  listNewsletterSubscribers,
+  normalizeEngagement,
+  normalizeGrowth,
+  normalizeHealth,
+  normalizeSubscriberDetail
+} from '../src/services/newsletter.mjs';
 import { createHandler, getApiArnPattern, isPublicRoute, verifyAdminToken } from '../src/auth/authorizer.mjs';
 import { extractAuthContext, requireAdmin } from '../src/services/auth.mjs';
 import { mapApiError, normalizeRoutePath } from '../src/services/http.mjs';
@@ -663,7 +672,350 @@ async function testSaveSiteAnnouncementRequiresAdmin() {
   );
 }
 
+const adminEvent = { requestContext: { authorizer: { userId: 'admin-1', isAdmin: 'true' } } };
+const nonAdminEvent = { requestContext: { authorizer: { userId: 'user-1', isAdmin: 'false' } } };
+
+function jsonReply(status, body) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+function withNewsletterEnv(fn) {
+  return async () => {
+    const previous = {
+      url: process.env.NEWSLETTER_DASHBOARD_API_URL,
+      key: process.env.NEWSLETTER_API_KEY
+    };
+    process.env.NEWSLETTER_DASHBOARD_API_URL = 'https://newsletter.example.com/';
+    process.env.NEWSLETTER_API_KEY = 'nl-key';
+    try {
+      await fn();
+    } finally {
+      if (previous.url === undefined) delete process.env.NEWSLETTER_DASHBOARD_API_URL;
+      else process.env.NEWSLETTER_DASHBOARD_API_URL = previous.url;
+      if (previous.key === undefined) delete process.env.NEWSLETTER_API_KEY;
+      else process.env.NEWSLETTER_API_KEY = previous.key;
+    }
+  };
+}
+
+function testNewsletterNormalizers() {
+  const growth = normalizeGrowth({
+    points: [
+      { issueNumber: 3, subscribers: 40, publishedAt: '2026-11-01T00:00:00Z' },
+      { issueNumber: 1, subscribers: 25 },
+      { issueNumber: null, subscribers: 10 }
+    ]
+  });
+  assert.deepEqual(growth.points.map((p) => p.issueNumber), [1, 3]);
+  assert.equal(growth.netChange, 15);
+  assert.deepEqual(normalizeGrowth({}), { points: [], netChange: 0 });
+
+  const engagement = normalizeEngagement({
+    issues: [
+      { id: '7', metrics: { openRate: 52.5, clickRate: 8, delivered: 40, opens: 21, clicks: 3, subscribes: 2 } },
+      { id: 'not-a-number', metrics: {} }
+    ],
+    aggregates: { avgOpenRate: 52.5, avgClickRate: 8, totalDelivered: 40, issueCount: 1 }
+  });
+  assert.equal(engagement.issues.length, 1);
+  assert.equal(engagement.issues[0].issueNumber, 7);
+  assert.equal(engagement.issues[0].newSubscribers, 2);
+  assert.equal(engagement.avgOpenRate, 52.5);
+
+  assert.deepEqual(normalizeHealth({ bootstrap: true }), { bootstrap: true });
+  assert.equal(normalizeHealth({}), null);
+  assert.equal(
+    normalizeHealth({ cohorts: { highlyEngaged: { count: 5, percentage: 50 }, occasional: { count: 3, percentage: 30 }, dormant: { count: 2, percentage: 20 }, total: 10 } }).highlyEngaged.count,
+    5
+  );
+
+  const detail = normalizeSubscriberDetail({
+    email: 'a@example.com',
+    interestScores: { garden: { score: 2 }, okra: { score: 5, lastScoredAt: '2026-12-01T00:00:00Z' }, none: { score: 0 } },
+    recentActivity: [
+      { type: 'click', issue: 3, ts: '2026-12-01T00:00:00Z', url: 'https://oliviasgarden.org/okra' },
+      { type: 'open', issue: 3, ts: '2026-11-30T00:00:00Z', url: 'https://ignored.example' },
+      { type: 'bounce', issue: 3 }
+    ]
+  });
+  assert.deepEqual(detail.interests.map((i) => i.topic), ['okra', 'garden']);
+  assert.equal(detail.recentActivity.length, 2);
+  assert.equal(detail.recentActivity[1].url, null);
+  assert.equal(detail.engagementCount, 0);
+}
+
+async function testNewsletterRequiresAdminAndConfig() {
+  await assert.rejects(() => listNewsletterSubscribers(nonAdminEvent, { fetchImpl: async () => jsonReply(200, {}) }), /Forbidden/);
+  delete process.env.NEWSLETTER_DASHBOARD_API_URL;
+  await assert.rejects(() => getNewsletterOverview(adminEvent), /NEWSLETTER_DASHBOARD_API_URL is not configured/);
+  assert.equal(mapApiError(new Error('NEWSLETTER_API_KEY is not configured'), 'c-1').statusCode, 503);
+}
+
+const testNewsletterListAndDetail = withNewsletterEnv(async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('/subscribers')) {
+      return jsonReply(200, {
+        subscribers: [
+          { email: 'old@example.com', addedAt: '2026-01-01T00:00:00Z', engagementCount: 4 },
+          { email: 'new@example.com', addedAt: '2026-12-01T00:00:00Z', suspectedBot: true },
+          { firstName: 'No email' }
+        ],
+        total: 3
+      });
+    }
+    return jsonReply(404, { message: 'Subscriber not found' });
+  };
+
+  const list = await listNewsletterSubscribers(adminEvent, { fetchImpl, correlationId: 'corr-1' });
+  assert.equal(calls[0].url, 'https://newsletter.example.com/subscribers');
+  assert.equal(calls[0].init.headers.authorization, 'nl-key');
+  assert.equal(calls[0].init.headers['x-correlation-id'], 'corr-1');
+  assert.equal(list.total, 2);
+  assert.deepEqual(list.subscribers.map((s) => s.email), ['new@example.com', 'old@example.com']);
+  assert.equal(list.subscribers[0].suspectedBot, true);
+
+  await assert.rejects(() => getNewsletterSubscriber(adminEvent, 'not-an-email', { fetchImpl }), /email must be a valid email address/);
+  await assert.rejects(() => getNewsletterSubscriber(adminEvent, 'a+b@example.com', { fetchImpl }), /Newsletter subscriber not found/);
+  assert.equal(calls.at(-1).url, 'https://newsletter.example.com/subscribers/a%2Bb%40example.com');
+  assert.equal(mapApiError(new Error('Newsletter subscriber not found'), 'c-1').statusCode, 404);
+  assert.equal(mapApiError(new Error('email must be a valid email address'), 'c-1').statusCode, 400);
+  assert.equal(mapApiError(new Error('Newsletter service request failed (500)'), 'c-1').statusCode, 502);
+});
+
+const testNewsletterOverview = withNewsletterEnv(async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 42 });
+    if (url.includes('/subscribers/trends')) {
+      return jsonReply(200, { points: [{ issueNumber: 4, subscribers: 30 }, { issueNumber: 5, subscribers: 41 }], summary: {} });
+    }
+    if (url.includes('/issues/trends')) return jsonReply(500, {});
+    if (url.includes('/subscribers/health')) {
+      return jsonReply(200, { cohorts: { highlyEngaged: { count: 10, percentage: 25 }, occasional: { count: 20, percentage: 50 }, dormant: { count: 10, percentage: 25 }, total: 40 } });
+    }
+    throw new Error(`unexpected url ${url}`);
+  };
+
+  const overview = await getNewsletterOverview(adminEvent, { fetchImpl });
+  assert.equal(overview.totalSubscribers, 42);
+  assert.equal(overview.latestIssueNumber, 5);
+  assert.equal(overview.growth.netChange, 11);
+  assert.equal(overview.engagement, null);
+  assert.deepEqual(overview.unavailable, ['engagement']);
+  assert.equal(overview.health.total, 40);
+  assert.ok(urls.some((url) => url.endsWith('/subscribers/health?latestIssueNumber=5')));
+
+  // No issues sent yet: health is skipped rather than asked with a bogus issue number.
+  const empty = await getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 3 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [] });
+      if (url.includes('/issues/trends')) return jsonReply(200, { issues: [], aggregates: { issueCount: 0 } });
+      throw new Error(`unexpected url ${url}`);
+    }
+  });
+  assert.equal(empty.latestIssueNumber, null);
+  assert.equal(empty.health, null);
+  assert.deepEqual(empty.unavailable, []);
+
+  await assert.rejects(
+    () => getNewsletterOverview(adminEvent, { fetchImpl: async () => { throw new Error('network down'); } }),
+    /Newsletter service request failed/
+  );
+});
+
+const testNewsletterDeadlinesAndSanitizedErrors = withNewsletterEnv(async () => {
+  const stalled = () => new Promise(() => {});
+  const warnings = [];
+  const logger = { warn: (msg, data) => warnings.push({ msg, data }) };
+
+  // One stalled section does not hold up the rest.
+  const started = Date.now();
+  const partial = await getNewsletterOverview(adminEvent, {
+    timeoutMs: 50,
+    logger,
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return stalled();
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [{ issueNumber: 2, subscribers: 9 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, { issues: [{ id: '2', metrics: {} }], aggregates: {} });
+      if (url.includes('/subscribers/health')) return jsonReply(200, { bootstrap: true });
+      throw new Error(`unexpected url ${url}`);
+    }
+  });
+  assert.ok(Date.now() - started < 1000, 'stalled request must be cut off by its deadline');
+  assert.equal(partial.totalSubscribers, null);
+  assert.deepEqual(partial.unavailable, ['totalSubscribers']);
+  assert.deepEqual(partial.health, { bootstrap: true });
+  assert.equal(warnings[0].data.error, 'Newsletter service request failed (timeout)');
+
+  // Health has its own deadline.
+  const slowHealth = await getNewsletterOverview(adminEvent, {
+    timeoutMs: 50,
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 9 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [{ issueNumber: 2, subscribers: 9 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, { issues: [], aggregates: {} });
+      return stalled();
+    }
+  });
+  assert.deepEqual(slowHealth.unavailable, ['health']);
+  assert.equal(slowHealth.totalSubscribers, 9);
+
+  // A spent overview budget skips health instead of risking the Lambda deadline.
+  let clock = 0;
+  const healthCalls = [];
+  const overBudget = await getNewsletterOverview(adminEvent, {
+    now: () => clock,
+    budgetMs: 8000,
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/health')) healthCalls.push(url);
+      clock = 7800;
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 9 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [{ issueNumber: 2, subscribers: 9 }] });
+      return jsonReply(200, { issues: [], aggregates: {} });
+    }
+  });
+  assert.equal(healthCalls.length, 0);
+  assert.deepEqual(overBudget.unavailable, ['health']);
+
+  // When the issue queries fail, health is unknown rather than empty.
+  const noIssueData = await getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 9 });
+      return jsonReply(500, {});
+    }
+  });
+  assert.deepEqual(noIssueData.unavailable, ['growth', 'engagement', 'health']);
+  assert.equal(noIssueData.health, null);
+
+  // Network and parse failures are reported without upstream detail.
+  const secretEmail = 'private.person@example.com';
+  await assert.rejects(
+    () => getNewsletterSubscriber(adminEvent, secretEmail, {
+      fetchImpl: async (url) => { throw new Error(`connect ECONNREFUSED while fetching ${url}`); }
+    }),
+    (error) => error.message === 'Newsletter service request failed (network error)' && !error.message.includes(secretEmail)
+  );
+  await assert.rejects(
+    () => listNewsletterSubscribers(adminEvent, {
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } })
+    }),
+    /Newsletter service request failed \(invalid response\)/
+  );
+  await assert.rejects(
+    () => listNewsletterSubscribers(adminEvent, { timeoutMs: 50, fetchImpl: stalled }),
+    /Newsletter service request failed \(timeout\)/
+  );
+  assert.equal(mapApiError(new Error('Newsletter service request failed (timeout)'), 'c-1').statusCode, 502);
+});
+
+async function testNewsletterRoutesAreNotCached() {
+  const { handler } = await import('../src/handlers/api.mjs');
+  delete process.env.NEWSLETTER_DASHBOARD_API_URL;
+  delete process.env.NEWSLETTER_API_KEY;
+  for (const path of ['/admin/newsletter/overview', '/admin/newsletter/subscribers', '/admin/newsletter/subscriber']) {
+    const query = path.endsWith('/subscriber') ? { email: 'a@example.com' } : null;
+    const response = await handler({
+      resource: '/{proxy+}',
+      httpMethod: 'GET',
+      path,
+      headers: {},
+      multiValueHeaders: {},
+      queryStringParameters: query,
+      multiValueQueryStringParameters: query ? { email: [query.email] } : null,
+      pathParameters: { proxy: path.slice(1) },
+      stageVariables: null,
+      body: null,
+      isBase64Encoded: false,
+      requestContext: {
+        accountId: '123456789012',
+        apiId: 'api',
+        stage: 'api',
+        requestId: 'req-1',
+        httpMethod: 'GET',
+        path,
+        resourcePath: '/{proxy+}',
+        identity: { sourceIp: '127.0.0.1' },
+        authorizer: { userId: 'admin-1', isAdmin: 'true' }
+      }
+    }, {});
+    assert.equal(response.statusCode, 503, path);
+    assert.equal(response.headers['cache-control'], 'no-store', path);
+  }
+}
+
+const testNewsletterRejectsUnexpectedShapes = withNewsletterEnv(async () => {
+  const unexpected = /Newsletter service request failed \(unexpected response\)/;
+
+  // List: a valid empty array is an empty list; an absent array is an error.
+  const emptyList = await listNewsletterSubscribers(adminEvent, { fetchImpl: async () => jsonReply(200, { subscribers: [], total: 0 }) });
+  assert.deepEqual(emptyList, { subscribers: [], total: 0 });
+  for (const body of [{}, { items: [] }, { subscribers: null }, [], null]) {
+    await assert.rejects(() => listNewsletterSubscribers(adminEvent, { fetchImpl: async () => jsonReply(200, body) }), unexpected);
+  }
+  assert.equal(mapApiError(new Error('Newsletter service request failed (unexpected response)'), 'c-1').statusCode, 502);
+
+  // Detail: a 200 without an email is malformed, not "not found".
+  await assert.rejects(
+    () => getNewsletterSubscriber(adminEvent, 'a@example.com', { fetchImpl: async () => jsonReply(200, { firstName: 'A' }) }),
+    unexpected
+  );
+
+  const overviewWith = (bodies) => getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, bodies.count ?? { totalSubscribers: 5 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, bodies.growth ?? { points: [{ issueNumber: 3, subscribers: 5 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, bodies.engagement ?? { issues: [], aggregates: {} });
+      if (url.includes('/subscribers/health')) return jsonReply(200, bodies.health ?? { bootstrap: true });
+      throw new Error(`unexpected url ${url}`);
+    }
+  });
+
+  // Absent arrays mark the section unavailable rather than an empty history.
+  const badGrowth = await overviewWith({ growth: { summary: {} } });
+  assert.equal(badGrowth.growth, null);
+  assert.ok(badGrowth.unavailable.includes('growth'));
+
+  const badEngagement = await overviewWith({ engagement: { aggregates: {} } });
+  assert.equal(badEngagement.engagement, null);
+  assert.ok(badEngagement.unavailable.includes('engagement'));
+
+  // Both issue shapes broken: latest issue is unknown, so health is unavailable too.
+  const bothBad = await overviewWith({ growth: {}, engagement: {} });
+  assert.deepEqual(bothBad.unavailable, ['growth', 'engagement', 'health']);
+  assert.equal(bothBad.totalSubscribers, 5);
+
+  const badCount = await overviewWith({ count: { total: 5 } });
+  assert.equal(badCount.totalSubscribers, null);
+  assert.deepEqual(badCount.unavailable, ['totalSubscribers']);
+
+  // Health: a successful response without cohorts or bootstrap is unavailable, not empty.
+  for (const health of [{}, { cohorts: {} }, { cohorts: { highlyEngaged: { count: 1 } } }, { bootstrap: false }]) {
+    const result = await overviewWith({ health });
+    assert.equal(result.health, null);
+    assert.deepEqual(result.unavailable, ['health']);
+  }
+  const validHealth = await overviewWith({
+    health: { cohorts: { highlyEngaged: { count: 1, percentage: 50 }, occasional: { count: 1, percentage: 50 }, dormant: { count: 0, percentage: 0 }, total: 2 } }
+  });
+  assert.equal(validHealth.health.total, 2);
+  assert.deepEqual(validHealth.unavailable, []);
+
+  // Every section malformed is the same as every section failing.
+  await assert.rejects(() => overviewWith({ count: {}, growth: {}, engagement: {} }), /Newsletter service request failed/);
+});
+
 await testAuthorizer();
+testNewsletterNormalizers();
+await testNewsletterRequiresAdminAndConfig();
+await testNewsletterListAndDetail();
+await testNewsletterOverview();
+await testNewsletterDeadlinesAndSanitizedErrors();
+await testNewsletterRoutesAreNotCached();
+await testNewsletterRejectsUnexpectedShapes();
 testSiteAnnouncementValidation();
 await testSaveSiteAnnouncementRequiresAdmin();
 testImpactHelpers();

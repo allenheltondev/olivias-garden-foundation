@@ -91,6 +91,7 @@ export function mapApiError(error, correlationId) {
     || message.includes('testimonials must')
     || message.includes('testimonials[')
     || message.includes('announcement.')
+    || message.includes('email must be a valid email address')
   ) {
     return errorResponse(400, message, correlationId);
   }
@@ -99,8 +100,13 @@ export function mapApiError(error, correlationId) {
     message.includes('Store product not found')
     || message.includes('Store product image not found')
     || message.includes('Workshop not found')
+    || message.includes('Newsletter subscriber not found')
   ) {
     return errorResponse(404, message, correlationId);
+  }
+
+  if (message.includes('Newsletter service request failed')) {
+    return errorResponse(502, 'The newsletter service is unavailable right now', correlationId);
   }
 
   if (
