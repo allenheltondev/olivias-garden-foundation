@@ -36,6 +36,7 @@ scripts:
           const entry = pm.response.json();
           pm.expect(entry).to.include({ kind: "note", manual: true, isPrivate: true });
           pm.expect(entry).to.have.property("sourceId");
+          pm.expect(entry, "notes from older clients stay garden-wide").to.have.property("growerCropId", null);
           pm.collectionVariables.set("journalNoteId", entry.sourceId);
           pm.collectionVariables.set("journalEntryId", entry.id);
       });

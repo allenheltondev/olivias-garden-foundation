@@ -1,0 +1,31 @@
+$kind: http-request
+name: Reject Journal Note For Unowned Crop
+description: A note cannot be linked to a crop that is not in the authenticated grower's library.
+method: POST
+url: '{{baseUrl}}/journal/notes'
+order: 4400
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: 'journal-unowned-crop-{{$guid}}'
+body:
+  type: json
+  content: |-
+    {
+      "occurredOn": "2026-07-15",
+      "title": "Not my crop",
+      "growerCropId": "{{$guid}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+      pm.test("Error names the crop link", function () {
+          pm.expect(pm.response.json().error).to.include("growerCropId");
+      });

@@ -1,0 +1,34 @@
+$kind: http-request
+name: Replay Crop-Linked Journal Note
+description: Retrying the same key and crop link returns the original note instead of a duplicate.
+method: POST
+url: '{{baseUrl}}/journal/notes'
+order: 4200
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{journalCropNoteKey}}'
+body:
+  type: json
+  content: |-
+    {
+      "occurredOn": "2026-07-15",
+      "title": "First okra pods",
+      "body": "Crop-linked contract-test observation.",
+      "growerCropId": "{{journalCropId}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test("Replay returns the original crop-linked entry", function () {
+          const entry = pm.response.json();
+          pm.expect(entry.id).to.eql(pm.collectionVariables.get("journalCropEntryId"));
+          pm.expect(entry.growerCropId).to.eql(pm.collectionVariables.get("journalCropId"));
+      });

@@ -17,8 +17,8 @@ CreateNoteRequest:
   type: object
   title: CreateNoteRequest
   # Mirrors CreateNoteRequest in handlers/journal.rs: occurredOn and title are
-  # plain String fields and so are required by deserialization; body and
-  # photoKey are Option and default to absent.
+  # plain String fields and so are required by deserialization; body,
+  # photoKey and growerCropId are Option and default to absent.
   required: [occurredOn, title]
   properties:
     occurredOn:
@@ -34,10 +34,38 @@ CreateNoteRequest:
     photoKey:
       type: string
       description: Key returned by the photo upload intent, if a photo is attached.
+    growerCropId:
+      type: string
+      format: uuid
+      description: |-
+        Optional. Links the note to one of your own crops so it appears in
+        that crop's history. Omit it for a garden-wide note.
 
 JournalEntry:
   type: object
   title: JournalEntry
+  properties:
+    growerCropId:
+      type: string
+      format: uuid
+      nullable: true
+      description: |-
+        The crop this entry is recorded against, or null for garden-wide
+        entries. Set only from an explicit link, never from names.
+
+CropJournalResponse:
+  type: object
+  title: CropJournalResponse
+  # Mirrors CropHistoryResponse in handlers/journal.rs.
+  required: [growerCropId, entries]
+  properties:
+    growerCropId:
+      type: string
+      format: uuid
+    entries:
+      type: array
+      items:
+        $ref: '#/JournalEntry'
 
 PhotoUploadIntent:
   type: object

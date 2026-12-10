@@ -1,0 +1,32 @@
+$kind: http-request
+name: Replay Crop-Linked Care Completion
+description: Retrying the completion key records one care entry, not two.
+method: PUT
+url: '{{baseUrl}}/reminders/:reminderId'
+order: 7500
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{careCompletionKey}}'
+pathVariables:
+  - key: reminderId
+    value: '{{careReminderId}}'
+body:
+  type: json
+  content: |-
+    {
+      "status": "completed"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Replay returns the same completion", function () {
+          pm.expect(pm.response.json().lastRunAt).to.eql(pm.collectionVariables.get("careCompletionLastRunAt"));
+      });

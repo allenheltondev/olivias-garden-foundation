@@ -1,0 +1,22 @@
+$kind: http-request
+name: Unlinked Note Stays In Garden Journal
+description: After its crop is deleted, the note remains in the garden-wide journal with no crop link.
+method: GET
+url: '{{baseUrl}}/journal?season=2026'
+order: 8200
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Note survives crop deletion as a garden-wide entry", function () {
+          const entry = pm.response.json().entries
+              .find((item) => item.id === pm.collectionVariables.get("journalCropEntryId"));
+          pm.expect(entry, "unlinked note").to.be.an("object");
+          pm.expect(entry.growerCropId).to.eql(null);
+      });

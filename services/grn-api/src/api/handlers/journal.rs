@@ -21,6 +21,24 @@ const JOURNAL_PHOTO_PREFIX: &str = "journal-photos";
 const MAX_PHOTO_BYTES: u64 = 5 * 1024 * 1024;
 const PHOTO_URL_EXPIRES_SECONDS: u64 = 900;
 const ALLOWED_PHOTO_CONTENT_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
+/// Upper bound per source table for one crop-scoped history read.
+const CROP_HISTORY_SOURCE_LIMIT: i64 = 200;
+const CROP_NOT_OWNED_MESSAGE: &str = "growerCropId does not reference one of your crops";
+
+/// The crop ownership check runs inside the insert, so a crop owned by someone
+/// else (or deleted concurrently) can never be linked to a note.
+const CREATE_NOTE_SQL: &str = "
+    insert into garden_journal_notes
+      (id, user_id, occurred_on, title, body, photo_key, grower_crop_id)
+    select $1::uuid, $2::uuid, $3::date, $4::text, $5::text, $6::text, $7::uuid
+     where $7::uuid is null
+        or exists (
+             select 1 from grower_crop_library
+              where id = $7::uuid and user_id = $2::uuid
+           )
+    on conflict (id) do nothing
+    returning id, occurred_on, title, body, photo_key, grower_crop_id, created_at
+";
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +54,9 @@ pub struct JournalEntry {
     pub is_private: bool,
     pub manual: bool,
     pub photo_url: Option<String>,
+    /// Explicit crop association recorded on the source row. `None` means the
+    /// entry is garden-wide; it is never inferred from names or titles.
+    pub grower_crop_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,6 +82,13 @@ pub struct JournalResponse {
     pub summary: JournalSummary,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CropHistoryResponse {
+    pub grower_crop_id: String,
+    pub entries: Vec<JournalEntry>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateNoteRequest {
@@ -70,6 +98,10 @@ pub struct CreateNoteRequest {
     pub body: Option<String>,
     #[serde(default)]
     pub photo_key: Option<String>,
+    /// Optional link to one of the caller's own crops. Omitted by older
+    /// clients, which keeps the note garden-wide.
+    #[serde(default)]
+    pub grower_crop_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,6 +134,7 @@ struct NormalizedNote {
     title: String,
     body: Option<String>,
     photo_key: Option<String>,
+    grower_crop_id: Option<Uuid>,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -167,7 +200,8 @@ pub async fn list_journal(
     let reminder_rows = client
         .query(
             "
-            select c.id, c.reminder_id, c.completed_at, r.title, r.reminder_type
+            select c.id, c.reminder_id, c.completed_at, c.grower_crop_id,
+                   r.title, r.reminder_type
               from reminder_completions c
               inner join reminder_rules r on r.id = c.reminder_id
              where c.user_id = $1
@@ -207,7 +241,7 @@ pub async fn list_journal(
     let note_rows = client
         .query(
             "
-            select id, occurred_on, title, body, photo_key, created_at
+            select id, occurred_on, title, body, photo_key, grower_crop_id, created_at
               from garden_journal_notes
              where user_id = $1
                and occurred_on >= $2
@@ -257,13 +291,7 @@ pub async fn create_note(
 
     let inserted = client
         .query_opt(
-            "
-            insert into garden_journal_notes
-              (id, user_id, occurred_on, title, body, photo_key)
-            values ($1, $2, $3, $4, $5, $6)
-            on conflict (id) do nothing
-            returning id, occurred_on, title, body, photo_key, created_at
-            ",
+            CREATE_NOTE_SQL,
             &[
                 &note_id,
                 &user_id,
@@ -271,6 +299,7 @@ pub async fn create_note(
                 &normalized.title,
                 &normalized.body,
                 &normalized.photo_key,
+                &normalized.grower_crop_id,
             ],
         )
         .await
@@ -282,17 +311,29 @@ pub async fn create_note(
         let existing = client
             .query_opt(
                 "
-                select id, occurred_on, title, body, photo_key, created_at
+                select id, occurred_on, title, body, photo_key, grower_crop_id, created_at,
+                       deleted_at is not null as is_deleted
                   from garden_journal_notes
-                 where id = $1 and user_id = $2 and deleted_at is null
+                 where id = $1 and user_id = $2
                 ",
                 &[&note_id, &user_id],
             )
             .await
             .map_err(|event| db_error(&event))?;
         let Some(row) = existing else {
+            if normalized.grower_crop_id.is_some() {
+                warn!(
+                    correlation_id = correlation_id,
+                    user_id = %user_id,
+                    "Rejected journal note linked to a crop the grower does not own"
+                );
+                return error_response(400, CROP_NOT_OWNED_MESSAGE);
+            }
             return error_response(409, "Idempotency key collision with another journal note");
         };
+        if row.get::<_, bool>("is_deleted") {
+            return error_response(409, "Idempotency key collision with another journal note");
+        }
         if !note_matches(&row, &normalized) {
             return error_response(
                 409,
@@ -302,14 +343,23 @@ pub async fn create_note(
         (row, false)
     };
 
+    let grower_crop_id = row.get::<_, Option<Uuid>>("grower_crop_id");
     if is_new {
-        emit_note_event_best_effort("journal.note.created", note_id, user_id, correlation_id).await;
+        emit_note_event_best_effort(
+            "journal.note.created",
+            note_id,
+            user_id,
+            grower_crop_id,
+            correlation_id,
+        )
+        .await;
     }
     let entry = note_entry_with_url(&row, user_id).await;
     info!(
         correlation_id = correlation_id,
         user_id = %user_id,
         note_id = %note_id,
+        grower_crop_id = ?grower_crop_id,
         idempotency_replay = !is_new,
         "Saved private garden journal note"
     );
@@ -332,7 +382,7 @@ pub async fn delete_note(
             update garden_journal_notes
                set deleted_at = now(), updated_at = now()
              where id = $1 and user_id = $2 and deleted_at is null
-            returning photo_key
+            returning photo_key, grower_crop_id
             ",
             &[&note_id, &user_id],
         )
@@ -345,11 +395,20 @@ pub async fn delete_note(
     if let Some(photo_key) = row.get::<_, Option<String>>("photo_key") {
         delete_photo_best_effort(&photo_key, correlation_id).await;
     }
-    emit_note_event_best_effort("journal.note.deleted", note_id, user_id, correlation_id).await;
+    let grower_crop_id = row.get::<_, Option<Uuid>>("grower_crop_id");
+    emit_note_event_best_effort(
+        "journal.note.deleted",
+        note_id,
+        user_id,
+        grower_crop_id,
+        correlation_id,
+    )
+    .await;
     info!(
         correlation_id = correlation_id,
         user_id = %user_id,
         note_id = %note_id,
+        grower_crop_id = ?grower_crop_id,
         "Deleted private garden journal note"
     );
 
@@ -357,6 +416,111 @@ pub async fn delete_note(
         .status(204)
         .body(Body::Empty)
         .map_err(|event| lambda_http::Error::from(event.to_string()))
+}
+
+/// Crop-scoped history: the crop's own milestones and harvests, care reminder
+/// completions recorded against the crop, and journal notes/photos explicitly
+/// linked to it. Garden-wide entries are never included, and nothing is
+/// matched by name.
+#[allow(clippy::too_many_lines)]
+pub async fn list_crop_history(
+    request: &Request,
+    correlation_id: &str,
+    crop_library_id: &str,
+) -> Result<Response<Body>, lambda_http::Error> {
+    let user_id = authenticated_grower_id(request).await?;
+    let Ok(crop_id) = Uuid::parse_str(crop_library_id) else {
+        return error_response(400, "growerCropId must be a valid UUID");
+    };
+    let client = db::connect().await?;
+
+    let crop_row = client
+        .query_opt(
+            "
+            select g.id, g.crop_name, g.nickname, g.bed_id, b.name as bed_name,
+                   g.planting_date, g.created_at
+              from grower_crop_library g
+              left join garden_beds b on b.id = g.bed_id and b.user_id = g.user_id
+             where g.id = $1 and g.user_id = $2
+            ",
+            &[&crop_id, &user_id],
+        )
+        .await
+        .map_err(|event| db_error(&event))?;
+    let Some(crop_row) = crop_row else {
+        return error_response(404, "Grower crop record not found");
+    };
+    let mut entries = vec![crop_entry(&crop_row)];
+
+    let harvest_rows = client
+        .query(
+            "
+            select h.id, h.grower_crop_id, h.harvested_on, h.created_at,
+                   g.crop_name, g.nickname
+              from crop_harvests h
+              inner join grower_crop_library g on g.id = h.grower_crop_id
+             where h.user_id = $1
+               and h.grower_crop_id = $2
+             order by h.harvested_on desc, h.id desc
+             limit $3
+            ",
+            &[&user_id, &crop_id, &CROP_HISTORY_SOURCE_LIMIT],
+        )
+        .await
+        .map_err(|event| db_error(&event))?;
+    entries.extend(harvest_rows.iter().map(harvest_entry));
+
+    let reminder_rows = client
+        .query(
+            "
+            select c.id, c.reminder_id, c.completed_at, c.grower_crop_id,
+                   r.title, r.reminder_type
+              from reminder_completions c
+              inner join reminder_rules r on r.id = c.reminder_id
+             where c.user_id = $1
+               and c.grower_crop_id = $2
+             order by c.completed_at desc, c.id desc
+             limit $3
+            ",
+            &[&user_id, &crop_id, &CROP_HISTORY_SOURCE_LIMIT],
+        )
+        .await
+        .map_err(|event| db_error(&event))?;
+    entries.extend(reminder_rows.iter().map(reminder_entry));
+
+    let note_rows = client
+        .query(
+            "
+            select id, occurred_on, title, body, photo_key, grower_crop_id, created_at
+              from garden_journal_notes
+             where user_id = $1
+               and grower_crop_id = $2
+               and deleted_at is null
+             order by occurred_on desc, id desc
+             limit $3
+            ",
+            &[&user_id, &crop_id, &CROP_HISTORY_SOURCE_LIMIT],
+        )
+        .await
+        .map_err(|event| db_error(&event))?;
+    entries.extend(note_entries_with_urls(&note_rows, user_id).await);
+
+    let entries = dedupe_and_sort(entries);
+    info!(
+        correlation_id = correlation_id,
+        user_id = %user_id,
+        grower_crop_id = %crop_id,
+        entry_count = entries.len(),
+        "Built private crop history from crop-linked records"
+    );
+
+    json_response(
+        200,
+        &CropHistoryResponse {
+            grower_crop_id: crop_id.to_string(),
+            entries,
+        },
+    )
 }
 
 pub async fn create_photo_upload_url(
@@ -454,6 +618,7 @@ fn crop_entry(row: &Row) -> JournalEntry {
         is_private: true,
         manual: false,
         photo_url: None,
+        grower_crop_id: Some(crop_id),
     }
 }
 
@@ -474,6 +639,7 @@ fn bed_entry(row: &Row) -> JournalEntry {
         is_private: true,
         manual: false,
         photo_url: None,
+        grower_crop_id: None,
     }
 }
 
@@ -498,6 +664,7 @@ fn harvest_entry(row: &Row) -> JournalEntry {
         is_private: true,
         manual: false,
         photo_url: None,
+        grower_crop_id: Some(crop_id),
     }
 }
 
@@ -521,6 +688,9 @@ fn reminder_entry(row: &Row) -> JournalEntry {
         is_private: true,
         manual: false,
         photo_url: None,
+        grower_crop_id: row
+            .get::<_, Option<Uuid>>("grower_crop_id")
+            .map(|id| id.to_string()),
     }
 }
 
@@ -549,6 +719,7 @@ fn share_entry(row: &Row, user_id: Uuid) -> JournalEntry {
         is_private: true,
         manual: false,
         photo_url: None,
+        grower_crop_id: None,
     }
 }
 
@@ -587,6 +758,9 @@ async fn note_entry_with_url(row: &Row, user_id: Uuid) -> JournalEntry {
         is_private: true,
         manual: true,
         photo_url,
+        grower_crop_id: row
+            .get::<_, Option<Uuid>>("grower_crop_id")
+            .map(|id| id.to_string()),
     }
 }
 
@@ -716,12 +890,25 @@ fn normalize_note(
     if let Some(key) = photo_key.as_deref() {
         validate_photo_key(key, user_id)?;
     }
+    let grower_crop_id = parse_optional_crop_id(payload.grower_crop_id.as_deref())?;
     Ok(NormalizedNote {
         occurred_on,
         title,
         body,
         photo_key,
+        grower_crop_id,
     })
+}
+
+/// Absent or blank means "garden-wide"; anything else must be a UUID. Whether
+/// the crop belongs to the caller is checked at write time.
+fn parse_optional_crop_id(value: Option<&str>) -> Result<Option<Uuid>, lambda_http::Error> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    Uuid::parse_str(value)
+        .map(Some)
+        .map_err(|_| lambda_http::Error::from("growerCropId must be a valid UUID"))
 }
 
 fn validate_photo_key(photo_key: &str, user_id: Uuid) -> Result<(), lambda_http::Error> {
@@ -739,6 +926,16 @@ fn note_matches(row: &Row, normalized: &NormalizedNote) -> bool {
         && row.get::<_, String>("title") == normalized.title
         && row.get::<_, Option<String>>("body") == normalized.body
         && row.get::<_, Option<String>>("photo_key") == normalized.photo_key
+        && crop_matches(
+            row.get::<_, Option<Uuid>>("grower_crop_id"),
+            normalized.grower_crop_id,
+        )
+}
+
+/// A crop deletion unlinks the note (stored crop becomes null), so a replay that
+/// still supplies the original crop must keep matching.
+fn crop_matches(stored: Option<Uuid>, requested: Option<Uuid>) -> bool {
+    stored == requested || (stored.is_none() && requested.is_some())
 }
 
 fn parse_season(query: Option<&str>) -> Result<i32, lambda_http::Error> {
@@ -805,9 +1002,12 @@ async fn emit_note_event_best_effort(
     detail_type: &str,
     note_id: Uuid,
     user_id: Uuid,
+    grower_crop_id: Option<Uuid>,
     correlation_id: &str,
 ) {
-    if let Err(event) = emit_note_event(detail_type, note_id, user_id, correlation_id).await {
+    if let Err(event) =
+        emit_note_event(detail_type, note_id, user_id, grower_crop_id, correlation_id).await
+    {
         error!(
             correlation_id = correlation_id,
             note_id = %note_id,
@@ -822,15 +1022,11 @@ async fn emit_note_event(
     detail_type: &str,
     note_id: Uuid,
     user_id: Uuid,
+    grower_crop_id: Option<Uuid>,
     correlation_id: &str,
 ) -> Result<(), lambda_http::Error> {
     let event_bus_name = env::var("EVENT_BUS_NAME").unwrap_or_else(|_| "default".to_string());
-    let detail = serde_json::json!({
-        "noteId": note_id,
-        "userId": user_id,
-        "correlationId": correlation_id,
-        "occurredAt": Utc::now().to_rfc3339(),
-    });
+    let detail = note_event_detail(note_id, user_id, grower_crop_id, correlation_id);
     let config = aws_config::defaults(BehaviorVersion::latest()).load().await;
     let events = aws_sdk_eventbridge::Client::new(&config);
     let entry = PutEventsRequestEntry::builder()
@@ -853,6 +1049,21 @@ async fn emit_note_event(
         ));
     }
     Ok(())
+}
+
+fn note_event_detail(
+    note_id: Uuid,
+    user_id: Uuid,
+    grower_crop_id: Option<Uuid>,
+    correlation_id: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "noteId": note_id,
+        "userId": user_id,
+        "growerCropId": grower_crop_id,
+        "correlationId": correlation_id,
+        "occurredAt": Utc::now().to_rfc3339(),
+    })
 }
 
 fn display_name(nickname: Option<String>, crop_name: String) -> String {
@@ -895,6 +1106,16 @@ fn db_error(event: &tokio_postgres::Error) -> lambda_http::Error {
 mod tests {
     use super::*;
 
+    #[test]
+    fn crop_matches_tolerates_unlinked_stored_crop() {
+        let crop = Some(Uuid::nil());
+        assert!(crop_matches(crop, crop));
+        assert!(crop_matches(None, None));
+        assert!(crop_matches(None, crop));
+        assert!(!crop_matches(crop, None));
+        assert!(!crop_matches(crop, Some(Uuid::from_u128(1))));
+    }
+
     fn entry(id: &str, kind: &str, occurred_at: &str) -> JournalEntry {
         JournalEntry {
             id: id.to_string(),
@@ -908,6 +1129,7 @@ mod tests {
             is_private: true,
             manual: false,
             photo_url: None,
+            grower_crop_id: None,
         }
     }
 
@@ -933,10 +1155,82 @@ mod tests {
             title: "First tomato".to_string(),
             body: Some("Spotted the first ripe fruit.".to_string()),
             photo_key: Some(format!("journal-photos/{user}/photo")),
+            grower_crop_id: None,
         };
         assert!(normalize_note(&valid, user).is_ok());
         let wrong_user = Uuid::new_v4();
         assert!(normalize_note(&valid, wrong_user).is_err());
+    }
+
+    #[test]
+    fn old_client_note_payload_without_crop_stays_garden_wide() {
+        let user = Uuid::new_v4();
+        let payload: CreateNoteRequest =
+            serde_json::from_str(r#"{"occurredOn":"2026-07-15","title":"Rain"}"#).unwrap();
+        let normalized = normalize_note(&payload, user).unwrap();
+        assert_eq!(normalized.grower_crop_id, None);
+    }
+
+    #[test]
+    fn note_crop_link_is_parsed_and_validated() {
+        let user = Uuid::new_v4();
+        let crop = Uuid::new_v4();
+        let payload: CreateNoteRequest = serde_json::from_value(serde_json::json!({
+            "occurredOn": "2026-07-15",
+            "title": "First pods",
+            "growerCropId": format!(" {crop} "),
+        }))
+        .unwrap();
+        let linked = normalize_note(&payload, user).unwrap();
+        assert_eq!(linked.grower_crop_id, Some(crop));
+
+        let blank = CreateNoteRequest {
+            grower_crop_id: Some("   ".to_string()),
+            ..payload
+        };
+        assert_eq!(normalize_note(&blank, user).unwrap().grower_crop_id, None);
+
+        let invalid = CreateNoteRequest {
+            grower_crop_id: Some("tomatoes".to_string()),
+            ..blank
+        };
+        let error = normalize_note(&invalid, user).unwrap_err().to_string();
+        assert!(error.contains("growerCropId must be a valid UUID"));
+    }
+
+    #[test]
+    fn journal_entries_expose_an_explicit_crop_association() {
+        let bed = entry("bed:1:created", "garden", "2026-06-01");
+        let garden_wide = serde_json::to_value(bed).unwrap();
+        assert!(garden_wide["growerCropId"].is_null());
+
+        let crop = Uuid::new_v4().to_string();
+        let linked = JournalEntry {
+            grower_crop_id: Some(crop.clone()),
+            ..entry("note:1", "note", "2026-06-02")
+        };
+        let json = serde_json::to_value(linked).unwrap();
+        assert_eq!(json["growerCropId"], crop);
+    }
+
+    #[test]
+    fn note_events_carry_the_correlation_id_and_crop_link() {
+        let note = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let crop = Uuid::new_v4();
+        let linked = note_event_detail(note, user, Some(crop), "corr-123");
+        assert_eq!(linked["correlationId"], "corr-123");
+        assert_eq!(linked["growerCropId"], crop.to_string());
+        let garden_wide = note_event_detail(note, user, None, "corr-456");
+        assert!(garden_wide["growerCropId"].is_null());
+        assert_eq!(garden_wide["correlationId"], "corr-456");
+    }
+
+    #[test]
+    fn note_writes_check_crop_ownership_in_the_insert() {
+        assert!(CREATE_NOTE_SQL.contains("$7::uuid is null"));
+        assert!(CREATE_NOTE_SQL.contains("where id = $7::uuid and user_id = $2::uuid"));
+        assert!(CREATE_NOTE_SQL.contains("on conflict (id) do nothing"));
     }
 
     #[test]

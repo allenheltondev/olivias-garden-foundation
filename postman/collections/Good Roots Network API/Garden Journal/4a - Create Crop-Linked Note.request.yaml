@@ -1,0 +1,48 @@
+$kind: http-request
+name: Create Crop-Linked Journal Note
+description: Create a dated observation explicitly linked to one of the grower's own crops.
+method: POST
+url: '{{baseUrl}}/journal/notes'
+order: 4100
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{journalCropNoteKey}}'
+  - key: X-Correlation-Id
+    value: '{{journalCropNoteCorrelationId}}'
+body:
+  type: json
+  content: |-
+    {
+      "occurredOn": "2026-07-15",
+      "title": "First okra pods",
+      "body": "Crop-linked contract-test observation.",
+      "growerCropId": "{{journalCropId}}"
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const suffix = Date.now().toString();
+      pm.collectionVariables.set("journalCropNoteKey", `journal-crop-contract-${suffix}`);
+      pm.collectionVariables.set("journalCropNoteCorrelationId", `journal-crop-contract-${suffix}`);
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test("Note carries the explicit crop association", function () {
+          const entry = pm.response.json();
+          pm.expect(entry).to.include({ kind: "note", manual: true, isPrivate: true });
+          pm.expect(entry).to.have.property("growerCropId", pm.collectionVariables.get("journalCropId"));
+          pm.collectionVariables.set("journalCropNoteId", entry.sourceId);
+          pm.collectionVariables.set("journalCropEntryId", entry.id);
+      });
+      pm.test("Caller correlation ID is preserved", function () {
+          pm.expect(pm.response.headers.get("X-Correlation-Id"))
+              .to.eql(pm.collectionVariables.get("journalCropNoteCorrelationId"));
+      });

@@ -1,0 +1,20 @@
+$kind: http-request
+name: Delete Unlinked Journal Note
+description: Clean up the note that was unlinked when its crop was deleted.
+method: DELETE
+url: '{{baseUrl}}/journal/notes/:noteId'
+order: 8300
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+pathVariables:
+  - key: noteId
+    value: '{{journalCropNoteId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 204", function () {
+          pm.response.to.have.status(204);
+      });
+      pm.collectionVariables.unset("journalCropId");

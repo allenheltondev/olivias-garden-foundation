@@ -78,6 +78,8 @@ paths:
     $ref: 'openapi/paths/crop-library.yaml#/~1crops~1{cropLibraryId}~1harvests'
   /crops/{cropLibraryId}/harvests/{harvestId}:
     $ref: 'openapi/paths/crop-library.yaml#/~1crops~1{cropLibraryId}~1harvests~1{harvestId}'
+  /crops/{cropLibraryId}/journal:
+    $ref: 'openapi/paths/journal.yaml#/~1crops~1{cropLibraryId}~1journal'
   /beds:
     $ref: 'openapi/paths/garden.yaml#/~1beds'
   /beds/{bedId}:
