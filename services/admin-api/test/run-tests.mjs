@@ -947,6 +947,67 @@ async function testNewsletterRoutesAreNotCached() {
   }
 }
 
+const testNewsletterRejectsUnexpectedShapes = withNewsletterEnv(async () => {
+  const unexpected = /Newsletter service request failed \(unexpected response\)/;
+
+  // List: a valid empty array is an empty list; an absent array is an error.
+  const emptyList = await listNewsletterSubscribers(adminEvent, { fetchImpl: async () => jsonReply(200, { subscribers: [], total: 0 }) });
+  assert.deepEqual(emptyList, { subscribers: [], total: 0 });
+  for (const body of [{}, { items: [] }, { subscribers: null }, [], null]) {
+    await assert.rejects(() => listNewsletterSubscribers(adminEvent, { fetchImpl: async () => jsonReply(200, body) }), unexpected);
+  }
+  assert.equal(mapApiError(new Error('Newsletter service request failed (unexpected response)'), 'c-1').statusCode, 502);
+
+  // Detail: a 200 without an email is malformed, not "not found".
+  await assert.rejects(
+    () => getNewsletterSubscriber(adminEvent, 'a@example.com', { fetchImpl: async () => jsonReply(200, { firstName: 'A' }) }),
+    unexpected
+  );
+
+  const overviewWith = (bodies) => getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, bodies.count ?? { totalSubscribers: 5 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, bodies.growth ?? { points: [{ issueNumber: 3, subscribers: 5 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, bodies.engagement ?? { issues: [], aggregates: {} });
+      if (url.includes('/subscribers/health')) return jsonReply(200, bodies.health ?? { bootstrap: true });
+      throw new Error(`unexpected url ${url}`);
+    }
+  });
+
+  // Absent arrays mark the section unavailable rather than an empty history.
+  const badGrowth = await overviewWith({ growth: { summary: {} } });
+  assert.equal(badGrowth.growth, null);
+  assert.ok(badGrowth.unavailable.includes('growth'));
+
+  const badEngagement = await overviewWith({ engagement: { aggregates: {} } });
+  assert.equal(badEngagement.engagement, null);
+  assert.ok(badEngagement.unavailable.includes('engagement'));
+
+  // Both issue shapes broken: latest issue is unknown, so health is unavailable too.
+  const bothBad = await overviewWith({ growth: {}, engagement: {} });
+  assert.deepEqual(bothBad.unavailable, ['growth', 'engagement', 'health']);
+  assert.equal(bothBad.totalSubscribers, 5);
+
+  const badCount = await overviewWith({ count: { total: 5 } });
+  assert.equal(badCount.totalSubscribers, null);
+  assert.deepEqual(badCount.unavailable, ['totalSubscribers']);
+
+  // Health: a successful response without cohorts or bootstrap is unavailable, not empty.
+  for (const health of [{}, { cohorts: {} }, { cohorts: { highlyEngaged: { count: 1 } } }, { bootstrap: false }]) {
+    const result = await overviewWith({ health });
+    assert.equal(result.health, null);
+    assert.deepEqual(result.unavailable, ['health']);
+  }
+  const validHealth = await overviewWith({
+    health: { cohorts: { highlyEngaged: { count: 1, percentage: 50 }, occasional: { count: 1, percentage: 50 }, dormant: { count: 0, percentage: 0 }, total: 2 } }
+  });
+  assert.equal(validHealth.health.total, 2);
+  assert.deepEqual(validHealth.unavailable, []);
+
+  // Every section malformed is the same as every section failing.
+  await assert.rejects(() => overviewWith({ count: {}, growth: {}, engagement: {} }), /Newsletter service request failed/);
+});
+
 await testAuthorizer();
 testNewsletterNormalizers();
 await testNewsletterRequiresAdminAndConfig();
@@ -954,6 +1015,7 @@ await testNewsletterListAndDetail();
 await testNewsletterOverview();
 await testNewsletterDeadlinesAndSanitizedErrors();
 await testNewsletterRoutesAreNotCached();
+await testNewsletterRejectsUnexpectedShapes();
 testSiteAnnouncementValidation();
 await testSaveSiteAnnouncementRequiresAdmin();
 testImpactHelpers();

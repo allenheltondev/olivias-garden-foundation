@@ -118,6 +118,40 @@ async function newsletterGet(path, { correlationId, fetchImpl = fetch, timeoutMs
   return withDeadline(work, timeoutMs, controller);
 }
 
+// A 200 with the wrong shape is a broken contract, not empty data. These
+// checks run before normalizing so a changed upstream response surfaces as
+// unavailable (or a 502) instead of a list that silently reads as zero.
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function expectShape(valid) {
+  return (payload) => {
+    if (!valid(payload)) {
+      throw upstreamFailure('unexpected response');
+    }
+    return payload;
+  };
+}
+
+const isCohort = (value) => isObject(value) && Number.isFinite(Number(value.count));
+
+export const expectSubscriberList = expectShape((p) => isObject(p) && Array.isArray(p.subscribers));
+export const expectSubscriberDetail = expectShape((p) => isObject(p) && typeof p.email === 'string' && p.email.trim() !== '');
+export const expectSubscriberCount = expectShape(
+  (p) => isObject(p) && p.totalSubscribers !== null && p.totalSubscribers !== '' && Number.isFinite(Number(p.totalSubscribers))
+);
+export const expectGrowth = expectShape((p) => isObject(p) && Array.isArray(p.points));
+export const expectEngagement = expectShape((p) => isObject(p) && Array.isArray(p.issues));
+export const expectHealth = expectShape(
+  (p) => isObject(p) && (p.bootstrap === true || (
+    isObject(p.cohorts)
+    && isCohort(p.cohorts.highlyEngaged)
+    && isCohort(p.cohorts.occasional)
+    && isCohort(p.cohorts.dormant)
+  ))
+);
+
 export function normalizeSubscriberSummary(raw) {
   const email = toText(raw?.email);
   if (!email) return null;
@@ -170,7 +204,7 @@ function byAddedAtDesc(a, b) {
 
 export async function listNewsletterSubscribers(event, options = {}) {
   requireAdmin(extractAuthContext(event));
-  const payload = await newsletterGet('/subscribers', options);
+  const payload = expectSubscriberList(await newsletterGet('/subscribers', options));
   const subscribers = (Array.isArray(payload?.subscribers) ? payload.subscribers : [])
     .map(normalizeSubscriberSummary)
     .filter(Boolean)
@@ -185,7 +219,7 @@ export async function getNewsletterSubscriber(event, email, options = {}) {
     throw new Error('email must be a valid email address');
   }
   const payload = await newsletterGet(`/subscribers/${encodeURIComponent(normalized)}`, options);
-  return normalizeSubscriberDetail(payload);
+  return normalizeSubscriberDetail(expectSubscriberDetail(payload));
 }
 
 export function normalizeGrowth(raw) {
@@ -288,9 +322,9 @@ export async function getNewsletterOverview(
   const requestTimeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const unavailable = [];
   const [countResult, growthResult, engagementResult] = await Promise.allSettled([
-    newsletterGet('/subscribers/count', { ...options, timeoutMs: requestTimeoutMs }),
-    newsletterGet(`/subscribers/trends?issueCount=${GROWTH_ISSUE_COUNT}`, { ...options, timeoutMs: requestTimeoutMs }),
-    newsletterGet(`/issues/trends?issueCount=${ENGAGEMENT_ISSUE_COUNT}`, { ...options, timeoutMs: requestTimeoutMs })
+    newsletterGet('/subscribers/count', { ...options, timeoutMs: requestTimeoutMs }).then(expectSubscriberCount),
+    newsletterGet(`/subscribers/trends?issueCount=${GROWTH_ISSUE_COUNT}`, { ...options, timeoutMs: requestTimeoutMs }).then(expectGrowth),
+    newsletterGet(`/issues/trends?issueCount=${ENGAGEMENT_ISSUE_COUNT}`, { ...options, timeoutMs: requestTimeoutMs }).then(expectEngagement)
   ]);
 
   const countPayload = settledValue(countResult, 'totalSubscribers', unavailable, logger);
@@ -317,6 +351,7 @@ export async function getNewsletterOverview(
     } else {
       const [healthResult] = await Promise.allSettled([
         newsletterGet(`/subscribers/health?latestIssueNumber=${latestIssueNumber}`, { ...options, timeoutMs: healthTimeoutMs })
+          .then(expectHealth)
       ]);
       const healthPayload = settledValue(healthResult, 'health', unavailable, logger);
       health = healthPayload ? normalizeHealth(healthPayload) : null;
