@@ -927,9 +927,11 @@ jobs:
           if [ -n "$STRIPE_SECRET_KEY" ]; then
             PARAM_OVERRIDES+=("StripeSecretKey=$STRIPE_SECRET_KEY")
           fi
-          # Newsletter views in the admin console are read-only and stay
-          # dark (503 "not configured") until the API key secret exists.
-          if [ -n "$NEWSLETTER_API_KEY" ]; then
+          # Newsletter views in the admin console read the production
+          # newsletter tenant, so only prod gets the key. Staging (and PR
+          # staging, which never passes it) shows "not connected" instead of
+          # exposing real subscriber data in a shared environment.
+          if [ "${{ env.ENVIRONMENT }}" = "prod" ] && [ -n "$NEWSLETTER_API_KEY" ]; then
             PARAM_OVERRIDES+=("NewsletterApiKey=$NEWSLETTER_API_KEY")
           fi
           # Deploy the BUILT template (esbuild output) — --template-file

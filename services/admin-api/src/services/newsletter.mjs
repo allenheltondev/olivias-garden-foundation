@@ -50,34 +50,72 @@ export class NewsletterUpstreamError extends Error {
   }
 }
 
-async function newsletterGet(path, { correlationId, fetchImpl = fetch } = {}) {
-  const { baseUrl, apiKey } = getConfig();
-  let response;
+// The admin Lambda times out at 10s. Each upstream call gets a deadline that
+// covers reading and parsing the body, and the overview keeps its two phases
+// inside a total budget so it can still answer with the sections it has.
+export const REQUEST_TIMEOUT_MS = 3500;
+export const OVERVIEW_BUDGET_MS = 8000;
+const MIN_HEALTH_TIMEOUT_MS = 500;
+
+function upstreamFailure(reason, status = 502) {
+  // Messages stay generic on purpose: they are logged and must never carry
+  // request details such as a subscriber's email address.
+  return new NewsletterUpstreamError(`Newsletter service request failed (${reason})`, status);
+}
+
+async function withDeadline(work, timeoutMs, controller) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(upstreamFailure('timeout', 504));
+    }, timeoutMs);
+  });
   try {
-    response = await fetchImpl(`${baseUrl}${path}`, {
-      method: 'GET',
-      headers: {
-        accept: 'application/json',
-        authorization: apiKey,
-        ...(correlationId ? { 'x-correlation-id': correlationId } : {})
-      }
-    });
-  } catch (error) {
-    throw new NewsletterUpstreamError(
-      `Newsletter service request failed: ${error instanceof Error ? error.message : String(error)}`,
-      0
-    );
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
   }
+}
 
-  if (response.status === 404) {
-    throw new NewsletterUpstreamError('Newsletter subscriber not found', 404);
-  }
+async function newsletterGet(path, { correlationId, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  const { baseUrl, apiKey } = getConfig();
+  const controller = new AbortController();
 
-  if (!response.ok) {
-    throw new NewsletterUpstreamError(`Newsletter service request failed (${response.status})`, response.status);
-  }
+  const work = (async () => {
+    let response;
+    try {
+      response = await fetchImpl(`${baseUrl}${path}`, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          accept: 'application/json',
+          authorization: apiKey,
+          ...(correlationId ? { 'x-correlation-id': correlationId } : {})
+        }
+      });
+    } catch {
+      throw upstreamFailure('network error');
+    }
 
-  return response.json();
+    if (response.status === 404) {
+      throw new NewsletterUpstreamError('Newsletter subscriber not found', 404);
+    }
+
+    if (!response.ok) {
+      throw upstreamFailure(String(response.status));
+    }
+
+    try {
+      return await response.json();
+    } catch {
+      throw upstreamFailure('invalid response');
+    }
+  })();
+  // Keep a late rejection from the abandoned request from going unhandled.
+  work.catch(() => {});
+
+  return withDeadline(work, timeoutMs, controller);
 }
 
 export function normalizeSubscriberSummary(raw) {
@@ -228,7 +266,7 @@ function settledValue(result, section, unavailable, logger) {
   unavailable.push(section);
   logger?.warn?.('Newsletter overview section unavailable', {
     section,
-    error: result.reason instanceof Error ? result.reason.message : String(result.reason)
+    error: result.reason instanceof NewsletterUpstreamError ? result.reason.message : 'Unexpected error'
   });
   return null;
 }
@@ -239,15 +277,20 @@ function settledValue(result, section, unavailable, logger) {
  * or broken upstream endpoint does not blank the whole page; failed sections
  * come back null and are named in `unavailable`.
  */
-export async function getNewsletterOverview(event, { logger, ...options } = {}) {
+export async function getNewsletterOverview(
+  event,
+  { logger, now = () => Date.now(), budgetMs = OVERVIEW_BUDGET_MS, ...options } = {}
+) {
   requireAdmin(extractAuthContext(event));
   getConfig();
 
+  const startedAt = now();
+  const requestTimeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const unavailable = [];
   const [countResult, growthResult, engagementResult] = await Promise.allSettled([
-    newsletterGet('/subscribers/count', options),
-    newsletterGet(`/subscribers/trends?issueCount=${GROWTH_ISSUE_COUNT}`, options),
-    newsletterGet(`/issues/trends?issueCount=${ENGAGEMENT_ISSUE_COUNT}`, options)
+    newsletterGet('/subscribers/count', { ...options, timeoutMs: requestTimeoutMs }),
+    newsletterGet(`/subscribers/trends?issueCount=${GROWTH_ISSUE_COUNT}`, { ...options, timeoutMs: requestTimeoutMs }),
+    newsletterGet(`/issues/trends?issueCount=${ENGAGEMENT_ISSUE_COUNT}`, { ...options, timeoutMs: requestTimeoutMs })
   ]);
 
   const countPayload = settledValue(countResult, 'totalSubscribers', unavailable, logger);
@@ -259,16 +302,29 @@ export async function getNewsletterOverview(event, { logger, ...options } = {}) 
   const latestIssueNumber = latestIssueNumberFrom(growth, engagement);
 
   let health = null;
-  if (latestIssueNumber !== null) {
-    const [healthResult] = await Promise.allSettled([
-      newsletterGet(`/subscribers/health?latestIssueNumber=${latestIssueNumber}`, options)
-    ]);
-    const healthPayload = settledValue(healthResult, 'health', unavailable, logger);
-    health = healthPayload ? normalizeHealth(healthPayload) : null;
+  if (latestIssueNumber === null) {
+    // No issue number to ask about. That only means "nothing sent yet" when
+    // both issue queries answered; otherwise health is unknown, not empty.
+    if (!growth || !engagement) {
+      unavailable.push('health');
+    }
+  } else {
+    const remainingMs = budgetMs - (now() - startedAt);
+    const healthTimeoutMs = Math.min(requestTimeoutMs, remainingMs);
+    if (healthTimeoutMs < Math.min(MIN_HEALTH_TIMEOUT_MS, requestTimeoutMs)) {
+      unavailable.push('health');
+      logger?.warn?.('Newsletter overview section unavailable', { section: 'health', error: 'Overview time budget spent' });
+    } else {
+      const [healthResult] = await Promise.allSettled([
+        newsletterGet(`/subscribers/health?latestIssueNumber=${latestIssueNumber}`, { ...options, timeoutMs: healthTimeoutMs })
+      ]);
+      const healthPayload = settledValue(healthResult, 'health', unavailable, logger);
+      health = healthPayload ? normalizeHealth(healthPayload) : null;
+    }
   }
 
-  if (unavailable.length >= 3 && !countPayload && !growth && !engagement) {
-    throw new NewsletterUpstreamError('Newsletter service request failed', 502);
+  if (!countPayload && !growth && !engagement) {
+    throw upstreamFailure('all sections unavailable');
   }
 
   return {

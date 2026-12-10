@@ -6,6 +6,7 @@ import {
   getNewsletterSubscriber,
   listNewsletterSubscribers,
   type NewsletterOverview,
+  type NewsletterOverviewSection,
   type NewsletterSubscriberDetail,
   type NewsletterSubscriberSummary,
 } from '../api';
@@ -92,7 +93,16 @@ function OverviewSection({ session }: { session: AdminSession }) {
     return <NotConnected />;
   }
 
-  const tileValue = (value: string) => (isLoading ? 'Loading…' : overview ? value : 'Unavailable');
+  // A section the API could not load is "unavailable", never "empty".
+  const isUnavailable = (section: NewsletterOverviewSection) => Boolean(overview?.unavailable.includes(section));
+  const tileValue = (value: string, section: NewsletterOverviewSection) =>
+    isLoading ? 'Loading…' : !overview || isUnavailable(section) ? 'Unavailable' : value;
+  const retry = () => setAttempt((value) => value + 1);
+  const unavailableState = (title: string) => (
+    <EmptyState compact icon="journal" title={title} actions={(
+      <Button variant="secondary" size="sm" onClick={retry}>Try again</Button>
+    )}><p>The newsletter service didn&apos;t answer in time. This isn&apos;t the same as having no data.</p></EmptyState>
+  );
   const growth = overview?.growth ?? null;
   const engagement = overview?.engagement ?? null;
   const health = overview?.health ?? null;
@@ -104,33 +114,35 @@ function OverviewSection({ session }: { session: AdminSession }) {
       {error ? (
         <FormFeedback tone="error">
           {error}{' '}
-          <Button variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)}>Try again</Button>
+          <Button variant="secondary" size="sm" onClick={retry}>Try again</Button>
         </FormFeedback>
       ) : null}
       {overview && overview.unavailable.length > 0 ? (
-        <FormFeedback tone="info">Some newsletter stats couldn&apos;t be loaded right now. What&apos;s shown is current.</FormFeedback>
+        <FormFeedback tone="info">
+          Some newsletter stats couldn&apos;t be loaded right now. Anything marked unavailable may not be zero.
+        </FormFeedback>
       ) : null}
 
       <div className="admin-finance__totals" aria-busy={isLoading}>
         <Card className="admin-finance__tile">
           <p className="admin-finance__tile-label">Subscribers</p>
-          <p className="admin-finance__tile-value">{tileValue(formatCount(overview?.totalSubscribers))}</p>
+          <p className="admin-finance__tile-value">{tileValue(formatCount(overview?.totalSubscribers), 'totalSubscribers')}</p>
         </Card>
         <Card className="admin-finance__tile">
           <p className="admin-finance__tile-label">
             Growth{growth && growth.points.length > 1 ? ` over ${growth.points.length} issues` : ''}
           </p>
           <p className="admin-finance__tile-value">
-            {tileValue(growth && growth.points.length > 1 ? formatSignedCount(growth.netChange) : '—')}
+            {tileValue(growth && growth.points.length > 1 ? formatSignedCount(growth.netChange) : '—', 'growth')}
           </p>
         </Card>
         <Card className="admin-finance__tile">
           <p className="admin-finance__tile-label">Average open rate</p>
-          <p className="admin-finance__tile-value">{tileValue(formatRate(engagement?.avgOpenRate))}</p>
+          <p className="admin-finance__tile-value">{tileValue(formatRate(engagement?.avgOpenRate), 'engagement')}</p>
         </Card>
         <Card className="admin-finance__tile">
           <p className="admin-finance__tile-label">Average click rate</p>
-          <p className="admin-finance__tile-value">{tileValue(formatRate(engagement?.avgClickRate))}</p>
+          <p className="admin-finance__tile-value">{tileValue(formatRate(engagement?.avgClickRate), 'engagement')}</p>
         </Card>
       </div>
 
@@ -138,7 +150,9 @@ function OverviewSection({ session }: { session: AdminSession }) {
         <div className="admin-newsletter__grid">
           <Card className="admin-finance__chart-card">
             <h2 className="admin-pif__table-title">List size by issue</h2>
-            {growthRows.length < 2 ? (
+            {isUnavailable('growth') ? (
+              unavailableState('List size is unavailable')
+            ) : growthRows.length < 2 ? (
               <EmptyState compact icon="journal" title="Not enough issues yet">
                 <p>List size is recorded each time an issue is sent. The chart appears after the second issue.</p>
               </EmptyState>
@@ -157,7 +171,9 @@ function OverviewSection({ session }: { session: AdminSession }) {
 
           <Card className="admin-finance__chart-card">
             <h2 className="admin-pif__table-title">Audience engagement</h2>
-            {!health ? (
+            {isUnavailable('health') ? (
+              unavailableState('Engagement is unavailable')
+            ) : !health ? (
               <EmptyState compact icon="journal" title="No engagement yet">
                 <p>Once an issue goes out, readers are grouped by how recently they opened or clicked.</p>
               </EmptyState>
@@ -188,7 +204,14 @@ function OverviewSection({ session }: { session: AdminSession }) {
         </div>
       ) : null}
 
-      {!isLoading && overview && recentIssues.length > 0 ? (
+      {!isLoading && overview && isUnavailable('engagement') ? (
+        <Card className="admin-finance__chart-card">
+          <h2 className="admin-pif__table-title">Recent issues</h2>
+          {unavailableState('Issue stats are unavailable')}
+        </Card>
+      ) : null}
+
+      {!isLoading && overview && !isUnavailable('engagement') && recentIssues.length > 0 ? (
         <Card className="admin-finance__chart-card">
           <h2 className="admin-pif__table-title" id="admin-newsletter-issues">Recent issues</h2>
           <div className="admin-table-scroll" role="region" aria-labelledby="admin-newsletter-issues" tabIndex={0}>

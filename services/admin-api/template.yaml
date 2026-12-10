@@ -111,7 +111,9 @@ Resources:
           ResourcePath: "/*"
           HttpMethod: "*"
           LoggingLevel: ERROR
-          DataTraceEnabled: true
+          # Payload tracing would write full requests and responses (including
+          # newsletter subscriber emails and data) to execution logs.
+          DataTraceEnabled: false
 
   SharedApiBasePathMapping:
     Type: AWS::ApiGateway::BasePathMapping

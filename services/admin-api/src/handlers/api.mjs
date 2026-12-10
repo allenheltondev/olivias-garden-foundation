@@ -346,20 +346,26 @@ app.get('/admin/finance/revenue', async ({ event }) => {
   }
 });
 
+// Newsletter responses carry subscriber data; keep them out of browser and
+// intermediary caches.
+function noStore(response) {
+  return { ...response, headers: { ...response.headers, 'cache-control': 'no-store' } };
+}
+
 app.get('/admin/newsletter/overview', async ({ event }) => {
   const correlationId = getCorrelationId(event);
   logRouteHit('GET /admin/newsletter/overview', event);
 
   try {
     const result = await getNewsletterOverview(event, { correlationId, logger });
-    return jsonResponse(200, result, correlationId);
+    return noStore(jsonResponse(200, result, correlationId));
   } catch (error) {
     logger.error('GET /admin/newsletter/overview failed', {
       correlationId,
       error: error instanceof Error ? error.message : String(error),
       errorName: error instanceof Error ? error.name : 'UnknownError'
     });
-    return mapApiError(error, correlationId);
+    return noStore(mapApiError(error, correlationId));
   }
 });
 
@@ -370,14 +376,14 @@ app.get('/admin/newsletter/subscribers', async ({ event }) => {
   try {
     const result = await listNewsletterSubscribers(event, { correlationId });
     logger.debug('GET /admin/newsletter/subscribers result', { itemCount: result.total });
-    return jsonResponse(200, result, correlationId);
+    return noStore(jsonResponse(200, result, correlationId));
   } catch (error) {
     logger.error('GET /admin/newsletter/subscribers failed', {
       correlationId,
       error: error instanceof Error ? error.message : String(error),
       errorName: error instanceof Error ? error.name : 'UnknownError'
     });
-    return mapApiError(error, correlationId);
+    return noStore(mapApiError(error, correlationId));
   }
 });
 
@@ -390,14 +396,14 @@ app.get('/admin/newsletter/subscriber', async ({ event }) => {
   try {
     const email = event?.queryStringParameters?.email;
     const result = await getNewsletterSubscriber(event, email, { correlationId });
-    return jsonResponse(200, result, correlationId);
+    return noStore(jsonResponse(200, result, correlationId));
   } catch (error) {
     logger.error('GET /admin/newsletter/subscriber failed', {
       correlationId,
       error: error instanceof Error ? error.message : String(error),
       errorName: error instanceof Error ? error.name : 'UnknownError'
     });
-    return mapApiError(error, correlationId);
+    return noStore(mapApiError(error, correlationId));
   }
 });
 

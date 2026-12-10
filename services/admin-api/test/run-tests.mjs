@@ -827,11 +827,133 @@ const testNewsletterOverview = withNewsletterEnv(async () => {
   );
 });
 
+const testNewsletterDeadlinesAndSanitizedErrors = withNewsletterEnv(async () => {
+  const stalled = () => new Promise(() => {});
+  const warnings = [];
+  const logger = { warn: (msg, data) => warnings.push({ msg, data }) };
+
+  // One stalled section does not hold up the rest.
+  const started = Date.now();
+  const partial = await getNewsletterOverview(adminEvent, {
+    timeoutMs: 50,
+    logger,
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return stalled();
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [{ issueNumber: 2, subscribers: 9 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, { issues: [{ id: '2', metrics: {} }], aggregates: {} });
+      if (url.includes('/subscribers/health')) return jsonReply(200, { bootstrap: true });
+      throw new Error(`unexpected url ${url}`);
+    }
+  });
+  assert.ok(Date.now() - started < 1000, 'stalled request must be cut off by its deadline');
+  assert.equal(partial.totalSubscribers, null);
+  assert.deepEqual(partial.unavailable, ['totalSubscribers']);
+  assert.deepEqual(partial.health, { bootstrap: true });
+  assert.equal(warnings[0].data.error, 'Newsletter service request failed (timeout)');
+
+  // Health has its own deadline.
+  const slowHealth = await getNewsletterOverview(adminEvent, {
+    timeoutMs: 50,
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 9 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [{ issueNumber: 2, subscribers: 9 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, { issues: [], aggregates: {} });
+      return stalled();
+    }
+  });
+  assert.deepEqual(slowHealth.unavailable, ['health']);
+  assert.equal(slowHealth.totalSubscribers, 9);
+
+  // A spent overview budget skips health instead of risking the Lambda deadline.
+  let clock = 0;
+  const healthCalls = [];
+  const overBudget = await getNewsletterOverview(adminEvent, {
+    now: () => clock,
+    budgetMs: 8000,
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/health')) healthCalls.push(url);
+      clock = 7800;
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 9 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, { points: [{ issueNumber: 2, subscribers: 9 }] });
+      return jsonReply(200, { issues: [], aggregates: {} });
+    }
+  });
+  assert.equal(healthCalls.length, 0);
+  assert.deepEqual(overBudget.unavailable, ['health']);
+
+  // When the issue queries fail, health is unknown rather than empty.
+  const noIssueData = await getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, { totalSubscribers: 9 });
+      return jsonReply(500, {});
+    }
+  });
+  assert.deepEqual(noIssueData.unavailable, ['growth', 'engagement', 'health']);
+  assert.equal(noIssueData.health, null);
+
+  // Network and parse failures are reported without upstream detail.
+  const secretEmail = 'private.person@example.com';
+  await assert.rejects(
+    () => getNewsletterSubscriber(adminEvent, secretEmail, {
+      fetchImpl: async (url) => { throw new Error(`connect ECONNREFUSED while fetching ${url}`); }
+    }),
+    (error) => error.message === 'Newsletter service request failed (network error)' && !error.message.includes(secretEmail)
+  );
+  await assert.rejects(
+    () => listNewsletterSubscribers(adminEvent, {
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } })
+    }),
+    /Newsletter service request failed \(invalid response\)/
+  );
+  await assert.rejects(
+    () => listNewsletterSubscribers(adminEvent, { timeoutMs: 50, fetchImpl: stalled }),
+    /Newsletter service request failed \(timeout\)/
+  );
+  assert.equal(mapApiError(new Error('Newsletter service request failed (timeout)'), 'c-1').statusCode, 502);
+});
+
+async function testNewsletterRoutesAreNotCached() {
+  const { handler } = await import('../src/handlers/api.mjs');
+  delete process.env.NEWSLETTER_DASHBOARD_API_URL;
+  delete process.env.NEWSLETTER_API_KEY;
+  for (const path of ['/admin/newsletter/overview', '/admin/newsletter/subscribers', '/admin/newsletter/subscriber']) {
+    const query = path.endsWith('/subscriber') ? { email: 'a@example.com' } : null;
+    const response = await handler({
+      resource: '/{proxy+}',
+      httpMethod: 'GET',
+      path,
+      headers: {},
+      multiValueHeaders: {},
+      queryStringParameters: query,
+      multiValueQueryStringParameters: query ? { email: [query.email] } : null,
+      pathParameters: { proxy: path.slice(1) },
+      stageVariables: null,
+      body: null,
+      isBase64Encoded: false,
+      requestContext: {
+        accountId: '123456789012',
+        apiId: 'api',
+        stage: 'api',
+        requestId: 'req-1',
+        httpMethod: 'GET',
+        path,
+        resourcePath: '/{proxy+}',
+        identity: { sourceIp: '127.0.0.1' },
+        authorizer: { userId: 'admin-1', isAdmin: 'true' }
+      }
+    }, {});
+    assert.equal(response.statusCode, 503, path);
+    assert.equal(response.headers['cache-control'], 'no-store', path);
+  }
+}
+
 await testAuthorizer();
 testNewsletterNormalizers();
 await testNewsletterRequiresAdminAndConfig();
 await testNewsletterListAndDetail();
 await testNewsletterOverview();
+await testNewsletterDeadlinesAndSanitizedErrors();
+await testNewsletterRoutesAreNotCached();
 testSiteAnnouncementValidation();
 await testSaveSiteAnnouncementRequiresAdmin();
 testImpactHelpers();

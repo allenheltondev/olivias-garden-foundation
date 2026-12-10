@@ -69,6 +69,47 @@ describe('NewsletterPage', () => {
     expect(await screen.findByRole('heading', { name: 'No subscribers yet' })).toBeTruthy();
   });
 
+  it('marks failed sections unavailable instead of empty', async () => {
+    vi.mocked(getNewsletterOverview).mockResolvedValue({
+      ...overview,
+      growth: null,
+      engagement: null,
+      health: null,
+      latestIssueNumber: null,
+      unavailable: ['growth', 'engagement', 'health'],
+    });
+    vi.mocked(listNewsletterSubscribers).mockResolvedValue({ subscribers: [], total: 0 });
+    render(<NewsletterPage session={session} />);
+    expect(await screen.findByText('42')).toBeTruthy();
+    expect(screen.getAllByText('Unavailable')).toHaveLength(3);
+    expect(screen.getByRole('heading', { name: 'List size is unavailable' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Engagement is unavailable' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Issue stats are unavailable' })).toBeTruthy();
+    expect(screen.queryByText('Not enough issues yet')).toBeNull();
+    expect(screen.queryByText('No engagement yet')).toBeNull();
+
+    vi.mocked(getNewsletterOverview).mockResolvedValue(overview);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+    expect(await screen.findByText('+11')).toBeTruthy();
+    expect(screen.queryByText('List size is unavailable')).toBeNull();
+  });
+
+  it('keeps a verified empty history as empty, not unavailable', async () => {
+    vi.mocked(getNewsletterOverview).mockResolvedValue({
+      totalSubscribers: 3,
+      latestIssueNumber: null,
+      growth: { points: [], netChange: 0 },
+      engagement: { issueCount: 0, avgOpenRate: null, avgClickRate: null, totalDelivered: 0, issues: [] },
+      health: null,
+      unavailable: [],
+    });
+    vi.mocked(listNewsletterSubscribers).mockResolvedValue({ subscribers: [], total: 0 });
+    render(<NewsletterPage session={session} />);
+    expect(await screen.findByRole('heading', { name: 'Not enough issues yet' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'No engagement yet' })).toBeTruthy();
+    expect(screen.queryByText('Unavailable')).toBeNull();
+  });
+
   it('says the integration is not connected instead of showing errors', async () => {
     vi.mocked(getNewsletterOverview).mockRejectedValue(new Error('Service not configured in this environment'));
     vi.mocked(listNewsletterSubscribers).mockRejectedValue(new Error('Service not configured in this environment'));
