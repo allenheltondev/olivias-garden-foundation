@@ -18,7 +18,7 @@ export interface NewsletterPageProps {
 const PAGE_SIZE = 50;
 const NOT_CONFIGURED_MESSAGE = 'Service not configured in this environment';
 
-const newsletterAppUrl = (import.meta.env.VITE_NEWSLETTER_APP_URL as string | undefined)?.replace(/\/+$/, '');
+const newsletterAppUrl = 'https://newsletter.readysetcloud.io';
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -418,12 +418,8 @@ export function NewsletterPage({ session }: NewsletterPageProps) {
       <PageHeading title="Newsletter">
         <p>
           Who&apos;s on the list and how recent issues did. Issues are written and sent from the newsletter app.
-          {newsletterAppUrl ? (
-            <>
-              {' '}
-              <a href={newsletterAppUrl} target="_blank" rel="noreferrer">Open the newsletter app</a>
-            </>
-          ) : null}
+          {' '}
+          <a href={newsletterAppUrl} target="_blank" rel="noreferrer">Open the newsletter app</a>
         </p>
       </PageHeading>
       <OverviewSection session={session} />

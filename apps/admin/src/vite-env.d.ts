@@ -9,8 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_ADMIN_API_URL?: string;
   /** Optional override for the operator MCP keys endpoint (`https://api.<domain>/mcp/keys`). */
   readonly VITE_MCP_KEYS_URL?: string;
-  /** Optional link to the newsletter app, where issues are written and sent. */
-  readonly VITE_NEWSLETTER_APP_URL?: string;
 }
 
 interface ImportMeta {

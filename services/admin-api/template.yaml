@@ -35,8 +35,8 @@ Parameters:
     Description: Optional Stripe secret key for store product operations
   NewsletterDashboardApiUrl:
     Type: String
-    Default: ""
-    Description: Optional base URL of the newsletter service dashboard API (read-only subscriber and analytics views)
+    Default: "https://newsletter.readysetcloud.io/api"
+    Description: Base URL of the newsletter service dashboard API (read-only subscriber and analytics views)
   NewsletterApiKey:
     Type: String
     Default: ""
