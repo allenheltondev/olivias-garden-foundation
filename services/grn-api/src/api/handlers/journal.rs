@@ -926,7 +926,16 @@ fn note_matches(row: &Row, normalized: &NormalizedNote) -> bool {
         && row.get::<_, String>("title") == normalized.title
         && row.get::<_, Option<String>>("body") == normalized.body
         && row.get::<_, Option<String>>("photo_key") == normalized.photo_key
-        && row.get::<_, Option<Uuid>>("grower_crop_id") == normalized.grower_crop_id
+        && crop_matches(
+            row.get::<_, Option<Uuid>>("grower_crop_id"),
+            normalized.grower_crop_id,
+        )
+}
+
+/// A crop deletion unlinks the note (stored crop becomes null), so a replay that
+/// still supplies the original crop must keep matching.
+fn crop_matches(stored: Option<Uuid>, requested: Option<Uuid>) -> bool {
+    stored == requested || (stored.is_none() && requested.is_some())
 }
 
 fn parse_season(query: Option<&str>) -> Result<i32, lambda_http::Error> {
@@ -1096,6 +1105,16 @@ fn db_error(event: &tokio_postgres::Error) -> lambda_http::Error {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crop_matches_tolerates_unlinked_stored_crop() {
+        let crop = Some(Uuid::nil());
+        assert!(crop_matches(crop, crop));
+        assert!(crop_matches(None, None));
+        assert!(crop_matches(None, crop));
+        assert!(!crop_matches(crop, None));
+        assert!(!crop_matches(crop, Some(Uuid::from_u128(1))));
+    }
 
     fn entry(id: &str, kind: &str, occurred_at: &str) -> JournalEntry {
         JournalEntry {
