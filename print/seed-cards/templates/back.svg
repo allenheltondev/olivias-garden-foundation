@@ -27,46 +27,46 @@
   <rect id="background" x="0" y="0" width="270" height="162" fill="#426b3f"/>
 
   <text id="headline" data-essential="headline" data-copy="back.headline" class="display"
-        x="135" y="32.5" font-size="13.8" font-weight="700" text-anchor="middle" fill="#f7f2e7">Help us keep kindness growing.</text>
-  <line id="accent-rule" x1="121" y1="39.5" x2="149" y2="39.5" stroke="#d8a741" stroke-width="1.8" stroke-linecap="round"/>
+        x="135" y="31" font-size="13.8" font-weight="700" text-anchor="middle" fill="#f7f2e7">Help us keep kindness growing.</text>
+  <line id="accent-rule" x1="121" y1="38" x2="149" y2="38" stroke="#d8a741" stroke-width="1.8" stroke-linecap="round"/>
 
   <text id="message" data-essential="message" data-copy="back.message" class="body"
         font-size="7.4" fill="#f7f2e7">
-    <tspan x="18" y="55">These seeds are a gift from our family</tspan>
-    <tspan x="18" y="64.5">to yours. Your donation helps us share</tspan>
-    <tspan x="18" y="74">that same gift with another family.</tspan>
+    <tspan x="18" y="53.5">These seeds are a gift from our family</tspan>
+    <tspan x="18" y="63">to yours. Your donation helps us share</tspan>
+    <tspan x="18" y="72.5">that same gift with another family.</tspan>
   </text>
 
   <g id="cta" data-essential="cta">
-    <rect x="24" y="81.5" width="128" height="19" rx="9.5" fill="#d8a741"/>
-    <text data-copy="back.cta" class="body" x="88" y="94.1" font-size="9" font-weight="600"
+    <rect x="24" y="80" width="128" height="19" rx="9.5" fill="#d8a741"/>
+    <text data-copy="back.cta" class="body" x="88" y="92.6" font-size="9" font-weight="600"
           text-anchor="middle" fill="#1a3119">Scan to pay it forward.</text>
   </g>
 
   <!-- Donation QR: white tile = quiet zone. Filled by the generator. -->
-  <g id="qr-code" data-essential="qr" data-x="184" data-y="45.5" data-size="68">
-    <rect x="184" y="45.5" width="68" height="68" rx="2" fill="#ffffff"/>
+  <g id="qr-code" data-essential="qr" data-x="186" data-y="44" data-size="66">
+    <rect x="186" y="44" width="66" height="66" rx="2" fill="#ffffff"/>
   </g>
 
-  <line id="divider" x1="18" y1="118" x2="252" y2="118" stroke="#b3d5b1" stroke-width="0.6"/>
+  <line id="divider" x1="18" y1="114" x2="252" y2="114" stroke="#b3d5b1" stroke-width="0.6"/>
 
   <text id="social-prompt" data-essential="social-prompt" data-copy="back.social" class="body"
-        x="135" y="126" font-size="7.8" font-weight="600" text-anchor="middle" fill="#f7f2e7">Show us what you grow!</text>
+        x="135" y="124.5" font-size="7.8" font-weight="600" text-anchor="middle" fill="#f7f2e7">Show us what you grow!</text>
 
   <g id="social-links" data-essential="social">
     <g id="instagram">
       <!-- Instagram glyph, 24-unit box scaled to 7.5 pt. -->
-      <path transform="translate(43.8 129.2) scale(0.3125)" fill="#f7f2e7"
+      <path transform="translate(43.8 129.8) scale(0.3125)" fill="#f7f2e7"
             d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2A3 3 0 0 0 4 7v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 0 1 12 7.5Zm0 2A2.5 2.5 0 1 0 14.5 12 2.5 2.5 0 0 0 12 9.5Zm5.25-3.25a1.25 1.25 0 1 1-1.25 1.25 1.25 1.25 0 0 1 1.25-1.25Z"/>
-      <text data-copy="back.instagram" class="body" x="54.8" y="135.6" font-size="7.2" fill="#f7f2e7">@oliviasgardentx</text>
+      <text data-copy="back.instagram" class="body" x="54.8" y="136.2" font-size="7.2" fill="#f7f2e7">@oliviasgardentx</text>
     </g>
-    <line x1="118.3" y1="129.6" x2="118.3" y2="137.1" stroke="#b3d5b1" stroke-width="0.6"/>
+    <line x1="118.3" y1="130.2" x2="118.3" y2="137.7" stroke="#b3d5b1" stroke-width="0.6"/>
     <g id="facebook">
       <!-- Facebook glyph in a cream disc, 24-unit box scaled to 7.5 pt. -->
-      <circle cx="130.55" cy="132.95" r="3.9" fill="#f7f2e7"/>
-      <path transform="translate(126.8 129.2) scale(0.3125)" fill="#426b3f"
+      <circle cx="130.55" cy="133.55" r="3.9" fill="#f7f2e7"/>
+      <path transform="translate(126.8 129.8) scale(0.3125)" fill="#426b3f"
             d="M13 22v-8h3l1-4h-4V7.6c0-1.2.4-2 2.1-2H17V2.2c-.3 0-1.4-.2-2.8-.2-2.8 0-4.7 1.7-4.7 4.9V10H6v4h3.5v8H13Z"/>
-      <text data-copy="back.facebook" class="body" x="137.8" y="135.6" font-size="7.2" fill="#f7f2e7">Olivia’s Garden Foundation</text>
+      <text data-copy="back.facebook" class="body" x="137.8" y="136.2" font-size="7.2" fill="#f7f2e7">Olivia’s Garden Foundation</text>
     </g>
   </g>
 </svg>

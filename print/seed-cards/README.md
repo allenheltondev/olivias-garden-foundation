@@ -83,7 +83,7 @@ The QR code encodes:
 https://oliviasgarden.org/donate?utm_source=seed_card&utm_medium=print&utm_campaign=free_seeds
 ```
 
-It is a standard QR code: version 6, error correction M, black on white, four-module quiet zone, no logo. It is 68 pt (0.94 in) square including the quiet zone, with 0.49 mm modules. The checks decode it from the standalone file, from the rendered back PNG and from the rasterized PDF.
+It is a standard QR code: version 6, error correction M, black on white, four-module quiet zone, no logo. It is 66 pt (0.92 in) square including the quiet zone, with 0.48 mm modules. The checks decode it from the standalone file, from the rendered back PNG and from the rasterized PDF.
 
 How the tags survive the donation funnel:
 
