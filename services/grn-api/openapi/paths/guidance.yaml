@@ -1,0 +1,66 @@
+/guidance/plans/{planId}/progress:
+  get:
+    tags: [Guidance, Grower Only, Idempotent]
+    operationId: getGuidanceProgress
+    summary: Read your garden plan progress
+    description: Returns open objectives at revision zero before the first answer.
+    parameters:
+      - in: path
+        name: planId
+        required: true
+        schema: { type: string, enum: [first-garden] }
+    responses:
+      '200':
+        description: Grower plan progress
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/guidance.yaml#/GuidanceProgress'
+      '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '403':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '404':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '503':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+/guidance/plans/{planId}/objectives/{objectiveId}:
+  put:
+    tags: [Guidance, Grower Only, Idempotent]
+    operationId: updateGuidanceObjective
+    summary: Record a confirmed garden plan answer
+    description: Send only after the grower confirms the current proposal. Use the revision from GET and a fresh UUID. Replay the identical request to recover its original response. A changed payload or stale revision returns 409.
+    parameters:
+      - in: path
+        name: planId
+        required: true
+        schema: { type: string, enum: [first-garden] }
+      - in: path
+        name: objectiveId
+        required: true
+        schema: { type: string }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/guidance.yaml#/GuidanceUpdate'
+    responses:
+      '200':
+        description: Grower plan progress
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/guidance.yaml#/GuidanceProgress'
+      '400':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '403':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '404':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '409':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '503':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'

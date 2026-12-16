@@ -1,0 +1,29 @@
+$kind: http-request
+name: Reuse ID with different answer
+method: PUT
+url: '{{baseUrl}}/guidance/plans/first-garden/objectives/choose-spot'
+order: 4000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "{{guidanceRequestId}}",
+      "expectedRevision": {{guidanceRevision}},
+      "confirmed": true,
+      "status": "done",
+      "captured": { "locationType": "Balcony or patio" }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reuse ID with different answer", () => {
+        pm.response.to.have.status(409);
+        const body = pm.response.json();
+        pm.expect(body.error).to.be.a("string");
+      });

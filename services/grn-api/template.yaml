@@ -97,6 +97,66 @@ Resources:
   # Database connection is managed externally via Neon Postgres
   # DATABASE_URL is provided as an environment variable to Lambda functions
 
+  GuidanceCoreTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+
+  GuidanceDerivedTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  GuidanceEventPublisher:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        <<: *esbuild-properties
+        EntryPoints: [guidance-events.mjs]
+    Properties:
+      CodeUri: functions
+      Handler: guidance-events.handler
+      Runtime: nodejs24.x
+      Timeout: 15
+      Environment:
+        Variables:
+          EVENT_BUS_NAME: !Ref EventBus
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !GetAtt EventBus.Arn
+      Events:
+        ReceiptInserted:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt GuidanceCoreTable.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 1
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"facts":{"S":[{"exists":true}]}}}}'
+
   EventBus:
     Type: AWS::Events::EventBus
     Properties:
@@ -516,6 +576,9 @@ Resources:
               Action:
                 - events:PutEvents
               Resource: !GetAtt EventBus.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:ConditionCheckItem]
+              Resource: !GetAtt GuidanceCoreTable.Arn
             # Garden designer uploads land here. Presigned PUT URLs are
             # signed with the ApiFunction's role, so S3 evaluates this
             # policy when the browser PUTs the image. Restricted to the
@@ -557,6 +620,7 @@ Resources:
       Environment:
         Variables:
           DATABASE_URL: !Ref DatabaseUrl
+          GUIDANCE_CORE_TABLE: !Ref GuidanceCoreTable
           EVENT_BUS_NAME: !Ref EventBus
           # The plan's NAME, not !Ref its id. A Ref would make this function
           # depend on the usage plan, which depends on the stage, which depends
@@ -747,6 +811,10 @@ Resources:
         EventBusArn: !GetAtt EventBus.Arn
 
 Outputs:
+  GuidanceDerivedTableName:
+    Value: !Ref GuidanceDerivedTable
+  GuidanceDerivedTableArn:
+    Value: !GetAtt GuidanceDerivedTable.Arn
   ApiFunctionArn:
     Description: ARN of the Good Roots Network API function; the operator MCP server (services/mcp-api) invokes it directly
     Value: !GetAtt ApiFunction.Arn

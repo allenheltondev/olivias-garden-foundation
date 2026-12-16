@@ -1,0 +1,44 @@
+GuidanceUpdate:
+  type: object
+  additionalProperties: false
+  required: [requestId, expectedRevision, confirmed, status]
+  properties:
+    requestId: { type: string, format: uuid, description: Nonzero UUID unique per grower and plan }
+    expectedRevision: { type: integer, minimum: 0 }
+    confirmed: { type: boolean, enum: [true], description: Explicit confirmation of this answer by the grower }
+    status: { type: string, enum: [done, skipped, 'n/a'] }
+    captured:
+      type: object
+      description: >-
+        For done, provide exactly the field declared by the objective. Use a positive chip value where defined.
+        A plantingWindow includes the confirmed crop, method and local start date (YYYY-MM-DD), with optional end.
+        Omit captures for skipped and n/a. Neither status completes a milestone.
+      example: { locationType: Yard }
+GuidanceProgress:
+  type: object
+  required: [schemaVersion, planId, personaId, revision, completed, milestones, objectives]
+  properties:
+    schemaVersion: { type: integer, enum: [1] }
+    planId: { type: string }
+    personaId: { type: string, nullable: true }
+    revision: { type: integer, minimum: 0 }
+    completed: { type: boolean }
+    milestones:
+      type: object
+      additionalProperties:
+        type: object
+        required: [met, since, observedAt]
+        properties:
+          met: { type: boolean }
+          since: { type: string, format: date-time, nullable: true }
+          observedAt: { type: string, format: date-time, nullable: true }
+    objectives:
+      type: object
+      additionalProperties:
+        type: object
+        required: [status, captured, since, observedAt]
+        properties:
+          status: { type: string, enum: [open, done, skipped, 'n/a'] }
+          captured: { type: object }
+          since: { type: string, format: date-time, nullable: true }
+          observedAt: { type: string, format: date-time, nullable: true }

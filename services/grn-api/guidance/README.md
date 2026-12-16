@@ -44,3 +44,37 @@ Both request-history indexes are eventually consistent. A zero count is advisory
 Offer even when the grower prefers another crop. #475 may set noWindowEvenWithIndoorStart only from reliable local guidance or warm-season and frost evidence for Clemson Spineless. Winter lows alone cannot decide this. For a missed planting window use tooLateThisSeason. Missing climate evidence keeps the default invitation.
 
 In #472 render the optional invitation separately. Handle both dismissal replies locally and resolve open_seed_request against the configured foundation site. That page opens the existing request flow with current shipping limits and waitlist handling. Never submit a request, change the chosen crop, confirm an objective or grant map consent from these replies. A null result leaves the normal plan unchanged.
+
+## Saving confirmed progress
+
+Read `GET /guidance/plans/first-garden/progress` to get the signed-in grower's
+snapshot. A new plan starts at revision zero. After a chip tap or explicit yes,
+the grower client sends `PUT /guidance/plans/first-garden/objectives/choose-spot`
+with a fresh request UUID and the displayed revision.
+
+```json
+{
+  "requestId": "982cb73d-433a-4c48-8ea8-3620ad016828",
+  "expectedRevision": 0,
+  "confirmed": true,
+  "status": "done",
+  "captured": { "locationType": "Yard" }
+}
+```
+
+Only a grower session can confirm an update. The assistant may propose an
+answer. Keep unconfirmed answers out of the progress endpoint. Omit captures
+for `skipped` and `n/a`. Neither status satisfies a required objective.
+
+Retry an uncertain response with the same UUID and payload to retrieve the
+original snapshot. A changed request with that UUID or a stale revision on
+a fresh request returns 409. Refresh before asking for another confirmation.
+
+The API atomically stores progress and an immutable request receipt under
+`USER#<sub>` in the core table. Repeating an unchanged answer with a new UUID
+only records the receipt. The stream publisher forwards completion facts
+from committed receipts to EventBridge. Consumers deduplicate at-least-once
+delivery by `detail.eventId`. Captures stay out of the event payload.
+
+Agent turn logs and pending extractions belong in the derived table (#482).
+Every derived item must include numeric `expiresAt` in Unix seconds for TTL.

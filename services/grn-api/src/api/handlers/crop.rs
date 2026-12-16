@@ -904,7 +904,7 @@ fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
 }
 
-fn json_response<T: Serialize>(
+pub(super) fn json_response<T: Serialize>(
     status: u16,
     payload: &T,
 ) -> Result<Response<Body>, lambda_http::Error> {
