@@ -42,7 +42,7 @@ import {
   publishSubmissionCreatedEvent,
   publishSubmissionEditSubmittedEvent
 } from '../services/submission-notifications.mjs';
-import { claimFirstGardenOffer } from '../services/first-garden-offer.mjs';
+import { acknowledgeFirstGardenOffer, claimFirstGardenOffer } from '../services/first-garden-offer.mjs';
 import { getUserActivity } from '../services/user-activity.mjs';
 import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
 import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
@@ -659,7 +659,7 @@ app.get('/seed-shipments', async () => {
   }
 });
 
-app.put('/me/first-garden/seed-offer', async ({ event }) => {
+async function seedOffer(event, operation) {
   const auth = await resolveOptionalContributor(event);
   if (!auth.ok) return auth;
   if (!auth.contributor?.sub) return errorResponse(401, 'UNAUTHORIZED', 'Sign in to check the seed offer');
@@ -670,13 +670,17 @@ app.put('/me/first-garden/seed-offer', async ({ event }) => {
   }
   const correlationId = getCorrelationId(event);
   try {
-    const decision = await claimFirstGardenOffer(getApiDynamoClient(), auth.contributor, key);
+    const decision = await operation(getApiDynamoClient(), auth.contributor, key);
+    if (decision === 'stale') return errorResponse(409, 'STALE_TURN', 'This turn no longer owns the invitation');
     return { statusCode: 200, headers: { 'cache-control': 'no-store' }, body: { decision } };
   } catch {
     console.warn(JSON.stringify({ level: 'warn', message: 'Seed offer unavailable', correlationId }));
     return errorResponse(503, 'UNAVAILABLE', 'Could not check the seed offer. Try again later.');
   }
-});
+}
+
+app.put('/me/first-garden/seed-offer', ({ event }) => seedOffer(event, claimFirstGardenOffer));
+app.put('/me/first-garden/seed-offer/presented', ({ event }) => seedOffer(event, acknowledgeFirstGardenOffer));
 
 app.get('/me/activity', async ({ event }) => {
   const authResult = await resolveOptionalContributor(event);

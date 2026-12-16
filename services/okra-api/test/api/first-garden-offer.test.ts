@@ -49,7 +49,7 @@ describe('first-garden seed offer', () => {
       ExpressionAttributeValues: { ':sub': 'alice' }
     });
     expect(inputs()[1]).not.toHaveProperty('FilterExpression');
-    expect(inputs()[2].Item).toEqual({ growerId: 'alice', turnId: 'turn-1', decision: 'requested' });
+    expect(inputs()[2].Item).toEqual({ growerId: 'alice', turnId: 'turn-1', leaseUntil: expect.any(Number) });
   });
 
   it('matches only guest rows by normalized verified email, including later pages', async () => {
@@ -70,20 +70,59 @@ describe('first-garden seed offer', () => {
     expect(JSON.parse((await invoke()).body)).toEqual({ decision: 'offer' });
     expect(inputs()).toHaveLength(3);
     expect(inputs()[2]).toMatchObject({
-      TableName: 'offers', ConditionExpression: 'attribute_not_exists(growerId)',
-      Item: { growerId: 'alice', turnId: 'turn-1', decision: 'offer' }
+      TableName: 'offers', ConditionExpression: expect.stringContaining('attribute_not_exists(presented)'),
+      Item: { growerId: 'alice', turnId: 'turn-1', leaseUntil: expect.any(Number) }
     });
   });
 
-  it('replays a lost response and suppresses a later turn or concurrent session', async () => {
-    const item = { Item: { turnId: 'turn-1', decision: 'offer' } };
-    send.mockResolvedValueOnce(item).mockResolvedValueOnce(item);
-    expect(JSON.parse((await invoke()).body)).toEqual({ decision: 'offer' });
-    expect(JSON.parse((await invoke({ headers: { 'idempotency-key': 'next' } })).body)).toEqual({ decision: 'hidden' });
+  it('reclaims abandoned turns and permanently hides only after presentation', async () => {
+    const next = { headers: { 'idempotency-key': 'next' } };
+    const receipt = { ...next, path: path + '/presented' };
+    send.mockResolvedValueOnce({}).mockResolvedValueOnce({ Count: 1 });
+    expect(JSON.parse((await invoke()).body).decision).toBe('requested');
+    const pending = inputs()[2].Item;
+    expect(pending).not.toHaveProperty('presented');
+    send.mockResolvedValueOnce({ Item: pending });
+    expect(JSON.parse((await invoke(next)).body).decision).toBe('hidden');
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(pending.leaseUntil + 1);
+    try {
+      send.mockResolvedValueOnce({ Item: pending }).mockResolvedValueOnce({ Count: 1 });
+      expect(JSON.parse((await invoke(next)).body).decision).toBe('requested');
+      expect(inputs()[6].ConditionExpression).toContain('leaseUntil <= :now');
+      expect(inputs()[6].Item.turnId).toBe('next');
+      expect((await invoke(receipt)).statusCode).toBe(200);
+      expect(inputs()[7].ConditionExpression).toContain('turnId = :turn');
+      const presented = inputs()[7].Item;
+      expect(presented).toEqual({ growerId: 'alice', turnId: 'next', presented: true });
+      expect((await invoke(receipt)).statusCode).toBe(200);
+      send.mockResolvedValueOnce({ Item: presented }).mockResolvedValueOnce({ Item: presented });
+      expect(JSON.parse((await invoke()).body).decision).toBe('hidden');
+      expect(JSON.parse((await invoke(next)).body).decision).toBe('hidden');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('refreshes an advisory miss when a recent guest request reaches the index', async () => {
+    send.mockResolvedValueOnce({}).mockResolvedValueOnce({ Count: 0 }).mockResolvedValueOnce({ Count: 0 });
+    expect(JSON.parse((await invoke()).body).decision).toBe('offer');
+    const pending = inputs()[3].Item;
+    expect(pending).not.toHaveProperty('decision');
+    send.mockResolvedValueOnce({ Item: pending }).mockResolvedValueOnce({ Count: 0 }).mockResolvedValueOnce({ Count: 1 });
+    expect(JSON.parse((await invoke()).body).decision).toBe('requested');
+  });
+
+  it('fails closed on a backfilling guest index, a competing lease or a stale receipt', async () => {
+    send.mockResolvedValueOnce({}).mockResolvedValueOnce({ Count: 0 })
+      .mockRejectedValueOnce({ name: 'ResourceNotFoundException' });
+    expect((await invoke()).statusCode).toBe(503);
+    expect(send).toHaveBeenCalledTimes(3);
     send.mockResolvedValueOnce({}).mockResolvedValueOnce({ Count: 1 })
-      .mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' })
-      .mockResolvedValueOnce({ Item: { turnId: 'winner', decision: 'requested' } });
-    expect(JSON.parse((await invoke()).body)).toEqual({ decision: 'hidden' });
+      .mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' });
+    expect(JSON.parse((await invoke()).body).decision).toBe('hidden');
+    send.mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' });
+    expect((await invoke({ path: path + '/presented' })).statusCode).toBe(409);
   });
 
   it('does not guess when Cognito profile lookup fails and there is no signed-in match', async () => {

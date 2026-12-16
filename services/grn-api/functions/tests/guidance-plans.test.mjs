@@ -1,4 +1,4 @@
-import { firstGardenSeedOffer } from '../../guidance/seed-offer.mjs';
+import { acknowledgeSeedOffer, firstGardenSeedOffer } from '../../guidance/seed-offer.mjs';
 import { milestoneMet, recomputeProgress, repliesForTurn, steeringProgress, validProposal } from '../../guidance/first-garden.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -203,4 +203,26 @@ test('existing requests, dismissals and unavailable history never invite a dupli
     async () => new Response(null, { status: 503 }),
     async () => { throw new Error('offline'); }
   ]) assert.equal(await firstGardenSeedOffer({ ...args, fetch }), null);
+});
+
+test('the host aborts an abandoned lookup and acknowledges only on a separate display receipt', async () => {
+  const controller = new AbortController();
+  const context = {
+    step: { objective: { id: 'choose-crop' } }, accessToken: 'token', turnId: 'a',
+    correlationId: 'b', okraApiUrl: 'https://api.example.org/okra'
+  };
+  let signal;
+  const result = await firstGardenSeedOffer({ ...context, signal: controller.signal, fetch: async (_, init) => {
+    signal = init.signal;
+    controller.abort();
+    return Response.json({ decision: 'offer' });
+  } });
+  assert.equal(signal.aborted, true);
+  assert.equal(result, null);
+  const ok = await acknowledgeSeedOffer({ ...context, fetch: async (url, init) => {
+    assert.equal(url.pathname, '/okra/me/first-garden/seed-offer/presented');
+    assert.equal(init.headers['idempotency-key'], 'a');
+    return Response.json({ decision: 'hidden' });
+  } });
+  assert.equal(ok, true);
 });

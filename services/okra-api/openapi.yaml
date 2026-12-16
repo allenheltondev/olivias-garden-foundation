@@ -263,7 +263,7 @@ paths:
           schema: { type: string, pattern: '^[a-zA-Z0-9_-]{1,128}$' }
       responses:
         '200':
-          description: Same turn replays its decision. Subsequent turns receive hidden.
+          description: Reserves 60 seconds for this turn. Retries refresh eventually consistent history. Acknowledged offers stay hidden.
           content:
             application/json:
               schema:
@@ -276,6 +276,39 @@ paths:
           description: Missing or invalid turn ID or unexpected input
         '401':
           description: Authentication required
+        '503':
+          description: Request history or offer state unavailable
+  /me/first-garden/seed-offer/presented:
+    put:
+      operationId: acknowledgeFirstGardenSeedOffer
+      summary: Acknowledge display of a first-garden seed invitation
+      description: Use the same turn ID as the reservation after the client has rendered it. No seed order is placed. No body or query fields are accepted.
+      parameters:
+        - in: header
+          name: Authorization
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9_-]{1,128}$' }
+      responses:
+        '200':
+          description: Acknowledged or already acknowledged for this turn.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [decision]
+                properties:
+                  decision: { type: string, enum: [hidden] }
+        '400':
+          description: Missing or invalid turn ID or unexpected input
+        '401':
+          description: Authentication required
+        '409':
+          description: Turn does not own this reservation
         '503':
           description: Request history or offer state unavailable
   /me/submissions:
