@@ -158,6 +158,16 @@ jobs:
         with:
           install-postgres-client: 'true'
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Validate guidance plans
+        run: |
+          npm ci --workspace @olivias/grn-api --include-workspace-root=false --ignore-scripts
+          node --test functions/tests/guidance-plans.test.mjs
+
       - name: Run database migrations
         run: ./db/migrate.sh
 

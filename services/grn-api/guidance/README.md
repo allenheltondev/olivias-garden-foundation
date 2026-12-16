@@ -1,0 +1,34 @@
+# First-garden host contract
+
+[The first-garden plan](plans/first-garden.json) supplies the prompts and reply vocabulary. The [reference functions](first-garden.mjs) and [tests](../functions/tests/guidance-plans.test.mjs) specify the rules for the runtime (#482) and progress API (#471). Both consumers must apply these rules before recording or deriving completion.
+
+## Runtime (#482)
+
+1. Treat the replies returned by nextStep as candidates. Use repliesForTurn to hide confirmation until the host has summarized a valid proposal. A normal answer only proposes a value. A blocked answer, a help request, or a date-entry request clears any pending proposal and keeps the objective open.
+2. Normalize free text to the same facts as chips. For an objective with propose actions, only their stable values qualify. For other text fields, establish a concrete answer to the prompt before summarizing it. Ask a follow-up if uncertain.
+3. Bind the summary to the grower, session, plan, objective, exact captures and current progress revision. Accept a confirmation chip or explicit yes only in response to that current summary. A changed answer or context invalidates it. Never treat model output as confirmation.
+4. Send only the confirmed values to #471. Keep incomplete work visible on resume. If a required objective was skipped or marked n/a, offer to revisit it rather than inferring completion from an empty next step.
+
+## Progress API (#471)
+
+All eleven objectives are required for their milestone. Store skipped and n/a as distinct responses. Neither satisfies a required objective. Use validProposal to validate a done capture against the current grower's progress on write and when recomputing milestones. Ignore model claims and derivedFrom hints. A changed crop or starting method invalidates a mismatched planting window.
+
+A confirmed plantingWindow has the following shape.
+
+```json
+{
+  "crop": "Tomatoes",
+  "method": "indoor-sow",
+  "start": "2027-03-08",
+  "end": "2027-03-15"
+}
+```
+
+Use local calendar dates including the year, without UTC conversion. Omit end for one date. The crop and method must match the confirmed choices. Methods are direct-sow, indoor-sow and transplant. Ask for the year or dates if missing. Leave unknown dates open. On resume show the saved dates and ask the grower to revisit a missed window before suggesting action. An indoor sowing date never stands for a transplant date. Indoor starts still require transplanting to complete plant-crop.
+
+## Reopening required work (#471 and #482)
+
+- The public PUT still accepts only done, skipped and n/a. After checking the request ID and progress revision, #471 replaces the targeted answer, then applies recomputeProgress in dependency order. A done answer requires a valid confirmed capture and met prerequisites. Clear old captures on skip or n/a.
+- A crop or method change makes an incompatible window open immediately. Clear its captures and reset completed objectives in every milestone whose prerequisites are no longer met. Reopening planting also clears the moisture check. Independent answers in the same milestone stay intact. Recompute milestone flags and plan completion in the same conditional transaction as the answer and request ID. A replay returns the prior result without resetting newer answers or repeating events.
+- Open is an internal reset with an empty capture and the write timestamp. Replace the record outright so merging captures cannot resurrect stale dates. Return the new revision and current statuses on reads. Never restore downstream answers automatically when the prerequisite becomes true again.
+- #482 discards pending summaries on a revision change and passes steeringProgress of the latest API snapshot to nextStep. This view reopens required skipped and n/a answers for prompting while preserving their recorded statuses in #471. A fresh explicit confirmation uses the normal done PUT. The model cannot clear or reconfirm answers on its own.
