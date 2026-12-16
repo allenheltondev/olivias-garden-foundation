@@ -196,6 +196,7 @@ describe('the endpoint', () => {
     }));
     return { status: res.status, headers: res.headers, body: await res.json() };
   }
+  const accessToken = () => 'header.' + Buffer.from(JSON.stringify({ exp: clock / 1000 + 30 })).toString('base64url') + '.sig';
   const call = async (name, args = {}) => (await rpc(KEY, 'tools/call', { name, arguments: args })).body.result;
 
   it('refuses no key, a malformed key and a revoked key, with a pointer to Settings', async () => {
@@ -206,8 +207,41 @@ describe('the endpoint', () => {
     const revoked = await rpc(OTHER_KEY, 'tools/list');
     assert.equal(revoked.status, 401);
     assert.match(revoked.body.error.message, /revoked/);
-    // A Cognito JWT is not accepted here: keys only.
-    assert.equal((await rpc('eyJhbGciOiJSUzI1NiJ9.e30.sig', 'tools/list')).status, 401);
+  });
+
+  it('delegates JWT validation and rechecks even a recently accepted token', async () => {
+    const jwt = accessToken();
+    routes['GET /me'] = () => [200, { id: 'alice' }];
+    routes['GET /beds'] = () => [200, []];
+    const result = await rpc(jwt, 'tools/call', { name: 'list_my_beds', arguments: {} }, { 'x-correlation-id': 'turn-1' });
+    assert.equal(result.status, 200);
+    assert.notEqual(result.body.result.isError, true);
+    assert.deepEqual(calls.map(c => c.path), ['/me', '/beds']);
+    for (const { init } of calls) {
+      assert.equal(init.headers.authorization, 'Bearer ' + jwt);
+      assert.equal(init.headers['x-correlation-id'], 'turn-1');
+    }
+    routes['GET /me'] = () => [403, { error: 'expired' }];
+    const expired = await rpc(jwt, 'tools/list');
+    assert.equal(expired.status, 401);
+    assert.match(expired.body.error.message, /Sign in/);
+    assert.equal(calls.length, 3);
+  });
+
+  it('rejects expired tokens even when the gateway still allows them', async () => {
+    const jwt = accessToken();
+    routes['GET /me'] = () => [200, { id: 'alice' }];
+    assert.equal((await rpc(jwt, 'tools/list')).status, 200);
+    clock += 30_000;
+    for (const invalid of [jwt, 'header.e30.sig', 'header.invalid.sig']) {
+      assert.equal((await rpc(invalid, 'tools/list')).status, 401);
+    }
+    assert.equal(calls.length, 1);
+  });
+
+  it('keeps JWT requests separate from cached API keys', async () => {
+    await rpc(KEY, 'tools/list');
+    assert.equal((await rpc(accessToken(), 'tools/list')).status, 401);
   });
 
   it('answers 503, not 401, when the API cannot be asked', async () => {

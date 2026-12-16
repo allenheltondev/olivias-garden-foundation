@@ -12,14 +12,14 @@ through the SDK's stateless fallback.
 
 - **Endpoint:** `POST https://api.<domain>/grn-mcp` (stack output `McpServerUrl`
   of `ogf-grn-mcp-<env>`). The app's **Settings → API keys** page shows it.
-- **Auth:** `Authorization: Bearer grnk_…`, the grower's own GRN API key.
+- **Auth:** `Authorization: Bearer grnk_…`, the grower's own GRN API key, or a Cognito access token forwarded by the Good Roots runtime.
 - **Who:** every grower, on every plan. Each tool does what that grower's plan
   allows; Pro-only operations answer 403 for others and say so.
 - **Code:** `services/grn-mcp/`:
   - `scripts/generate-operations.mjs` reads the spec into `src/generated/operations.json`
   - `src/catalog.mjs` decides which operations become tools
   - `src/grn-client.mjs` calls the GRN API
-  - `src/handler.mjs` checks the key and runs the SDK
+  - `src/handler.mjs` checks the bearer and runs the SDK
   - `src/handlers/mcp.mjs` is the Lambda adapter
 
 ## Connecting an assistant
@@ -100,8 +100,8 @@ longer has fails the build.
 ## How tools reach the API
 
 Each tool is one call to the public GRN API, through API Gateway, **with the
-grower's own key**, exactly as their own script would make it. The GRN
-authorizer checks the key, the key's usage plan throttles and meters it, and
+grower's own bearer**. The GRN authorizer validates it, the API key usage
+plan applies to key callers, and
 every ownership and tier check in grn-api applies. The MCP server holds no
 credentials and no data of its own; its IAM role only writes logs. Each call
 carries an `x-correlation-id`, which is also returned to the MCP client.
@@ -124,8 +124,11 @@ still checks the key on every tool call, so revoking it in the app takes
 effect immediately for tools. Only that cached check, which lets the server
 list its tools, can outlast a revocation, by up to a minute.
 
-Only `grnk_` keys are accepted. Signing in with OAuth, which assistants that
-can't take a header need, is the next phase.
+MCP rejects expired tokens even during API Gateway's policy cache window.
+For unexpired Cognito tokens, MCP calls `GET /me` on every request. Only grn-api
+validates the token and determines the grower. MCP forwards the same token and
+correlation ID to the tool route. ID tokens are rejected. Staging runs
+`get_me` with both credentials and checks that each returns the seeded grower.
 
 ## Keeping the tools in sync
 

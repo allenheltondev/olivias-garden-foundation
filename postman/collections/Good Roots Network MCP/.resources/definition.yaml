@@ -3,7 +3,7 @@ name: Good Roots Network MCP
 description: |-
   The grower MCP server (services/grn-mcp, docs/grn-mcp-server.md): JSON-RPC
   over Streamable HTTP at https://api.<domain>/grn-mcp, authenticated with a
-  grower's own GRN API key.
+  grower's GRN API key or Cognito access token.
 
   The Auth folder needs no key and runs on every staging validation: requests
   with no key, a malformed key or a key the GRN API does not recognise are all
@@ -11,7 +11,7 @@ description: |-
   CI mints a short-lived one for a seeded grower
   (services/grn-mcp/scripts/staging-smoke-key.sh), passes `expectedUserId`,
   and sets `requireKey` so a missing key fails rather than skips. Locally,
-  set `grnKey` to a staging key (Settings → API keys) or the folder skips.
+  set `grnKey` to a staging key (Settings → API keys) to run key checks and grnAccessToken to run the signed-in check.
 variables:
   - key: mcpUrl
     value: 'https://api.example.com/grn-mcp'
@@ -19,6 +19,12 @@ variables:
   - key: grnKey
     value: ''
     description: A live grnk_ key; without one the Tools folder skips, unless requireKey is true
+  - key: grnAccessToken
+    value: ''
+    description: Cognito access token for the seeded grower
+  - key: requireAccessToken
+    value: 'false'
+    description: CI requires the signed-in check to run
   - key: expectedUserId
     value: ''
     description: Optional; when set, get_me must return this grower id (CI sets it for the seeded smoke-test grower)

@@ -1,5 +1,5 @@
 /**
- * The grower MCP server, built per request for one grower's key
+ * The grower MCP server, built per request for one authenticated grower
  * (docs/grn-mcp-server.md). Every tool comes from the catalog, which comes
  * from the GRN OpenAPI spec; each one calls the matching API operation.
  */
@@ -12,7 +12,7 @@ export const SERVER_INFO = { name: 'good-roots-network', version: '1.0.0' };
 
 const INSTRUCTIONS =
   "Good Roots Network, Olivia's Garden Foundation's app for home growers to track their garden and share extra produce " +
-  'with neighbors. These tools act as the grower whose key you hold, with exactly the access they have in the app. ' +
+  'with neighbors. These tools act as the authenticated grower, with exactly the access they have in the app. ' +
   'Start with get_me for who they are. Their garden: list_my_crops, list_my_beds, get_my_garden_canvas, harvests, ' +
   'get_journal and reminders. Sharing: create_listing posts extra produce, discover_listings finds what neighbors offer, ' +
   'create_claim claims some, create_request asks for something. Listings, requests and claims are seen by other people, ' +
