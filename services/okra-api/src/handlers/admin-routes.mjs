@@ -13,6 +13,7 @@ import {
 } from '../services/pay-it-forward-report.mjs';
 import { getSponsorshipReport } from '../services/sponsorship-report.mjs';
 import { registerSeedRequestAdminRoutes } from './seed-request-admin-routes.mjs';
+import { registerBulkMailAdminRoutes } from './bulk-mail-admin-routes.mjs';
 import { registerSeedFulfillmentAdminRoutes } from './seed-fulfillment-admin-routes.mjs';
 
 const s3 = new S3Client({});
@@ -93,6 +94,8 @@ async function resolveAdminUserId(client, authorizer) {
 }
 
 export function registerAdminRoutes(app) {
+  // Before the seed request routes, so /requests/bulk-mail is never read as a request id.
+  registerBulkMailAdminRoutes(app);
   registerSeedRequestAdminRoutes(app, { validateLimit, validatePage });
   registerSeedFulfillmentAdminRoutes(app);
 

@@ -1,0 +1,30 @@
+$kind: http-request
+name: Cancel Bulk Mail Batch
+description: Cancels the test batch; it never set any requests aside.
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/{{bulkMailBatchId}}/cancel'
+order: 12400
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-cancel
+body:
+  mode: raw
+  raw: '{ "reason": "Postman contract test" }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The batch is cancelled and released nothing", function () {
+          const body = pm.response.json();
+          pm.expect(body.batch.status).to.eql("cancelled");
+          pm.expect(body.batch.cancelReason).to.eql("Postman contract test");
+          pm.expect(body.released).to.eql(0);
+      });

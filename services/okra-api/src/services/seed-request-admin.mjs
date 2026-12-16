@@ -77,7 +77,7 @@ function log(level, message, extra = {}, err) {
   else console.warn(line);
 }
 
-function statusOf(item) {
+export function statusOf(item) {
   return item?.requestStatus ?? 'open';
 }
 
@@ -99,7 +99,7 @@ function sortKeyFor(status, item) {
   return String(item.createdAt ?? '');
 }
 
-function toQueueItem(item) {
+export function toQueueItem(item) {
   return {
     id: item.requestId,
     name: item.name ?? null,
@@ -131,10 +131,13 @@ function toQueueItem(item) {
     // estimate in effect then, and the actual cost if one was recorded.
     estimatedCostCents: item.estimatedCostCents ?? null,
     actualCostCents: item.actualCostCents ?? null,
+    // The bulk mail batch this open request is set aside for
+    // (bulk-mail-batches.mjs); it stays on the request once sent, as a record.
+    bulkMailBatchId: item.bulkMailBatchId ?? null,
   };
 }
 
-async function scanAll(params) {
+export async function scanAll(params) {
   const items = [];
   let ExclusiveStartKey;
   do {
@@ -317,7 +320,7 @@ function versionedRequestUpdate(requestId, current, { set, remove = [], names = 
   };
 }
 
-function isConditionFailure(err) {
+export function isConditionFailure(err) {
   return err?.name === 'ConditionalCheckFailedException' || err?.name === 'TransactionCanceledException';
 }
 
@@ -442,7 +445,7 @@ export async function cancelSeedRequest(requestId, cognitoSub, reviewNotes) {
  * is incurred again when it is next marked done) and hides the map pin.
  * cancelled → open (reopen), or back to waitlisted if it was cancelled from
  * the waitlist: it keeps its original place, since the queue is ordered by
- * when the request was made.
+ * when the request was made. Either way it leaves its bulk mail batch.
  */
 export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
   const current = await requireSeedRequest(requestId);
@@ -464,12 +467,19 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
       '#reopenedBy = :reopenedBy',
       ...(reviewNotes !== undefined ? ['#notes = :notes'] : []),
     ],
-    remove: fromHandled
-      ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
-      : ['#cancelledAt', '#cancelledBy', '#cancelledFrom'],
+    // A reopened request leaves any bulk mail batch it was in, so it can be
+    // set aside for the next one.
+    remove: [
+      ...(fromHandled
+        ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
+        : ['#cancelledAt', '#cancelledBy', '#cancelledFrom']),
+      '#bulkBatch', '#bulkAssignedAt',
+    ],
     names: {
       '#reopenedAt': 'reopenedAt',
       '#reopenedBy': 'reopenedByCognitoSub',
+      '#bulkBatch': 'bulkMailBatchId',
+      '#bulkAssignedAt': 'bulkMailAssignedAt',
       ...(reviewNotes !== undefined ? { '#notes': 'reviewNotes' } : {}),
       ...(fromHandled
         ? {

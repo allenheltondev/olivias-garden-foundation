@@ -17,6 +17,7 @@ import { registerStoreTools } from './tools/store.mjs';
 import { registerWorkshopTools } from './tools/workshops.mjs';
 import { registerContentTools } from './tools/content.mjs';
 import { registerQueueTools } from './tools/queues.mjs';
+import { registerBulkMailTools } from './tools/bulk-mail.mjs';
 import { registerReportTools } from './tools/reports.mjs';
 
 export const SERVER_INFO = { name: 'olivias-garden-operator', version: '1.0.0' };
@@ -26,6 +27,8 @@ const INSTRUCTIONS =
   'Start with whats_pending for what needs attention (seed requests to send, okra photos to review, API access requests). ' +
   'Store tools manage store products and list orders; workshop tools manage workshops and their signups; ' +
   'content tools edit the impact metrics and testimonials on the site; queue tools mark seed requests done and review submissions; ' +
+  'bulk mail tools track a batch of seed mailings (packets and envelopes ready), then close it to export the oldest ' +
+  'requests\' addresses, and mark it sent only when the operator says it went in the mail; ' +
   'report tools read activity, revenue and dashboard stats. Every change is made as the key\'s operator and recorded in the ' +
   'owning service exactly as an admin-app change would be. Prices are in cents. whoami says what this key may do.';
 
@@ -60,6 +63,7 @@ export function buildServer(key, deps) {
   registerWorkshopTools(scoped(server, 'workshops', key.scopes), ctx);
   registerContentTools(scoped(server, 'content', key.scopes), ctx);
   registerQueueTools(scoped(server, 'queues', key.scopes), ctx);
+  registerBulkMailTools(scoped(server, 'queues', key.scopes), ctx);
   registerReportTools(scoped(server, 'reports', key.scopes), ctx);
   return server;
 }

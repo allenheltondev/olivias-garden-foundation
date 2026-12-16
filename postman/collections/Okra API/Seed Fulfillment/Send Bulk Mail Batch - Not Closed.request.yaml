@@ -1,0 +1,23 @@
+$kind: http-request
+name: Send Bulk Mail Batch - Not Closed
+description: A batch must be closed before it can be marked sent; nothing is marked done.
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/{{bulkMailBatchId}}/sends'
+order: 12350
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-send-open
+body:
+  mode: raw
+  raw: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });

@@ -63,6 +63,23 @@ function checkCondition(item: any, input: any): boolean {
   if (!condition) return true;
   const vals = input.ExpressionAttributeValues ?? {};
   if (condition === 'attribute_not_exists(requestId)') return item === undefined;
+  if (':s0' in vals) {
+    // Bulk mail batch: `#batchStatus IN (:s0, ...)`, plus `#x >= :minN` guards.
+    const allowed = Object.keys(vals).filter((k) => /^:s\d+$/.test(k)).map((k) => vals[k]);
+    if (!item || !allowed.includes(item.batchStatus)) return false;
+    const names = input.ExpressionAttributeNames ?? {};
+    for (const [, token, min] of condition.matchAll(/(#\w+) >= (:\w+)/g)) {
+      if ((item[names[token]] ?? 0) < vals[min]) return false;
+    }
+    return true;
+  }
+  if (':openStatus' in vals) {
+    // Bulk mail tag: an open request in no other batch.
+    const status = item?.requestStatus ?? 'open';
+    return Boolean(item?.createdAt) && status === 'open'
+      && (item.bulkMailBatchId === undefined || item.bulkMailBatchId === vals[':batchId']);
+  }
+  if (':untagBatchId' in vals) return item?.bulkMailBatchId === vals[':untagBatchId'];
   if (':fromStatus' in vals) {
     const status = item?.requestStatus ?? 'open';
     const version = item?.statusVersion ?? 0;
@@ -99,6 +116,15 @@ export function createFakeSeedTable() {
 
   function scan(input: any) {
     const vals = input.ExpressionAttributeValues ?? {};
+    if (':prefix' in vals) {
+      const items = [...store.values()].filter((item) => String(item.requestId).startsWith(vals[':prefix'])
+        && (vals[':status'] === undefined || item.batchStatus === vals[':status']));
+      return { Items: structuredClone(items) };
+    }
+    if (':batchId' in vals) {
+      const items = [...store.values()].filter((item) => item.createdAt !== undefined && item.bulkMailBatchId === vals[':batchId']);
+      return { Items: structuredClone(items) };
+    }
     const wanted = vals[':waitlisted'] ?? vals[':status'];
     const filter = String(input.FilterExpression ?? '');
     const items = [...store.values()].filter((item) => {

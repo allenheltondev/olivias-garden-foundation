@@ -1,0 +1,29 @@
+$kind: http-request
+name: List Bulk Mail Batches
+description: Batches newest first, filtered by status.
+method: GET
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail?status=cancelled'
+order: 12500
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-list
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Lists cancelled batches, newest first, including the test batch", function () {
+          const body = pm.response.json();
+          pm.expect(body.total).to.eql(body.data.length);
+          body.data.forEach(function (batch, index) {
+              pm.expect(batch.status).to.eql("cancelled");
+              if (index > 0) pm.expect(batch.openedAt <= body.data[index - 1].openedAt).to.eql(true);
+          });
+          const ids = body.data.map(function (batch) { return batch.id; });
+          pm.expect(ids).to.include(pm.collectionVariables.get("bulkMailBatchId"));
+      });
