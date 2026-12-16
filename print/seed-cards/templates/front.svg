@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Seed-mailing thank-you card, FRONT (#490). Editable source.
+
+  Units are points (1/72 in). The canvas is the 3.75 x 2.25 in bleed media;
+  the 3.5 x 2 in trim runs from (9, 9) to (261, 153) and the safe area from
+  (18, 18) to (252, 144). Asset and font references are relative paths, so the
+  file opens as-is in a browser or editor from this folder; the generator
+  (scripts/generate.mjs) inlines them for the portable exports.
+
+  data-copy marks approved copy (checked verbatim against card.config.mjs;
+  data-copy-case="any" allows the small-caps FOUNDATION in the wordmark).
+  data-essential marks elements that must stay inside the safe area and must
+  not overlap each other or the illustration.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="3.75in" height="2.25in" viewBox="0 0 270 162">
+  <title>Olivia’s Garden Foundation seed card, front</title>
+  <defs>
+    <style>
+      @font-face { font-family: 'Gelasio'; font-weight: 400; font-style: italic; src: url("../../../node_modules/@fontsource/gelasio/files/gelasio-latin-400-italic.woff2") format("woff2"); }
+      @font-face { font-family: 'Gelasio'; font-weight: 700; font-style: normal; src: url("../../../node_modules/@fontsource/gelasio/files/gelasio-latin-700-normal.woff2") format("woff2"); }
+      @font-face { font-family: 'Fira Sans'; font-weight: 400; font-style: normal; src: url("../../../node_modules/@fontsource/fira-sans/files/fira-sans-latin-400-normal.woff2") format("woff2"); }
+      @font-face { font-family: 'Fira Sans'; font-weight: 600; font-style: normal; src: url("../../../node_modules/@fontsource/fira-sans/files/fira-sans-latin-600-normal.woff2") format("woff2"); }
+      .display { font-family: 'Gelasio', Georgia, serif; }
+      .body { font-family: 'Fira Sans', 'Trebuchet MS', sans-serif; }
+    </style>
+  </defs>
+
+  <rect id="background" x="0" y="0" width="270" height="162" fill="#f7f2e7"/>
+
+  <!-- Okra plant: decorative, right side only, bleeds off the top, right and bottom. -->
+  <image id="illustration" data-illustration="true" href="../assets/okra-plant.png"
+         x="109.6" y="0" width="157.4" height="162.5" preserveAspectRatio="none"/>
+
+  <!-- Foundation logo (imported from apps/web/public/images/icons/logo.svg) and wordmark. -->
+  <g id="brand" data-essential="brand" data-copy="front.brand" data-copy-case="any">
+    <image id="logo" href="../../../apps/web/public/images/icons/logo.svg" x="18" y="18" width="21.5" height="22.1"/>
+    <line x1="44.8" y1="19.3" x2="44.8" y2="39.3" stroke="#264a25" stroke-width="0.7"/>
+    <text class="display" x="49.5" y="31.2" font-size="11.2" font-weight="700" fill="#264a25">Olivia’s Garden</text>
+    <line x1="54.5" y1="37.2" x2="68" y2="37.2" stroke="#d8a741" stroke-width="0.9" stroke-linecap="round"/>
+    <text class="body" x="94.8" y="38.9" font-size="5" font-weight="600" letter-spacing="1.8" text-anchor="middle" fill="#4f3825">FOUNDATION</text>
+    <line x1="119.8" y1="37.2" x2="133.3" y2="37.2" stroke="#d8a741" stroke-width="0.9" stroke-linecap="round"/>
+  </g>
+
+  <text id="headline" data-essential="headline" data-copy="front.headline" class="display"
+        font-size="14.4" font-weight="700" fill="#264a25">
+    <tspan x="18" y="59">Thank you for</tspan>
+    <tspan x="18" y="75">growing with us.</tspan>
+  </text>
+
+  <line id="accent-rule" x1="19" y1="82" x2="45" y2="82" stroke="#d8a741" stroke-width="1.8" stroke-linecap="round"/>
+
+  <text id="message" data-essential="message" data-copy="front.message" class="body"
+        font-size="7.5" fill="#4f3825">
+    <tspan x="18" y="93.5">We’re so glad to share a piece of</tspan>
+    <tspan x="18" y="102.6">Olivia’s legacy with you. We hope</tspan>
+    <tspan x="18" y="111.7">these seeds bring joy, kindness,</tspan>
+    <tspan x="18" y="120.8">and plenty of tasty dishes</tspan>
+    <tspan x="18" y="129.9">to your table.</tspan>
+  </text>
+
+  <text id="signoff" data-essential="signoff" data-copy="front.signoff" class="display"
+        x="18" y="140.9" font-size="8" font-style="italic" fill="#426b3f">With love, Olivia’s family</text>
+</svg>

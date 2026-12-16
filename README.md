@@ -30,6 +30,8 @@ The long-term platform plan lives in [docs/plans/platform_plan.md](docs/plans/pl
 |   |-- setup/                # Deployment and environment setup guides
 |   |-- testing/              # Postman and CI rollout docs
 |   `-- ...                   # Domain-specific implementation notes
+|-- print/
+|   `-- seed-cards/           # Print files for the seed-mailing thank-you card (not deployed)
 |-- postman/                  # API contract and E2E collections
 |-- scripts/                  # Deployment and data pipeline scripts
 |-- data/                     # Seed and generated data artifacts
@@ -68,6 +70,9 @@ Useful targeted commands:
 # Foundation website and public Okra experience
 cd apps/web
 npm run dev
+
+# Seed-mailing thank-you card print files (see print/seed-cards/README.md)
+npm run print:seed-cards
 
 # Good Roots frontend
 cd apps/grn

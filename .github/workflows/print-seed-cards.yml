@@ -1,0 +1,72 @@
+name: Seed Card Print Files
+
+# Builds and checks the seed-mailing thank-you card print files (#490) and
+# uploads them as a downloadable artifact for proof review. Nothing here is
+# deployed or ordered.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'print/seed-cards/**'
+      - 'apps/web/public/images/icons/logo.svg'
+      - 'apps/web/src/observability/visit-source.ts'
+      - 'apps/web/src/site/routes.ts'
+      - 'packages/ui/src/components/SiteFooter.tsx'
+      - 'packages/ui/src/theme.css'
+      - '.github/workflows/print-seed-cards.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: print-seed-cards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seed-cards:
+    name: Generate and check seed card print files
+    runs-on: ubuntu-latest
+    # Browsers and their OS dependencies come with the image (see the note in
+    # web-pull-request-checks.yml). Keep the tag in lockstep with the
+    # playwright version pinned in print/seed-cards/package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install poppler (renders the PDF back to pixels for the checks)
+        run: apt-get update && apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test --workspace @olivias/print-seed-cards
+
+      - name: Generate print files and run the print checks
+        run: npm run print:seed-cards
+
+      - name: Upload print files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seed-card-print-files
+          path: print/seed-cards/out/
+          if-no-files-found: warn
+          retention-days: 30

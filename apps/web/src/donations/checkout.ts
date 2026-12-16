@@ -7,6 +7,7 @@ import { loadStripe } from '@stripe/stripe-js/pure';
 import type { Stripe } from '@stripe/stripe-js';
 import type { AuthSession } from '../auth/session';
 import { stripePublishableKey, webApiBase } from './config';
+import { campaignEventParams } from '../observability/visit-source';
 
 export type DonationMode = 'one_time' | 'recurring';
 export type DonationKind = 'standard' | 'pay_it_forward' | 'sponsorship';
@@ -117,6 +118,7 @@ export function donationEventParams(donation: PendingDonation | null) {
     donation_type: donation?.mode ?? 'unknown',
     value: donation ? donation.amountCents / 100 : undefined,
     currency: donation ? 'USD' : undefined,
+    ...campaignEventParams(),
   };
 }
 
