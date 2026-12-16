@@ -47,6 +47,7 @@ jobs:
       store_frontend: ${{ steps.filter.outputs.store_frontend }}
       mcp_backend: ${{ steps.filter.outputs.mcp_backend }}
       grn_mcp: ${{ steps.filter.outputs.grn_mcp }}
+      grn_agent: ${{ steps.filter.outputs.grn_agent }}
 
     steps:
       - name: Checkout code
@@ -96,6 +97,8 @@ jobs:
               # must re-run the drift check.
               - 'services/grn-api/openapi.yaml'
               - 'services/grn-api/openapi/**'
+            grn_agent:
+              - 'services/grn-agent/**'
 
   backend-static:
     name: GRN Backend Static Checks
@@ -131,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -652,7 +655,7 @@ jobs:
     # guarantees live in SQL and can't be meaningfully mocked.
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -858,6 +861,69 @@ jobs:
       - name: Run GRN MCP tests
         run: npm --workspace services/grn-mcp run test
 
+  grn-agent-static:
+    name: GRN Agent Runtime Static Checks
+    if: github.event.action != 'closed' && (needs.changes.outputs.shared_all == 'true' || needs.changes.outputs.grn_agent == 'true')
+    needs: [changes]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install GRN agent dependencies
+        run: npm ci --workspace services/grn-agent --include-workspace-root=false --ignore-scripts
+
+      - name: Run GRN agent lint
+        run: npm --workspace services/grn-agent run lint
+
+      # The same script deploy.sh uses: the bundle plus the production
+      # dependencies installed from the committed lockfile for linux-arm64.
+      - name: Package the deploy artifact and check it boots
+        working-directory: services/grn-agent
+        run: |
+          npm run package
+          cd .artifact
+          if [ -n "$(find . -type l)" ]; then echo "The artifact must not contain symlinks"; exit 1; fi
+          TABLE_NAME=ci timeout 5 node index.js > /tmp/grn-agent-boot.log 2>&1 || true
+          cat /tmp/grn-agent-boot.log
+          grep -q "Server listening" /tmp/grn-agent-boot.log
+
+      - name: Lint the CloudFormation template
+        run: |
+          pip install --quiet cfn-lint
+          cfn-lint services/grn-agent/template.yaml
+
+  grn-agent-tests:
+    name: GRN Agent Runtime Tests
+    if: github.event.action != 'closed' && (needs.changes.outputs.shared_all == 'true' || needs.changes.outputs.grn_agent == 'true')
+    needs: [changes]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install GRN agent dependencies
+        run: npm ci --workspace services/grn-agent --include-workspace-root=false --ignore-scripts
+
+      - name: Run GRN agent tests
+        run: npm --workspace services/grn-agent run test
+
   ci-summary:
     name: Platform CI Summary
     runs-on: ubuntu-latest
@@ -891,6 +957,8 @@ jobs:
       - mcp-backend-tests
       - grn-mcp-static
       - grn-mcp-tests
+      - grn-agent-static
+      - grn-agent-tests
     if: always() && github.event.action != 'closed'
 
     steps:
@@ -933,6 +1001,8 @@ jobs:
           check_result "mcp-backend-tests" "${{ needs.mcp-backend-tests.result }}"
           check_result "grn-mcp-static" "${{ needs.grn-mcp-static.result }}"
           check_result "grn-mcp-tests" "${{ needs.grn-mcp-tests.result }}"
+          check_result "grn-agent-static" "${{ needs.grn-agent-static.result }}"
+          check_result "grn-agent-tests" "${{ needs.grn-agent-tests.result }}"
 
           echo "All applicable platform CI checks passed"
 
@@ -946,7 +1016,7 @@ jobs:
     # changes outputs then never gets a chance to evaluate. Gating on
     # ci-summary's explicit result preserves the "ci must pass before deploy"
     # semantic while letting the path-filtered skips through.
-    if: always() && needs.ci-summary.result == 'success' && github.event.action != 'closed' && (needs.changes.outputs.shared_all == 'true' || needs.changes.outputs.grn_backend == 'true' || needs.changes.outputs.grn_frontend == 'true' || needs.changes.outputs.admin_backend == 'true' || needs.changes.outputs.admin_frontend == 'true' || needs.changes.outputs.okra_backend == 'true' || needs.changes.outputs.notifications_backend == 'true' || needs.changes.outputs.store_backend == 'true' || needs.changes.outputs.store_frontend == 'true' || needs.changes.outputs.mcp_backend == 'true' || needs.changes.outputs.grn_mcp == 'true')
+    if: always() && needs.ci-summary.result == 'success' && github.event.action != 'closed' && (needs.changes.outputs.shared_all == 'true' || needs.changes.outputs.grn_backend == 'true' || needs.changes.outputs.grn_frontend == 'true' || needs.changes.outputs.admin_backend == 'true' || needs.changes.outputs.admin_frontend == 'true' || needs.changes.outputs.okra_backend == 'true' || needs.changes.outputs.notifications_backend == 'true' || needs.changes.outputs.store_backend == 'true' || needs.changes.outputs.store_frontend == 'true' || needs.changes.outputs.mcp_backend == 'true' || needs.changes.outputs.grn_mcp == 'true' || needs.changes.outputs.grn_agent == 'true')
     uses: ./.github/workflows/pull-request-staging-validation-reusable.yml
     with:
       shared_all: ${{ needs.changes.outputs.shared_all }}
@@ -960,6 +1030,7 @@ jobs:
       store_frontend: ${{ needs.changes.outputs.store_frontend }}
       mcp_backend: ${{ needs.changes.outputs.mcp_backend }}
       grn_mcp: ${{ needs.changes.outputs.grn_mcp }}
+      grn_agent: ${{ needs.changes.outputs.grn_agent }}
       stripe_event_bus_name_staging: ${{ vars.STRIPE_EVENT_BUS_NAME_STAGING || '' }}
       pr_number: ${{ github.event.pull_request.number }}
     secrets:
