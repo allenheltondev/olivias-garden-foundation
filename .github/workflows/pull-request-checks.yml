@@ -884,11 +884,14 @@ jobs:
       - name: Run GRN agent lint
         run: npm --workspace services/grn-agent run lint
 
-      - name: Bundle the runtime and check it boots
+      # The same script deploy.sh uses: the bundle plus the production
+      # dependencies installed from the committed lockfile for linux-arm64.
+      - name: Package the deploy artifact and check it boots
         working-directory: services/grn-agent
         run: |
-          npm run build
-          cd dist
+          npm run package
+          cd .artifact
+          if [ -n "$(find . -type l)" ]; then echo "The artifact must not contain symlinks"; exit 1; fi
           TABLE_NAME=ci timeout 5 node index.js > /tmp/grn-agent-boot.log 2>&1 || true
           cat /tmp/grn-agent-boot.log
           grep -q "Server listening" /tmp/grn-agent-boot.log

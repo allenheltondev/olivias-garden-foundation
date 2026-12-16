@@ -11,7 +11,9 @@
  * Error messages carry a stable `error` code and, for unexpected failures,
  * the turn's `correlation_id` so a grower's report can be traced.
  *
- * Turns on one connection run one at a time, in the order they arrive.
+ * Turns on one connection run one at a time, in the order they arrive. Across
+ * connections and runtime instances, a per-conversation lease in the chat
+ * table lets one turn run at a time; a second socket gets `session_busy`.
  */
 
 import { turnCorrelationId, withTurn } from './correlation.mjs';
@@ -69,35 +71,77 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
- *   openSession({ sessionId, userId, planId }) → { config, plan },
+ *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
  *   closeMcpClients(clients),
- *   flushMemory?(agent)
+ *   acquireTurn(storageSessionId, userId, holder) → turns finished so far (throws session_busy),
+ *   renewTurn(storageSessionId, holder) → false when the lease was lost,
+ *   releaseTurn(storageSessionId, holder) → new turn count, or null when lost,
+ *   newHolderId() → a unique lease holder id,
+ *   flushMemory?(agent),
+ *   renewEveryMs?
  * }
  */
 export function createConnection({ userId, send, log, deps }) {
-  let current = null; // { sessionId, agent, mcpClients }
+  // The agent for the session this socket last used, and the turn count its
+  // in-memory history reflects. Another socket's turn moves the stored count
+  // on, and the agent is then rebuilt from the saved snapshot.
+  let current = null; // { storageSessionId, agent, mcpClients, turnSeq }
   let queue = Promise.resolve();
   let closed = false;
+  const renewEveryMs = deps.renewEveryMs ?? 30_000;
 
   const sendError = (error, message, correlationId) =>
     send({ type: 'error', error, ...(message ? { message } : {}), ...(correlationId ? { correlation_id: correlationId } : {}) });
 
-  async function useSession(message) {
-    if (current && current.sessionId === message.sessionId) {
-      // A plan id on a later message must still match the session's plan.
-      if (message.planId !== undefined && message.planId !== current.planId) {
-        throw new SessionRefused('plan_mismatch', 'This conversation follows a different plan.');
-      }
-      return current;
-    }
-    const { config, plan } = await deps.openSession({ sessionId: message.sessionId, userId, planId: message.planId });
-    const built = await deps.buildAgent({ sessionId: message.sessionId, userId, config, plan });
+  async function agentFor(opened, turnSeq) {
+    if (current && current.storageSessionId === opened.storageSessionId && current.turnSeq === turnSeq) return current;
+    const built = await deps.buildAgent({ sessionId: opened.storageSessionId, userId, config: opened.config, plan: opened.plan });
     const previous = current;
-    current = { sessionId: message.sessionId, planId: plan.id, ...built };
+    current = { storageSessionId: opened.storageSessionId, turnSeq, ...built };
     if (previous) await deps.closeMcpClients(previous.mcpClients);
     return current;
+  }
+
+  async function runTurn(message) {
+    // Ownership is checked again on every turn, before anything is loaded.
+    const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
+    const holder = deps.newHolderId();
+    const turnSeq = await deps.acquireTurn(opened.storageSessionId, userId, holder);
+    let finished = false;
+    const renewal = setInterval(() => {
+      deps
+        .renewTurn(opened.storageSessionId, holder)
+        .then((held) => held || log.warn({ correlationId: message.correlationId, sessionId: message.sessionId }, 'Turn lease lost'))
+        .catch((err) => log.warn({ correlationId: message.correlationId, err }, 'Turn lease renewal failed'));
+    }, renewEveryMs);
+    renewal.unref?.();
+    try {
+      const session = await agentFor(opened, turnSeq);
+      log.info({ correlationId: message.correlationId, userId, sessionId: message.sessionId, planId: opened.plan.id, turnSeq, chip: Boolean(message.reply) }, 'Turn started');
+      await deps.handleUserMessage(session.agent, {
+        request: message.request,
+        sessionId: opened.storageSessionId,
+        // The browser knows its own id, never the storage id.
+        send: (out) => send(out?.type === 'complete' ? { ...out, session_id: message.sessionId } : out),
+        userId,
+        reply: message.reply,
+        correlationId: message.correlationId
+      });
+      finished = true;
+    } finally {
+      clearInterval(renewal);
+      const next = await deps.releaseTurn(opened.storageSessionId, holder).catch((err) => {
+        log.warn({ correlationId: message.correlationId, err }, 'Turn lease release failed');
+        return null;
+      });
+      // After a failed or contested turn the in-memory history may differ
+      // from what was saved, so the next turn reloads it.
+      if (current?.storageSessionId === opened.storageSessionId) {
+        current.turnSeq = finished && next !== null ? next : -1;
+      }
+    }
   }
 
   async function turn(raw) {
@@ -110,17 +154,8 @@ export function createConnection({ userId, send, log, deps }) {
     await withTurn(message.correlationId, async () => {
       const started = Date.now();
       try {
-        const session = await useSession(message);
-        log.info({ correlationId: message.correlationId, userId, sessionId: session.sessionId, planId: session.planId, chip: Boolean(message.reply) }, 'Turn started');
-        await deps.handleUserMessage(session.agent, {
-          request: message.request,
-          sessionId: session.sessionId,
-          send,
-          userId,
-          reply: message.reply,
-          correlationId: message.correlationId
-        });
-        log.info({ correlationId: message.correlationId, sessionId: session.sessionId, ms: Date.now() - started }, 'Turn finished');
+        await runTurn(message);
+        log.info({ correlationId: message.correlationId, sessionId: message.sessionId, ms: Date.now() - started }, 'Turn finished');
       } catch (error) {
         if (error instanceof SessionRefused) {
           log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: error.code }, 'Session refused');

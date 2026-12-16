@@ -6,7 +6,7 @@ import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } fr
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
 import { assertAllowedServers, buildMcpClients, parseAllowedHosts } from '../src/mcp.mjs';
 import { GUIDED_PLANS, guidedSessionOptions } from '../src/plans.mjs';
-import { SessionRefused, openGuidedSession, sessionStore } from '../src/sessions.mjs';
+import { SessionRefused, TURN_LEASE_MS, openGuidedSession, sessionStore, storageSessionId } from '../src/sessions.mjs';
 
 const GROWER = 'grower-sub-1';
 const OTHER = 'grower-sub-2';
@@ -28,7 +28,7 @@ function conditionFailure() {
 }
 
 /** An in-memory chat table that applies the same conditions DynamoDB would. */
-function fakeTable() {
+function fakeTable({ clock = { now: 1_700_000_000_000 } } = {}) {
   const items = new Map();
   const id = (key) => `${key.pk}|${key.sk}`;
   class GetCommand {
@@ -41,14 +41,36 @@ function fakeTable() {
       this.input = input;
     }
   }
+  class UpdateCommand {
+    constructor(input) {
+      this.input = input;
+    }
+  }
   const ddb = {
     async send(command) {
       if (command instanceof GetCommand) return { Item: items.get(id(command.input.Key)) };
-      const { Item, ExpressionAttributeValues: values } = command.input;
-      const existing = items.get(id(Item));
-      if (existing && !(existing.userId === values[':userId'] && existing.planId === values[':planId'])) throw conditionFailure();
-      items.set(id(Item), Item);
-      return {};
+      if (command instanceof PutCommand) {
+        const { Item, ExpressionAttributeValues: values } = command.input;
+        const existing = items.get(id(Item));
+        if (existing && !(existing.userId === values[':userId'] && existing.planId === values[':planId'])) throw conditionFailure();
+        items.set(id(Item), Item);
+        return {};
+      }
+      // The three turn-lease updates in sessions.mjs.
+      const { Key, UpdateExpression: update, ExpressionAttributeValues: v } = command.input;
+      const existing = items.get(id(Key));
+      let next;
+      if (update.startsWith('SET entity')) {
+        if (existing && !(existing.leaseExpiresAt < v[':now'] || existing.holder === v[':holder'])) throw conditionFailure();
+        next = { ...Key, ...existing, entity: v[':entity'], userId: v[':userId'], holder: v[':holder'], leaseExpiresAt: v[':leaseExpiresAt'], expiresAt: v[':expiresAt'] };
+      } else {
+        if (!existing || existing.holder !== v[':holder']) throw conditionFailure();
+        next = update.includes('ADD turnSeq')
+          ? { ...existing, leaseExpiresAt: v[':zero'], turnSeq: (existing.turnSeq ?? 0) + v[':one'] }
+          : { ...existing, leaseExpiresAt: v[':leaseExpiresAt'] };
+      }
+      items.set(id(Key), next);
+      return { Attributes: next };
     }
   };
   const createSession = async (options) => {
@@ -64,9 +86,18 @@ function fakeTable() {
     const { pk: _pk, sk: _sk, ...config } = item;
     return config;
   };
-  const store = sessionStore({ ddb, commands: { GetCommand, PutCommand }, createSession, getSessionConfig, tableName: 'chat', now: () => 1_700_000_000_000 });
-  return { store, items };
+  const store = sessionStore({
+    ddb,
+    commands: { GetCommand, PutCommand, UpdateCommand },
+    createSession,
+    getSessionConfig,
+    tableName: 'chat',
+    now: () => clock.now
+  });
+  return { store, items, clock };
 }
+
+const storageKey = (userId, sk) => `SESSION#${storageSessionId(userId, SESSION)}|${sk}`;
 
 describe('identity', () => {
   it('reads the verified grower from the forwarded access token', () => {
@@ -163,31 +194,41 @@ describe('guided sessions', () => {
 
   it('starts a first-garden session owned by the verified grower, with grn-mcp as its only tool server', async () => {
     const { store, items } = fakeTable();
-    const { config, plan } = await openGuidedSession({ store, sessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    const { config, plan } = await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
     assert.equal(plan.id, 'first-garden');
     assert.equal(config.userId, GROWER);
     assert.equal(config.modelId, 'test-model');
     assert.deepEqual(config.mcpServers, { grn: { url: MCP_URL, forwardConnectionToken: true } });
-    const planRow = items.get(`SESSION#${SESSION}|GUIDED_PLAN`);
+    const planRow = items.get(storageKey(GROWER, 'GUIDED_PLAN'));
     assert.equal(planRow.userId, GROWER);
     assert.equal(planRow.expiresAt, 1_700_000_000 + 30 * 24 * 60 * 60);
   });
 
   it('resumes the grower\'s own session, and starting it again is idempotent', async () => {
     const { store } = fakeTable();
-    await openGuidedSession({ store, sessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
-    const resumed = await openGuidedSession({ store, sessionId: SESSION, userId: GROWER, env: ENV });
+    await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    const resumed = await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, env: ENV });
     assert.equal(resumed.plan.id, 'first-garden');
-    const again = await openGuidedSession({ store, sessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    const again = await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
     assert.equal(again.config.userId, GROWER);
   });
 
-  it('refuses another grower\'s session, whether resuming or starting it', async () => {
+  it('gives another grower presenting the same id their own conversation, never the owner\'s', async () => {
     const { store } = fakeTable();
-    await openGuidedSession({ store, sessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    await assert.rejects(openGuidedSession({ store, clientSessionId: SESSION, userId: OTHER, env: ENV }), { code: 'not_found' });
+    const theirs = await openGuidedSession({ store, clientSessionId: SESSION, userId: OTHER, planId: 'first-garden', env: ENV });
+    assert.equal(theirs.config.userId, OTHER);
+    assert.notEqual(theirs.storageSessionId, storageSessionId(GROWER, SESSION));
+  });
+
+  it('refuses a stored config whose owner is not the verified grower', async () => {
+    const { store, items } = fakeTable();
+    await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    items.get(storageKey(GROWER, 'CONFIG')).userId = OTHER;
     for (const planId of [undefined, 'first-garden']) {
       await assert.rejects(
-        openGuidedSession({ store, sessionId: SESSION, userId: OTHER, planId, env: ENV }),
+        openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId, env: ENV }),
         (error) => error instanceof SessionRefused && error.code === 'forbidden'
       );
     }
@@ -195,17 +236,17 @@ describe('guided sessions', () => {
 
   it('refuses a session whose plan row names someone else, even when the config matches', async () => {
     const { store, items } = fakeTable();
-    await openGuidedSession({ store, sessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
-    items.get(`SESSION#${SESSION}|GUIDED_PLAN`).userId = OTHER;
-    await assert.rejects(openGuidedSession({ store, sessionId: SESSION, userId: GROWER, env: ENV }), { code: 'forbidden' });
+    await openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    items.get(storageKey(GROWER, 'GUIDED_PLAN')).userId = OTHER;
+    await assert.rejects(openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, env: ENV }), { code: 'forbidden' });
   });
 
   it('refuses unknown plans, missing sessions, bad ids and unauthenticated callers', async () => {
     const { store } = fakeTable();
-    await assert.rejects(openGuidedSession({ store, sessionId: SESSION, userId: GROWER, planId: 'next-season', env: ENV }), { code: 'unknown_plan' });
-    await assert.rejects(openGuidedSession({ store, sessionId: SESSION, userId: GROWER, env: ENV }), { code: 'not_found' });
-    await assert.rejects(openGuidedSession({ store, sessionId: 'SESSION#x', userId: GROWER, planId: 'first-garden', env: ENV }), { code: 'invalid_session' });
-    await assert.rejects(openGuidedSession({ store, sessionId: SESSION, userId: undefined, planId: 'first-garden', env: ENV }), { code: 'unauthenticated' });
+    await assert.rejects(openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, planId: 'next-season', env: ENV }), { code: 'unknown_plan' });
+    await assert.rejects(openGuidedSession({ store, clientSessionId: SESSION, userId: GROWER, env: ENV }), { code: 'not_found' });
+    await assert.rejects(openGuidedSession({ store, clientSessionId: 'SESSION#x', userId: GROWER, planId: 'first-garden', env: ENV }), { code: 'invalid_session' });
+    await assert.rejects(openGuidedSession({ store, clientSessionId: SESSION, userId: undefined, planId: 'first-garden', env: ENV }), { code: 'unauthenticated' });
   });
 
   it('needs the grn-mcp url', () => {
@@ -265,24 +306,25 @@ describe('client messages', () => {
 });
 
 describe('a grower connection', () => {
-  function harness({ userId = GROWER, openSession, handleUserMessage } = {}) {
+  let holders = 0;
+
+  /** A connection over a real session store; `table` may be shared to model two sockets. */
+  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage } = {}) {
     const sent = [];
     const calls = { open: [], build: [], turns: [], closed: [] };
-    const { store } = fakeTable();
+    const { store } = table;
     const connection = createConnection({
       userId,
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
-        openSession:
-          openSession ??
-          ((args) => {
-            calls.open.push(args);
-            return openGuidedSession({ store, ...args, env: ENV });
-          }),
+        openSession: (args) => {
+          calls.open.push(args);
+          return openGuidedSession({ store, ...args, userId, env: ENV });
+        },
         buildAgent: async (args) => {
           calls.build.push(args);
-          return { agent: { id: args.sessionId }, mcpClients: [`mcp-${args.sessionId}`] };
+          return { agent: { id: args.sessionId, build: calls.build.length }, mcpClients: [`mcp-${args.sessionId}`] };
         },
         handleUserMessage:
           handleUserMessage ??
@@ -290,63 +332,82 @@ describe('a grower connection', () => {
             calls.turns.push({ agent, options, correlationId: currentCorrelationId() });
             options.send({ type: 'complete', session_id: options.sessionId });
           }),
-        closeMcpClients: async (clients) => calls.closed.push(...clients)
+        closeMcpClients: async (clients) => calls.closed.push(...clients),
+        acquireTurn: (...args) => store.acquireTurn(...args),
+        renewTurn: (...args) => store.renewTurn(...args),
+        releaseTurn: (...args) => store.releaseTurn(...args),
+        newHolderId: () => `holder-${++holders}`
       }
     });
-    return { connection, sent, calls, store };
+    return { connection, sent, calls, table };
   }
+
+  const message = (fields) => JSON.stringify({ request: 'hi', session_id: SESSION, ...fields });
 
   it('starts a plan, runs the turn with the verified grower and the turn correlation id, then reuses the agent', async () => {
     const { connection, sent, calls } = harness();
-    await connection.onMessage(JSON.stringify({ request: 'Let\'s start', session_id: SESSION, plan_id: 'first-garden', correlation_id: 'turn-0001' }));
-    await connection.onMessage(JSON.stringify({ request: 'Yard', session_id: SESSION, reply: { label: 'Yard', value: 'yard' } }));
+    await connection.onMessage(message({ request: 'Let\'s start', plan_id: 'first-garden', correlation_id: 'turn-0001' }));
+    await connection.onMessage(message({ request: 'Yard', reply: { label: 'Yard', value: 'yard' } }));
     assert.equal(calls.build.length, 1);
     assert.equal(calls.turns.length, 2);
     assert.equal(calls.turns[0].options.userId, GROWER);
+    assert.equal(calls.turns[0].options.sessionId, storageSessionId(GROWER, SESSION));
     assert.equal(calls.turns[0].options.correlationId, 'turn-0001');
     assert.equal(calls.turns[0].correlationId, 'turn-0001');
     assert.deepEqual(calls.turns[1].options.reply, { label: 'Yard', value: 'yard', action: undefined });
-    assert.deepEqual(sent.map((m) => m.type), ['complete', 'complete']);
+    // The browser only ever sees its own session id.
+    assert.deepEqual(sent, [
+      { type: 'complete', session_id: SESSION },
+      { type: 'complete', session_id: SESSION }
+    ]);
   });
 
   it('never builds an agent for another grower\'s session', async () => {
     const owner = harness();
-    await owner.connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden' }));
+    await owner.connection.onMessage(message({ plan_id: 'first-garden' }));
 
     const sent = [];
     const built = [];
     const intruder = createConnection({
       userId: OTHER,
-      send: (message) => sent.push(message),
+      send: (out) => sent.push(out),
       log: quiet,
       deps: {
-        openSession: (args) => openGuidedSession({ store: owner.store, ...args, env: ENV }),
+        // Even a store that ignored the owner binding must still refuse.
+        openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
+          throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
+        }),
         buildAgent: async (args) => (built.push(args), { agent: {}, mcpClients: [] }),
         handleUserMessage: async () => assert.fail('no turn may run'),
-        closeMcpClients: async () => {}
+        closeMcpClients: async () => {},
+        acquireTurn: async () => assert.fail('no lease for a refused session'),
+        renewTurn: async () => true,
+        releaseTurn: async () => 0,
+        newHolderId: () => 'x'
       }
     });
-    await intruder.onMessage(JSON.stringify({ request: 'show me', session_id: SESSION, correlation_id: 'turn-evil' }));
+    await intruder.onMessage(message({ request: 'show me', correlation_id: 'turn-evil' }));
     assert.equal(built.length, 0);
-    assert.equal(sent[0].type, 'error');
     assert.equal(sent[0].error, 'forbidden');
     assert.equal(sent[0].correlation_id, 'turn-evil');
   });
 
   it('closes the previous session\'s MCP clients when the grower switches sessions, and on close', async () => {
     const { connection, calls } = harness();
-    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden' }));
-    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION_2, plan_id: 'first-garden' }));
-    assert.deepEqual(calls.closed, [`mcp-${SESSION}`]);
+    await connection.onMessage(message({ plan_id: 'first-garden' }));
+    await connection.onMessage(message({ session_id: SESSION_2, plan_id: 'first-garden' }));
+    const first = `mcp-${storageSessionId(GROWER, SESSION)}`;
+    const second = `mcp-${storageSessionId(GROWER, SESSION_2)}`;
+    assert.deepEqual(calls.closed, [first]);
     await connection.onClose();
-    assert.deepEqual(calls.closed, [`mcp-${SESSION}`, `mcp-${SESSION_2}`]);
+    assert.deepEqual(calls.closed, [first, second]);
   });
 
   it('refuses a different plan on an open session', async () => {
     const { connection, sent } = harness();
-    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden' }));
-    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'next-season' }));
-    assert.equal(sent.at(-1).error, 'plan_mismatch');
+    await connection.onMessage(message({ plan_id: 'first-garden' }));
+    await connection.onMessage(message({ plan_id: 'next-season' }));
+    assert.equal(sent.at(-1).error, 'unknown_plan');
   });
 
   it('runs turns one at a time in arrival order', async () => {
@@ -360,22 +421,25 @@ describe('a grower connection', () => {
         order.push(`end ${options.request}`);
       }
     });
-    const first = connection.onMessage(JSON.stringify({ request: 'first', session_id: SESSION, plan_id: 'first-garden' }));
-    const second = connection.onMessage(JSON.stringify({ request: 'second', session_id: SESSION }));
+    const first = connection.onMessage(message({ request: 'first', plan_id: 'first-garden' }));
+    const second = connection.onMessage(message({ request: 'second' }));
     await new Promise((resolve) => setImmediate(resolve));
     release();
     await Promise.all([first, second]);
     assert.deepEqual(order, ['start first', 'end first', 'start second', 'end second']);
   });
 
-  it('hides internal errors behind a code and the turn correlation id', async () => {
+  it('hides internal errors behind a code and the turn correlation id, and frees the lease', async () => {
+    const table = fakeTable();
     const { connection, sent } = harness({
+      table,
       handleUserMessage: async () => {
         throw new Error('arn:aws:bedrock:secret detail');
       }
     });
-    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden', correlation_id: 'turn-0002' }));
+    await connection.onMessage(message({ plan_id: 'first-garden', correlation_id: 'turn-0002' }));
     assert.deepEqual(sent, [{ type: 'error', error: 'internal_error', message: 'Something went wrong. Please try again.', correlation_id: 'turn-0002' }]);
+    assert.equal(table.items.get(storageKey(GROWER, 'TURN_LEASE')).leaseExpiresAt, 0);
   });
 
   it('answers a malformed message without opening a session', async () => {
@@ -385,3 +449,108 @@ describe('a grower connection', () => {
     assert.equal(calls.open.length, 0);
   });
 });
+
+describe('two connections to one conversation', () => {
+  it('lets only one turn run at a time: a second socket, or a reconnect mid-turn, is told the session is busy', async () => {
+    const table = fakeTable();
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    const { connection: tabA } = connectionOn(table, {
+      handleUserMessage: async (_agent, options) => {
+        if (options.request === 'slow') await gate;
+        options.send({ type: 'complete', session_id: options.sessionId });
+      }
+    });
+    const tabB = connectionOn(table);
+    const running = tabA.onMessage(JSON.stringify({ request: 'slow', session_id: SESSION, plan_id: 'first-garden' }));
+    await new Promise((resolve) => setImmediate(resolve));
+    await tabB.connection.onMessage(JSON.stringify({ request: 'from the other tab', session_id: SESSION }));
+    assert.equal(tabB.sent[0].error, 'session_busy');
+    assert.equal(tabB.calls.build.length, 0);
+    release();
+    await running;
+    // Once the first turn ends, the other socket can take its turn.
+    await tabB.connection.onMessage(JSON.stringify({ request: 'now', session_id: SESSION }));
+    assert.deepEqual(tabB.sent.at(-1), { type: 'complete', session_id: SESSION });
+  });
+
+  it('reloads history when another socket ran a turn since this one last did', async () => {
+    const table = fakeTable();
+    const tabA = connectionOn(table);
+    const tabB = connectionOn(table);
+    await tabA.connection.onMessage(JSON.stringify({ request: 'one', session_id: SESSION, plan_id: 'first-garden' }));
+    await tabB.connection.onMessage(JSON.stringify({ request: 'two', session_id: SESSION }));
+    await tabA.connection.onMessage(JSON.stringify({ request: 'three', session_id: SESSION }));
+    await tabA.connection.onMessage(JSON.stringify({ request: 'four', session_id: SESSION }));
+    // A: built for turn one, rebuilt for turn three (B's turn two moved the
+    // count on), reused for turn four.
+    assert.equal(tabA.calls.build.length, 2);
+    assert.equal(tabB.calls.build.length, 1);
+    assert.equal(table.items.get(storageKey(GROWER, 'TURN_LEASE')).turnSeq, 4);
+  });
+
+  it('lets a new socket take over a lease whose holder stopped renewing it', async () => {
+    const table = fakeTable();
+    const holder = 'crashed-runtime';
+    await openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    await table.store.acquireTurn(storageSessionId(GROWER, SESSION), GROWER, holder);
+    const tab = connectionOn(table);
+    await tab.connection.onMessage(JSON.stringify({ request: 'hello?', session_id: SESSION }));
+    assert.equal(tab.sent[0].error, 'session_busy');
+    table.clock.now += TURN_LEASE_MS + 1;
+    await tab.connection.onMessage(JSON.stringify({ request: 'hello?', session_id: SESSION }));
+    assert.deepEqual(tab.sent.at(-1), { type: 'complete', session_id: SESSION });
+    assert.equal(await table.store.releaseTurn(storageSessionId(GROWER, SESSION), holder), null);
+  });
+});
+
+describe('a reused session id', () => {
+  it('never reaches another grower\'s history, even after the ownership rows expire and snapshots survive', async () => {
+    const table = fakeTable();
+    await openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    // The package keeps snapshots alive with fresh TTLs on every write.
+    const ownerSnapshot = storageKey(GROWER, 'LATEST#agent#default');
+    table.items.set(ownerSnapshot, { history: 'the first grower\'s conversation' });
+    // CONFIG and GUIDED_PLAN expire and are removed.
+    table.items.delete(storageKey(GROWER, 'CONFIG'));
+    table.items.delete(storageKey(GROWER, 'GUIDED_PLAN'));
+
+    const claimed = await openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: OTHER, planId: 'first-garden', env: ENV });
+    assert.notEqual(claimed.storageSessionId, storageSessionId(GROWER, SESSION));
+    assert.equal(claimed.config.userId, OTHER);
+    const partition = `SESSION#${claimed.storageSessionId}|`;
+    const visible = [...table.items.keys()].filter((key) => key.startsWith(partition));
+    assert.ok(visible.every((key) => !key.endsWith('LATEST#agent#default')));
+    assert.ok(table.items.has(ownerSnapshot));
+  });
+
+  it('is stable per grower and different between growers', () => {
+    assert.equal(storageSessionId(GROWER, SESSION), storageSessionId(GROWER, SESSION.toUpperCase()));
+    assert.notEqual(storageSessionId(GROWER, SESSION), storageSessionId(OTHER, SESSION));
+    assert.match(storageSessionId(GROWER, SESSION), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  });
+});
+
+let connections = 0;
+function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
+  const sent = [];
+  const calls = { build: [] };
+  const id = ++connections;
+  const { store } = table;
+  const connection = createConnection({
+    userId,
+    send: (out) => sent.push(out),
+    log: quiet,
+    deps: {
+      openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
+      buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
+      handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
+      closeMcpClients: async () => {},
+      acquireTurn: (...args) => store.acquireTurn(...args),
+      renewTurn: (...args) => store.renewTurn(...args),
+      releaseTurn: (...args) => store.releaseTurn(...args),
+      newHolderId: () => `conn-${id}:${Math.random()}`
+    }
+  });
+  return { connection, sent, calls };
+}

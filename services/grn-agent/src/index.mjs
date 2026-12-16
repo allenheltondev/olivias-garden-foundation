@@ -21,7 +21,7 @@ import { createAssistant, createSession, getSessionConfig, handleUserMessage } f
 import { McpClient, MemoryManager } from '@strands-agents/sdk';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { z } from 'zod';
 import { agentBuilder } from './agent.mjs';
 import { createConnection } from './connection.mjs';
@@ -38,7 +38,7 @@ const memoryId = env.AGENT_MEMORY_ID;
 
 const store = sessionStore({
   ddb: DynamoDBDocumentClient.from(new DynamoDBClient({})),
-  commands: { GetCommand, PutCommand },
+  commands: { GetCommand, PutCommand, UpdateCommand },
   createSession,
   getSessionConfig,
   tableName
@@ -101,10 +101,14 @@ const app = new BedrockAgentCoreApp({
       send,
       log,
       deps: {
-        openSession: ({ sessionId, planId }) => openGuidedSession({ store, sessionId, userId, planId, env }),
+        openSession: ({ clientSessionId, planId }) => openGuidedSession({ store, clientSessionId, userId, planId, env }),
         buildAgent: (args) => buildAgent({ ...args, connectionToken, connectionCorrelationId }),
         handleUserMessage,
         closeMcpClients,
+        acquireTurn: (sessionId, owner, holder) => store.acquireTurn(sessionId, owner, holder),
+        renewTurn: (sessionId, holder) => store.renewTurn(sessionId, holder),
+        releaseTurn: (sessionId, holder) => store.releaseTurn(sessionId, holder),
+        newHolderId: () => `${connectionCorrelationId}:${randomUUID()}`,
         flushMemory: (agent) => agent?.memoryManager?.flush()
       }
     });

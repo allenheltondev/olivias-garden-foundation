@@ -1,14 +1,24 @@
 /**
- * Guided sessions: who owns one, which plan it follows, and how a grower
- * starts one.
+ * Guided sessions: who owns one, which plan it follows, how a grower starts
+ * one, and who may run its next turn.
  *
- * A session is two rows in the agent chat table, both under
- * `pk = SESSION#<sessionId>`:
+ * The browser names a conversation with its own UUID. The runtime stores it
+ * under a different id derived from that UUID AND the verified grower
+ * (`storageSessionId`), so two growers can never share a partition: even
+ * after the ownership rows expire, or while the package's snapshots outlive
+ * them, someone else presenting the same UUID lands in an empty conversation
+ * of their own.
+ *
+ * A session is these rows in the agent chat table, all under
+ * `pk = SESSION#<storageSessionId>`:
  *
  * - `sk = CONFIG`: the @readysetcloud/agent session config (owner, prompt,
  *   model, MCP servers), written with the package's `createSession`.
  * - `sk = GUIDED_PLAN`: the plan the session follows and its owner, written
  *   by this runtime.
+ * - `sk = TURN_LEASE`: who is running a turn now, and how many turns have
+ *   finished. One turn runs at a time per conversation, across sockets and
+ *   runtime instances, because the package writes snapshots unconditionally.
  *
  * Only the runtime writes either row, with the grower the AgentCore authorizer
  * verified, so the owner never comes from the browser. Both writes are
@@ -16,6 +26,7 @@
  * so starting a session is idempotent.
  */
 
+import { createHash } from 'node:crypto';
 import { guidedPlan, guidedSessionOptions } from './plans.mjs';
 
 const SESSION_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,6 +34,10 @@ const SESSION_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export const GUIDED_PLAN_ENTITY = 'GuidedPlan';
+export const TURN_LEASE_ENTITY = 'TurnLease';
+// Renewed while a turn runs (connection.mjs), so it only lapses when the
+// runtime holding it stops.
+export const TURN_LEASE_MS = 120_000;
 
 export class SessionRefused extends Error {
   constructor(code, message) {
@@ -35,18 +50,29 @@ export function isSessionId(value) {
   return typeof value === 'string' && SESSION_ID_SHAPE.test(value);
 }
 
+/**
+ * The id the conversation is stored under: a UUID-shaped digest of the
+ * verified grower and the browser's session id. Deterministic, so the grower
+ * resumes it from any device, and different for every grower.
+ */
+export function storageSessionId(userId, clientSessionId) {
+  const hex = createHash('sha256').update(`grn-agent:v1:${userId}:${clientSessionId.toLowerCase()}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 function isConditionFailure(error) {
   return error?.name === 'ConditionalCheckFailedException';
 }
 
 /**
  * DynamoDB access for guided sessions.
- * deps: { ddb (a DynamoDBDocumentClient), commands: { GetCommand, PutCommand },
+ * deps: { ddb (a DynamoDBDocumentClient), commands: { GetCommand, PutCommand, UpdateCommand },
  *         createSession, getSessionConfig, tableName, now? }
  */
 export function sessionStore(deps) {
   const now = deps.now ?? Date.now;
   const key = (sessionId) => ({ pk: `SESSION#${sessionId}`, sk: 'GUIDED_PLAN' });
+  const leaseKey = (sessionId) => ({ pk: `SESSION#${sessionId}`, sk: 'TURN_LEASE' });
 
   return {
     getConfig: (sessionId) => deps.getSessionConfig(sessionId, deps.tableName),
@@ -94,22 +120,101 @@ export function sessionStore(deps) {
         if (!existing) throw new Error('The session is still being created; try again.');
         return existing;
       }
+    },
+
+    /**
+     * Takes the session's turn lease for `holder`. Resolves with the number of
+     * turns finished so far, or throws `session_busy` while another holder's
+     * lease is live.
+     */
+    async acquireTurn(sessionId, userId, holder) {
+      const at = now();
+      try {
+        const res = await deps.ddb.send(
+          new deps.commands.UpdateCommand({
+            TableName: deps.tableName,
+            Key: leaseKey(sessionId),
+            UpdateExpression: 'SET entity = :entity, userId = :userId, holder = :holder, leaseExpiresAt = :leaseExpiresAt, expiresAt = :expiresAt',
+            ConditionExpression: 'attribute_not_exists(pk) OR leaseExpiresAt < :now OR holder = :holder',
+            ExpressionAttributeValues: {
+              ':entity': TURN_LEASE_ENTITY,
+              ':userId': userId,
+              ':holder': holder,
+              ':leaseExpiresAt': at + TURN_LEASE_MS,
+              ':expiresAt': Math.floor(at / 1000) + SESSION_TTL_SECONDS,
+              ':now': at
+            },
+            ReturnValues: 'ALL_NEW'
+          })
+        );
+        return res.Attributes?.turnSeq ?? 0;
+      } catch (error) {
+        if (isConditionFailure(error)) {
+          throw new SessionRefused('session_busy', 'This conversation is answering in another window. Try again in a moment.');
+        }
+        throw error;
+      }
+    },
+
+    /** Extends a held lease. Resolves false when the lease was lost. */
+    async renewTurn(sessionId, holder) {
+      try {
+        await deps.ddb.send(
+          new deps.commands.UpdateCommand({
+            TableName: deps.tableName,
+            Key: leaseKey(sessionId),
+            UpdateExpression: 'SET leaseExpiresAt = :leaseExpiresAt',
+            ConditionExpression: 'holder = :holder',
+            ExpressionAttributeValues: { ':holder': holder, ':leaseExpiresAt': now() + TURN_LEASE_MS }
+          })
+        );
+        return true;
+      } catch (error) {
+        if (isConditionFailure(error)) return false;
+        throw error;
+      }
+    },
+
+    /**
+     * Ends a turn: frees the lease and counts the turn. Resolves with the new
+     * turn count, or null when the lease had been lost (the caller then
+     * reloads history before its next turn).
+     */
+    async releaseTurn(sessionId, holder) {
+      try {
+        const res = await deps.ddb.send(
+          new deps.commands.UpdateCommand({
+            TableName: deps.tableName,
+            Key: leaseKey(sessionId),
+            UpdateExpression: 'SET leaseExpiresAt = :zero ADD turnSeq :one',
+            ConditionExpression: 'holder = :holder',
+            ExpressionAttributeValues: { ':holder': holder, ':zero': 0, ':one': 1 },
+            ReturnValues: 'ALL_NEW'
+          })
+        );
+        return res.Attributes?.turnSeq ?? null;
+      } catch (error) {
+        if (isConditionFailure(error)) return null;
+        throw error;
+      }
     }
   };
 }
 
 /**
- * Loads a session for the verified grower, starting it when `planId` names a
- * plan and the session does not exist yet.
+ * Loads the verified grower's session for the browser's `clientSessionId`,
+ * starting it when `planId` names a plan and the session does not exist yet.
  *
- * The ownership check runs before any config or history is used: a session
- * whose owner is not `userId` is refused, as is one with no plan row or a
- * plan row for someone else. Returns `{ config, plan }`.
+ * Everything is keyed by `storageSessionId(userId, clientSessionId)`. The
+ * ownership check still runs before any config or history is used: a
+ * session whose owner is not `userId` is refused, as is one with no plan row
+ * or a plan row for someone else. Returns `{ config, plan, storageSessionId }`.
  */
-export async function openGuidedSession({ store, sessionId, userId, planId, env }) {
+export async function openGuidedSession({ store, clientSessionId, userId, planId, env }) {
   if (!userId) throw new SessionRefused('unauthenticated', 'Sign in to talk with the garden guide.');
-  if (!isSessionId(sessionId)) throw new SessionRefused('invalid_session', 'session_id must be a UUID.');
+  if (!isSessionId(clientSessionId)) throw new SessionRefused('invalid_session', 'session_id must be a UUID.');
   if (planId !== undefined && !guidedPlan(planId)) throw new SessionRefused('unknown_plan', 'That plan is not available.');
+  const sessionId = storageSessionId(userId, clientSessionId);
 
   let config = await store.getConfig(sessionId);
   if (!config) {
@@ -132,5 +237,5 @@ export async function openGuidedSession({ store, sessionId, userId, planId, env 
     throw new SessionRefused('plan_mismatch', 'This conversation follows a different plan.');
   }
 
-  return { config, plan: guidedPlan(stored.planId) };
+  return { config, plan: guidedPlan(stored.planId), storageSessionId: sessionId };
 }

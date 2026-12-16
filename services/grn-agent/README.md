@@ -15,7 +15,7 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
 | --- | --- |
 | `src/index.mjs` | Starts `BedrockAgentCoreApp` and wires the real dependencies. |
 | `src/identity.mjs` | Reads the verified grower (`sub`) and bearer token that AgentCore's JWT authorizer passed through. |
-| `src/sessions.mjs` | Starts and opens guided sessions, and checks ownership before config or history loads. |
+| `src/sessions.mjs` | Starts and opens guided sessions, binds storage to the grower, checks ownership, and holds the per-conversation turn lease. |
 | `src/plans.mjs` | The plans a grower can start (`first-garden`) and each session's prompt, model and MCP server. |
 | `src/mcp.mjs` | The `MCP_ALLOWED_HOSTS` check and the grn-mcp client. The grower's token goes only to allowlisted hosts. |
 | `src/correlation.mjs` | One correlation id per turn, sent on every grn-mcp request. |
@@ -29,10 +29,21 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   client (`AllowedClients`, since access tokens carry `client_id` rather than
   `aud`) before anything reaches the runtime. A socket without a verified
   `sub` is closed with `unauthenticated`.
-- **Session ownership.** Only the runtime creates sessions, with the
-  verified grower as owner. `openGuidedSession` refuses a session whose
-  config or plan row names anyone else, before building an agent or loading
-  history. The tests in `test/grn-agent.test.mjs` cover this.
+- **Session ownership.** A conversation is stored under
+  `storageSessionId(sub, session_id)`, a digest of the verified grower and
+  the browser's UUID. Another grower presenting the same UUID gets an empty
+  conversation of their own, even after the ownership rows expire while the
+  package's snapshots (whose TTL is renewed on every write) survive. Only the
+  runtime creates sessions, with the verified grower as owner, and
+  `openGuidedSession` still refuses a config or plan row that names anyone
+  else before building an agent or loading history.
+- **One turn at a time per conversation.** The package writes snapshots
+  unconditionally, so two sockets (two tabs, or a reconnect while a turn is
+  running) must not both run turns. Each turn takes a `TURN_LEASE` row with a
+  conditional write, renews it while it runs and counts the turn on release.
+  A second socket gets `session_busy`. A socket whose last turn count no
+  longer matches rebuilds its agent from the saved snapshot first. A lease
+  whose holder stops renewing it lapses after two minutes.
 - **Token forwarding.** Sessions list only `grn-mcp`, with
   `forwardConnectionToken`. `MCP_ALLOWED_HOSTS` holds only the grn-mcp host,
   which `scripts/deploy.sh` derives from the grn-mcp stack. An empty list
@@ -85,16 +96,18 @@ Client messages:
 
 Errors are `{ "type": "error", "error": "<code>", "message": "...", "correlation_id": "..." }`
 with codes `unauthenticated`, `invalid_json`, `invalid_message`,
-`invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`
-and `internal_error`. Internal details are only logged.
+`invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`,
+`session_busy` (retry shortly) and `internal_error`. Internal details are only logged.
 
 Each connection handles one turn at a time, in arrival order. The grower's
 token is captured at connect, so a reconnect picks up a refreshed token.
 
 ## Data
 
-The agent chat table holds `SESSION#<id>` partitions: the package's `CONFIG`
-row and snapshots, plus this runtime's `GUIDED_PLAN` row. All rows expire
+The agent chat table holds `SESSION#<storageSessionId>` partitions: the
+package's `CONFIG` row and snapshots, plus this runtime's `GUIDED_PLAN` and
+`TURN_LEASE` rows. Messages to the browser carry its own `session_id`, never
+the storage id. All rows expire
 after 30 days through `expiresAt`. AgentCore Memory is off unless
 `EnableAgentMemory=true`, and is then scoped per grower by `sub`.
 
@@ -109,10 +122,13 @@ that yet.
 npm --workspace services/grn-agent run test
 npm --workspace services/grn-agent run lint
 npm --workspace services/grn-agent run build     # dist/index.js
-npm --workspace services/grn-agent run package   # .artifact/ for AgentCore
+npm --workspace services/grn-agent run package   # .artifact/ for AgentCore, from the root lockfile
 ```
 
-`scripts/deploy.sh` packages the runtime, uploads it under a
+`scripts/package-artifact.mjs` installs the production dependencies with
+`npm ci` from the committed root lockfile for linux-arm64 and keeps the
+monorepo layout, so the artifact resolves the same versions the tests use.
+CI packages and boots that same artifact. `scripts/deploy.sh` packages the runtime, uploads it under a
 commit-versioned key (a fixed key would leave the old bundle running), and
 deploys `template.yaml`. CI deploys it after the GRN backend and grn-mcp.
 
