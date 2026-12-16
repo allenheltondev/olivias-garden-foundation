@@ -247,6 +247,37 @@ paths:
         '422':
           description: Validation error
 
+  /me/first-garden/seed-offer:
+    put:
+      operationId: claimFirstGardenSeedOffer
+      summary: Reserve one optional seed suggestion for the signed-in grower's first garden
+      description: Use a fresh opaque turn ID and reuse it only for retries. No seed order is placed. No body or query fields are accepted.
+      parameters:
+        - in: header
+          name: Authorization
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9_-]{1,128}$' }
+      responses:
+        '200':
+          description: Same turn replays its decision. Subsequent turns receive hidden.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [decision]
+                properties:
+                  decision: { type: string, enum: [offer, requested, hidden] }
+        '400':
+          description: Missing or invalid turn ID or unexpected input
+        '401':
+          description: Authentication required
+        '503':
+          description: Request history or offer state unavailable
   /me/submissions:
     get:
       operationId: listMyOkraSubmissions

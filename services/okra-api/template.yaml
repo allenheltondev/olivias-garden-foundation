@@ -144,12 +144,25 @@ Resources:
               detail-type:
                 - photo.claimed
 
+  FirstGardenOffersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: growerId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: growerId
+          KeyType: HASH
+
   SeedRequestsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: requestId
+          AttributeType: S
+        - AttributeName: email
           AttributeType: S
         - AttributeName: contributorCognitoSub
           AttributeType: S
@@ -159,6 +172,16 @@ Resources:
         - AttributeName: requestId
           KeyType: HASH
       GlobalSecondaryIndexes:
+        # Includes historical guest requests without an application backfill.
+        - IndexName: email-createdAt-index
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes: [contributorCognitoSub]
         - IndexName: contributorCognitoSub-createdAt-index
           KeySchema:
             - AttributeName: contributorCognitoSub
@@ -187,6 +210,7 @@ Resources:
       Environment:
         Variables:
           MEDIA_CDN_DOMAIN: !ImportValue OGF-AssetsPublicDomainName
+          FIRST_GARDEN_OFFERS_TABLE_NAME: !Ref FirstGardenOffersTable
           SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
           SEED_REQUEST_RATE_LIMIT_MAX: '5'
           SEED_REQUEST_RATE_LIMIT_WINDOW_SECONDS: '3600'
@@ -224,6 +248,9 @@ Resources:
               Resource:
                 - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ogf/okra/${EnvironmentName}/seed-request-ip-hash-key'
                 - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ogf/okra/${EnvironmentName}/seed-request-ref-signing-key'
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt FirstGardenOffersTable.Arn
             - Effect: Allow
               Action:
                 - dynamodb:PutItem

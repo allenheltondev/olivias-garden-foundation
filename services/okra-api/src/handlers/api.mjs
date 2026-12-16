@@ -42,6 +42,7 @@ import {
   publishSubmissionCreatedEvent,
   publishSubmissionEditSubmittedEvent
 } from '../services/submission-notifications.mjs';
+import { claimFirstGardenOffer } from '../services/first-garden-offer.mjs';
 import { getUserActivity } from '../services/user-activity.mjs';
 import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
 import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
@@ -97,17 +98,17 @@ import { fuzzCoordinates } from '../services/privacy-fuzzing.mjs';
 import { createHttpRouterHandler, getCorrelationId } from '../services/http-handler.mjs';
 
 const app = new Router();
-let statsDynamoClient = null;
+let apiDynamoClient = null;
 const SEED_PACKETS_SENT_COUNTER_KEY = 'stats#seed-packets-sent';
 const s3 = new S3Client({});
 
-function getStatsDynamoClient() {
-  if (!statsDynamoClient) {
-    statsDynamoClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
+function getApiDynamoClient() {
+  if (!apiDynamoClient) {
+    apiDynamoClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
       marshallOptions: { removeUndefinedValues: true }
     });
   }
-  return statsDynamoClient;
+  return apiDynamoClient;
 }
 
 async function getSeedPacketsSentCount() {
@@ -116,7 +117,7 @@ async function getSeedPacketsSentCount() {
     throw new Error('SEED_REQUESTS_TABLE_NAME is not configured');
   }
 
-  const result = await getStatsDynamoClient().send(new GetCommand({
+  const result = await getApiDynamoClient().send(new GetCommand({
     TableName: tableName,
     Key: { requestId: SEED_PACKETS_SENT_COUNTER_KEY }
   }));
@@ -655,6 +656,25 @@ app.get('/seed-shipments', async () => {
     return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
   } finally {
     await client.end();
+  }
+});
+
+app.put('/me/first-garden/seed-offer', async ({ event }) => {
+  const auth = await resolveOptionalContributor(event);
+  if (!auth.ok) return auth;
+  if (!auth.contributor?.sub) return errorResponse(401, 'UNAUTHORIZED', 'Sign in to check the seed offer');
+  const key = event.headers?.['idempotency-key'] ?? event.headers?.['Idempotency-Key'];
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(key ?? '') || event.body ||
+      Object.keys(event.queryStringParameters ?? {}).length || Object.keys(event.multiValueQueryStringParameters ?? {}).length) {
+    return errorResponse(400, 'INVALID_REQUEST', 'Supply only an Idempotency-Key header and no input fields');
+  }
+  const correlationId = getCorrelationId(event);
+  try {
+    const decision = await claimFirstGardenOffer(getApiDynamoClient(), auth.contributor, key);
+    return { statusCode: 200, headers: { 'cache-control': 'no-store' }, body: { decision } };
+  } catch {
+    console.warn(JSON.stringify({ level: 'warn', message: 'Seed offer unavailable', correlationId }));
+    return errorResponse(503, 'UNAVAILABLE', 'Could not check the seed offer. Try again later.');
   }
 });
 

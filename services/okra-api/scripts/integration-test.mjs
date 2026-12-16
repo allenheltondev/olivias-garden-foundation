@@ -511,6 +511,25 @@ async function run() {
       }
     };
 
+    // The CI identity may have consumed the offer on an earlier run.
+    {
+      const path = '/me/first-garden/seed-offer';
+      const claim = key => publicApi.request(path, {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ' + adminToken, 'Idempotency-Key': key, 'X-Correlation-Id': key }
+      });
+      const first = await claim(idempotencyKey);
+      const retry = await claim(idempotencyKey);
+      const resumed = await claim(crypto.randomUUID());
+      reporter.assert('seed-request', first.status === 200 && Object.keys(first.json ?? {}).length === 1 &&
+        ['offer', 'requested', 'hidden'].includes(first.json?.decision) &&
+        first.headers.get('x-correlation-id') === idempotencyKey, 'Seed offer returns only a correlated decision');
+      reporter.assert('seed-request', retry.status === 200 && retry.json?.decision === first.json?.decision,
+        'Seed offer retry replays the decision');
+      reporter.assert('seed-request', resumed.status === 200 && resumed.json?.decision === 'hidden',
+        'A new turn never repeats the seed invitation');
+    }
+
     // 1. Missing Idempotency-Key → 400
     {
       const res = await publicApi.request('/requests', {

@@ -1,0 +1,25 @@
+$kind: http-request
+name: Seed Offer - Unexpected Email
+description: Use a staging test grower. This reserves a suggestion only and never submits a seed request.
+method: PUT
+url: '{{okraBaseUrl}}/me/first-garden/seed-offer?email=other%40example.org'
+order: 6120
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Idempotency-Key
+    value: postman-first-garden-1
+  - key: X-Correlation-Id
+    value: postman-okra-seed-offer
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Seed offer response is private and correlated", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.headers.get('x-correlation-id')).to.eql('postman-okra-seed-offer');
+          const body = pm.response.json();
+          pm.expect(body.error.code).to.eql('INVALID_REQUEST');
+          pm.expect(body.error.message).to.be.a('string');
+          pm.expect(body).not.to.have.property('decision');
+      });

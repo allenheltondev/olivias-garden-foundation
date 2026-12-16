@@ -1,3 +1,4 @@
+import { firstGardenSeedOffer } from '../../guidance/seed-offer.mjs';
 import { milestoneMet, recomputeProgress, repliesForTurn, steeringProgress, validProposal } from '../../guidance/first-garden.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -152,4 +153,54 @@ test('required skips remain recorded and actionable', () => {
     assert.equal(nextStep(plan, steeringProgress(recomputeProgress(plan, confirmed, at))).objective.id, 'choose-crop');
     assert.equal(saved.milestones['plants-in'].met, false);
   }
+});
+
+test('okra is optional at crop selection even with a different crop or cold winter', async () => {
+  const plan = load('first-garden.json');
+  const objective = plan.milestones[2].objectives[0];
+  const step = { objective, quickReplies: objective.quickReplies, proposedCrop: 'Peas' };
+  const original = structuredClone(step);
+  const args = {
+    step, accessToken: 'token', turnId: 'turn-1', correlationId: 'trace',
+    okraApiUrl: 'https://api.example.org/okra',
+    fetch: async (url, init) => {
+      assert.equal(url.href, 'https://api.example.org/okra/me/first-garden/seed-offer');
+      assert.equal(init.method, 'PUT');
+      assert.equal(init.redirect, 'error');
+      assert.deepEqual(init.headers, {
+        authorization: 'Bearer token', 'idempotency-key': 'turn-1', 'x-correlation-id': 'trace'
+      });
+      return Response.json({ decision: 'offer' });
+    }
+  };
+  for (const climate of [undefined, { hardinessZone: '3a' }, { tooLateThisSeason: true }]) {
+    const offer = await firstGardenSeedOffer({ ...args, climate });
+    assert.deepEqual(offer.replies.map(r => r.label), ['Request free seeds', 'Already requested', 'No thanks']);
+    assert.equal(offer.replies[0].path, '/okra/free-okra-seeds');
+    assert.equal(offer.message.includes('next growing season'), Boolean(climate?.tooLateThisSeason));
+    assert.ok(offer.replies.every(r => r.action !== 'confirm'));
+  }
+  let calls = 0;
+  const skip = { ...args, fetch: async () => { calls++; } };
+  assert.equal(await firstGardenSeedOffer({ ...skip, climate: { noWindowEvenWithIndoorStart: true } }), null);
+  assert.equal(await firstGardenSeedOffer({ ...skip, step: nextStep(plan) }), null);
+  assert.equal(calls, 0);
+  assert.deepEqual(step, original);
+});
+
+test('existing requests, dismissals and unavailable history never invite a duplicate', async () => {
+  const args = {
+    step: { objective: { id: 'choose-crop' } }, accessToken: 'token', turnId: 'a',
+    correlationId: 'b', okraApiUrl: 'https://api.example.org/okra'
+  };
+  const requested = await firstGardenSeedOffer({
+    ...args, fetch: async () => Response.json({ decision: 'requested', email: 'private@example.org' })
+  });
+  assert.deepEqual(requested.replies, []);
+  assert.doesNotMatch(JSON.stringify(requested), /private|token/);
+  for (const fetch of [
+    async () => Response.json({ decision: 'hidden' }),
+    async () => new Response(null, { status: 503 }),
+    async () => { throw new Error('offline'); }
+  ]) assert.equal(await firstGardenSeedOffer({ ...args, fetch }), null);
 });
