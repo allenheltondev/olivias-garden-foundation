@@ -1,0 +1,23 @@
+$kind: http-request
+name: Read progress
+method: GET
+url: '{{baseUrl}}/guidance/plans/first-garden/progress'
+order: 1000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Read progress", () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.planId).to.equal("first-garden");
+        pm.expect(body.revision).to.be.a("number");
+        pm.expect(body.milestones["spot-chosen"].met).to.be.a("boolean");
+        const spot = body.objectives["choose-spot"];
+        pm.collectionVariables.set("guidanceRevision", body.revision);
+        pm.collectionVariables.set("guidanceRequestId", pm.variables.replaceIn("{{$guid}}"));
+        pm.collectionVariables.set("guidanceSpot", spot.captured.locationType === "Yard" ? "Community plot" : "Yard");
+      });

@@ -49,6 +49,11 @@ describe('the catalog', () => {
     }
   });
 
+  it('allows progress reads but never offers direct model writes', () => {
+    assert.ok(names.includes('get_guidance_progress'));
+    assert.ok(!names.includes('update_guidance_objective'));
+  });
+
   it('never lets a key manage keys, nor reach admin endpoints', () => {
     for (const operation of generated.operations) {
       if (operation.path.startsWith('/me/api-keys') || operation.path.startsWith('/admin/')) {

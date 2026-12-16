@@ -1,7 +1,7 @@
 use crate::handlers::{
     agent_task, ai_copilot, analytics, annotation, api_access_request, api_key, bed, billing,
-    catalog, claim, claim_read, crop, feed, garden_canvas, garden_review, garden_share, journal,
-    listing, listing_discovery, reminder, request, user,
+    catalog, claim, claim_read, crop, feed, garden_canvas, garden_review, garden_share, guidance,
+    journal, listing, listing_discovery, reminder, request, user,
 };
 use crate::middleware::correlation::{
     add_correlation_id_to_response, extract_or_generate_correlation_id,
@@ -188,7 +188,9 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
 
         ("GET", "/catalog/crops") => handle(catalog::list_catalog_crops().await)?,
         _ => {
-            if let Some(result) =
+            if let Some(path) = request_path.strip_prefix("/guidance/plans/") {
+                handle(Box::pin(guidance::route(event, &correlation_id, path)).await)?
+            } else if let Some(result) =
                 Box::pin(route_journal_request(event, &correlation_id, request_path)).await
             {
                 handle(result)?

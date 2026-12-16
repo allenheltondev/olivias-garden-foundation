@@ -44,3 +44,86 @@ Both request-history indexes are eventually consistent. A zero count is advisory
 Offer even when the grower prefers another crop. #475 may set noWindowEvenWithIndoorStart only from reliable local guidance or warm-season and frost evidence for Clemson Spineless. Winter lows alone cannot decide this. For a missed planting window use tooLateThisSeason. Missing climate evidence keeps the default invitation.
 
 In #472 render the optional invitation separately. Handle both dismissal replies locally and resolve open_seed_request against the configured foundation site. That page opens the existing request flow with current shipping limits and waitlist handling. Never submit a request, change the chosen crop, confirm an objective or grant map consent from these replies. A null result leaves the normal plan unchanged.
+
+## Saving confirmed progress
+
+Read `GET /guidance/plans/first-garden/progress` to get the signed-in grower's
+snapshot. A new plan starts at revision zero. After a chip tap or explicit yes,
+the grower client sends `PUT /guidance/plans/first-garden/objectives/choose-spot`
+with a fresh request UUID and the displayed revision.
+
+```json
+{
+  "requestId": "982cb73d-433a-4c48-8ea8-3620ad016828",
+  "expectedRevision": 0,
+  "confirmed": true,
+  "status": "done",
+  "captured": { "locationType": "Yard" }
+}
+```
+
+Only a grower session can confirm an update. The assistant may propose an
+answer. Keep unconfirmed answers out of the progress endpoint. Omit captures
+for `skipped` and `n/a`. Neither status satisfies a required objective.
+
+Retry an uncertain response with the same UUID and payload to retrieve the
+original snapshot. A changed request with that UUID or a stale revision on
+a fresh request returns 409. Refresh before asking for another confirmation.
+
+The API atomically stores progress and an immutable request receipt under
+`USER#<sub>` in the core table. Repeating an unchanged answer with a new UUID
+only records the receipt. The stream publisher forwards completion facts
+from committed receipts to EventBridge. Consumers deduplicate at-least-once
+delivery by `detail.eventId`. Captures stay out of the event payload.
+
+Agent turn logs and pending extractions belong in the derived table (#482).
+Every derived item must include numeric `expiresAt` in Unix seconds for TTL.
+
+## Retention and account deletion
+
+The core table holds one current snapshot per grower and plan until plan or
+account deletion. Each request receipt contains the original answer and result
+snapshot. The API sets `expiresAt` to 30 days after commit for replay and
+delivery recovery. DynamoDB TTL deletion is asynchronous. Identical retries
+can still return the original response while the row remains. After 30 days
+reload progress and use a fresh UUID for any new confirmation. Never reuse IDs.
+Before deployment to existing environments, remove pre-TTL test receipts or
+backfill expiry from their original creation time.
+
+Track these rollout requirements with #482 before accepting real user data:
+
+- Partition derived items by the same `USER#<sub>` as core. Set a maximum
+  30-day TTL at creation and ignore expired items even before physical deletion.
+- Account deletion must stop writes and agent processing, then query both
+  tables by that partition key, paginate through every page, and delete all
+  snapshots, receipts and derived records. Retry unprocessed keys and verify
+  both partitions are empty with consistent reads before reporting success.
+  For plan deletion, restrict cleanup to that plan and its child records.
+- Wire this cleanup into the foundation deletion workflow and test deletion
+  during retries before launch. The current web-api flow does not perform it.
+  Until then, use the same procedure manually for test account deletion.
+  Do not log captures or copy them into recovery files.
+
+## Recovering completion events
+
+Subscribe the on-call destination to the stack's `GuidanceAlertsArn` SNS topic
+and confirm delivery before enabling traffic. Publisher errors and iterator
+lag of five minutes trigger CloudWatch alarms. After five retries the stream
+can move on. A cleared alarm does not prove that missed events were delivered.
+
+After fixing the publisher, use Python 3.11 with boto3 and the target AWS
+profile and region. The operator needs cloudformation:DescribeStacks,
+dynamodb:Scan on the core table and lambda:InvokeFunction on the publisher.
+From this directory, preview the affected UTC interval, including any backlog:
+
+```sh
+python redrive.py STACK 2026-12-01T00:00:00Z 2026-12-01T01:00:00Z
+```
+
+Check the stack and count, then repeat with `--publish` within 30 days of
+the original writes. The command scans all pages for facts from the start
+timestamp up to but excluding the end. It sends only facts through the same
+publisher and stops on invocation errors. Repeat the interval after fixing
+any errors. Previously delivered events retain their event IDs. Verify the
+publisher logs and downstream deduplication before closing the incident.
+Run `python -m unittest discover` here to test recovery locally.

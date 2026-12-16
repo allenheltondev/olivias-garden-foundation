@@ -1,0 +1,36 @@
+$kind: http-request
+name: Replay confirmation
+method: PUT
+url: '{{baseUrl}}/guidance/plans/first-garden/objectives/choose-spot'
+order: 3000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "{{guidanceRequestId}}",
+      "expectedRevision": {{guidanceRevision}},
+      "confirmed": true,
+      "status": "done",
+      "captured": { "locationType": "{{guidanceSpot}}" }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Replay confirmation", () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.planId).to.equal("first-garden");
+        pm.expect(body.revision).to.be.a("number");
+        pm.expect(body.milestones["spot-chosen"].met).to.be.a("boolean");
+        const spot = body.objectives["choose-spot"];
+        pm.expect(body.revision).to.equal(Number(pm.collectionVariables.get("guidanceRevision")) + 1);
+        pm.expect(spot.status).to.equal("done");
+        pm.expect(spot.captured.locationType).to.equal(pm.collectionVariables.get("guidanceSpot"));
+        pm.expect(body).to.eql(JSON.parse(pm.collectionVariables.get("guidanceSnapshot")));
+      });

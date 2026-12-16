@@ -1,0 +1,29 @@
+$kind: http-request
+name: Require confirmation
+method: PUT
+url: '{{baseUrl}}/guidance/plans/first-garden/objectives/choose-spot'
+order: 7000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "{{$guid}}",
+      "expectedRevision": {{guidanceRevision}},
+      "confirmed": false,
+      "status": "done",
+      "captured": { "locationType": "{{guidanceSpot}}" }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Require confirmation", () => {
+        pm.response.to.have.status(403);
+        const body = pm.response.json();
+        pm.expect(body.error).to.be.a("string");
+      });

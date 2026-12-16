@@ -170,3 +170,9 @@ the GRN spec changes) fails if the committed file is out of date.
   - Runs share the seeded grower but never each other's keys. Each run names
     its key after its run id, and the clean-up before minting only revokes
     smoke-test keys over an hour old, so jobs from different PRs can overlap.
+
+### Guidance progress
+
+Growers can read their plan progress through MCP. Objective updates are excluded
+from the tool catalog and require confirmation in the grower client. The API
+also rejects API-key writes to guidance objectives.
