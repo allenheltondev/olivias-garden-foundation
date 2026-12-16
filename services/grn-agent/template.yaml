@@ -320,7 +320,12 @@ Resources:
 Outputs:
   AgentWebSocketUrl:
     Description: WebSocket URL for apps/grn (also in SSM at /ogf/grn/<env>/agent/websocket-url)
-    Value: !GetAtt AgentWebSocketUrlParameter.Value
+    # Built here rather than read back from the parameter: GetAtt .Value needs
+    # ssm:ListTagsForResource, which the deploy roles do not have.
+    Value: !If
+      - DeployCustomDomain
+      - !Sub wss://agent.${DomainName}/ws
+      - !Sub "wss://bedrock-agentcore.${AWS::Region}.amazonaws.com/runtimes/arn%3A${AWS::Partition}%3Abedrock-agentcore%3A${AWS::Region}%3A${AWS::AccountId}%3Aruntime%2F${AgentRuntime.AgentRuntimeId}/ws"
   AgentWebSocketUrlParameterName:
     Value: !Ref AgentWebSocketUrlParameter
   AgentRuntimeArn:
