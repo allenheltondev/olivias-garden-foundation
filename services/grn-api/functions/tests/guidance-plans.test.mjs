@@ -1,4 +1,4 @@
-import { milestoneMet, repliesForTurn, validProposal } from '../../guidance/first-garden.mjs';
+import { milestoneMet, recomputeProgress, repliesForTurn, steeringProgress, validProposal } from '../../guidance/first-garden.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -71,13 +71,17 @@ test('the first garden advances in order only after a milestone is observed', ()
   assert.equal(nextStep(plan, progress), null);
 });
 
-test('blocked answers and unknown dates cannot confirm or satisfy a milestone on resume', () => {
-  const plan = load('first-garden.json');
-  const at = '2026-12-16T00:00:00Z';
+function completedPlan(plan, at) {
   const facts = plan.milestones.flatMap(m => m.objectives.map(({ id, captures: [field] }) => ({
     kind: 'objective', id, status: 'done', captured: { [field]: answers[field] }, at
   })));
-  const saved = reconcilePlan(plan, emptyPlanProgress(plan), facts);
+  return recomputeProgress(plan, reconcilePlan(plan, emptyPlanProgress(plan), facts), at);
+}
+
+test('blocked answers and unknown dates cannot confirm or satisfy a milestone on resume', () => {
+  const plan = load('first-garden.json');
+  const at = '2026-12-16T00:00:00Z';
+  const saved = completedPlan(plan, at);
   const progress = JSON.parse(JSON.stringify(saved));
   assert.deepEqual(progress.objectives['check-timing'].captured.plantingWindow, window);
   const timing = plan.milestones[2].objectives[2];
@@ -97,5 +101,55 @@ test('blocked answers and unknown dates cannot confirm or satisfy a milestone on
       const changed = reconcilePlan(plan, progress, [{ kind: 'objective', id, status: 'done', captured, at }]);
       assert.equal(milestoneMet(milestone, changed), false, id);
     }
+  }
+});
+
+for (const [id, captured, updated] of [
+  ['choose-crop', { crop: 'Peas' }, { ...window, crop: 'Peas' }],
+  ['choose-method', { startMethod: 'direct-sow' }, { ...window, method: 'direct-sow' }]
+]) {
+  test(id + ' changes reopen timing and downstream work until reconfirmed', () => {
+    const plan = load('first-garden.json');
+    const at = '2026-12-16T00:00:00Z';
+    const completed = completedPlan(plan, at);
+    assert.equal(nextStep(plan, completed), null);
+    const changed = reconcilePlan(plan, completed, [{ kind: 'objective', id, status: 'done', captured, at }]);
+    const reset = recomputeProgress(plan, changed, at);
+    assert.deepEqual(Object.values(reset.milestones).map(m => m.met), [true, true, false, false]);
+    for (const key of ['check-timing', 'plant-crop', 'check-moisture']) {
+      assert.equal(reset.objectives[key].status, 'open');
+      assert.deepEqual(reset.objectives[key].captured, {});
+    }
+    assert.deepEqual(recomputeProgress(plan, reset, at), reset);
+    const step = nextStep(plan, steeringProgress(reset));
+    assert.equal(step.objective.id, 'check-timing');
+    assert.ok(repliesForTurn(step.objective, reset).some(r => r.action === 'request_date'));
+    const confirmation = { plantingWindow: updated };
+    assert.deepEqual(repliesForTurn(step.objective, reset, confirmation).map(r => r.action), ['confirm']);
+    const accepted = reconcilePlan(plan, reset, [
+      { kind: 'objective', id: step.objective.id, captured: confirmation, status: 'done', at }
+    ]);
+    const resumed = recomputeProgress(plan, accepted, at);
+    assert.equal(resumed.milestones['ready-to-plant'].met, true);
+    assert.equal(nextStep(plan, steeringProgress(resumed)).objective.id, 'plant-crop');
+  });
+}
+
+test('required skips remain recorded and actionable', () => {
+  const plan = load('first-garden.json');
+  const at = '2026-12-16T00:00:00Z';
+  for (const status of ['skipped', 'n/a']) {
+    const changed = reconcilePlan(plan, completedPlan(plan, at), [
+      { kind: 'objective', id: 'check-drainage', status, at }
+    ]);
+    const saved = recomputeProgress(plan, changed, at);
+    assert.equal(nextStep(plan, steeringProgress(saved)).objective.id, 'check-drainage');
+    assert.equal(saved.objectives['check-drainage'].status, status);
+    assert.deepEqual(saved.objectives['check-drainage'].captured, {});
+    const confirmed = reconcilePlan(plan, saved, [
+      { kind: 'objective', id: 'check-drainage', status: 'done', captured: { drainage: 'drains' }, at }
+    ]);
+    assert.equal(nextStep(plan, steeringProgress(recomputeProgress(plan, confirmed, at))).objective.id, 'choose-crop');
+    assert.equal(saved.milestones['plants-in'].met, false);
   }
 });

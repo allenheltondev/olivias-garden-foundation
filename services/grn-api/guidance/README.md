@@ -25,3 +25,10 @@ A confirmed plantingWindow has the following shape.
 ```
 
 Use local calendar dates including the year, without UTC conversion. Omit end for one date. The crop and method must match the confirmed choices. Methods are direct-sow, indoor-sow and transplant. Ask for the year or dates if missing. Leave unknown dates open. On resume show the saved dates and ask the grower to revisit a missed window before suggesting action. An indoor sowing date never stands for a transplant date. Indoor starts still require transplanting to complete plant-crop.
+
+## Reopening required work (#471 and #482)
+
+- The public PUT still accepts only done, skipped and n/a. After checking the request ID and progress revision, #471 replaces the targeted answer, then applies recomputeProgress in dependency order. A done answer requires a valid confirmed capture and met prerequisites. Clear old captures on skip or n/a.
+- A crop or method change makes an incompatible window open immediately. Clear its captures and reset completed objectives in every milestone whose prerequisites are no longer met. Reopening planting also clears the moisture check. Independent answers in the same milestone stay intact. Recompute milestone flags and plan completion in the same conditional transaction as the answer and request ID. A replay returns the prior result without resetting newer answers or repeating events.
+- Open is an internal reset with an empty capture and the write timestamp. Replace the record outright so merging captures cannot resurrect stale dates. Return the new revision and current statuses on reads. Never restore downstream answers automatically when the prerequisite becomes true again.
+- #482 discards pending summaries on a revision change and passes steeringProgress of the latest API snapshot to nextStep. This view reopens required skipped and n/a answers for prompting while preserving their recorded statuses in #471. A fresh explicit confirmation uses the normal done PUT. The model cannot clear or reconfirm answers on its own.

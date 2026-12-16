@@ -42,3 +42,42 @@ export function milestoneMet(milestone, progress) {
     return entry?.status === 'done' && validProposal(objective, entry.captured, progress);
   });
 }
+
+// Run after an accepted, revision-checked write, in plan order. Replace
+// invalidated answers outright: reconcilePlan merges captures on updates.
+export function recomputeProgress(plan, progress, at) {
+  const objectives = { ...progress.objectives };
+  const milestones = { ...progress.milestones };
+  const result = { ...progress, objectives, milestones };
+  for (const milestone of plan.milestones) {
+    const available = milestone.dependsOn.every(id => milestones[id]?.met);
+    for (const objective of milestone.objectives) {
+      const entry = objectives[objective.id];
+      if (entry?.status === 'skipped' || entry?.status === 'n/a') {
+        objectives[objective.id] = { ...entry, captured: {} };
+      }
+      if (entry?.status !== 'done') continue;
+      const needsPlanting = objective.id === 'check-moisture' && objectives['plant-crop']?.status !== 'done';
+      if (!available || needsPlanting || !validProposal(objective, entry.captured, result)) {
+        objectives[objective.id] = { status: 'open', captured: {}, since: at, observedAt: at };
+      }
+    }
+    const met = available && milestoneMet(milestone, result);
+    if (milestones[milestone.id]?.met !== met) {
+      milestones[milestone.id] = { met, since: at, observedAt: at };
+    }
+  }
+  return result;
+}
+
+// Preserve the recorded response for the API. Only the steering view treats
+// skipped and inapplicable required objectives as open for the next prompt.
+export function steeringProgress(progress) {
+  const objectives = { ...progress.objectives };
+  for (const [id, entry] of Object.entries(objectives)) {
+    if (entry.status === 'skipped' || entry.status === 'n/a') {
+      objectives[id] = { ...entry, status: 'open', captured: {} };
+    }
+  }
+  return { ...progress, objectives };
+}
