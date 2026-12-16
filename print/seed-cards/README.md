@@ -56,7 +56,7 @@ The PDF is byte-for-byte reproducible: dates are fixed, and `SOURCE_DATE_EPOCH` 
 
 - **Editable source:** `templates/front.svg` and `templates/back.svg`, in points (1/72 in). The canvas is the bleed media (270 x 162 pt). Trim runs from (9, 9) to (261, 153) and the safe area from (18, 18) to (252, 144). Assets and fonts are referenced by relative path, so a template opens directly in a browser or SVG editor. The generator inlines them for the exports.
 - **Settings:** `card.config.mjs` holds geometry, colors, the QR URL and the approved copy.
-- **Copy:** the text is exactly the approved copy from #490, with typographic apostrophes throughout as in the approved mockup. Lines are broken by hand to fit the true 3.5 x 2 in shape. The mockup is wider, so the front headline breaks after "for" and the message wraps around the plant.
+- **Copy:** the text is exactly the approved copy from #490, with typographic apostrophes throughout as in the approved mockup, plus the bare domain `oliviasgarden.org` under the QR code (added after review). Lines are broken by hand to fit the true 3.5 x 2 in shape. The mockup is wider, so the front headline breaks after "for" and the message wraps around the plant.
 - **Colors:** brand tokens from `packages/ui/src/theme.css`: cream, moss, sage, sunflower and soil. Two deeper greens from the same theme carry small type: `--color-primary-700` for the front display type and `--color-primary-800` for the text on the gold button. The pale divider is `--color-primary-200`. Every text and background pair passes WCAG AA (4.5:1).
 - **To change something:** edit the template or config, run `npm run print:seed-cards`, and read the check output. Change one component at a time. Never regenerate the whole card as an image.
 
@@ -83,7 +83,7 @@ The QR code encodes:
 https://oliviasgarden.org/donate?utm_source=seed_card&utm_medium=print&utm_campaign=free_seeds
 ```
 
-It is a standard QR code: version 6, error correction M, black on white, four-module quiet zone, no logo. It is 66 pt (0.92 in) square including the quiet zone, with 0.48 mm modules. The checks decode it from the standalone file, from the rendered back PNG and from the rasterized PDF.
+It is a standard QR code: version 6, error correction M, black on white, four-module quiet zone, no logo. It is 60 pt (0.83 in) square including the quiet zone, with 0.43 mm modules. The checks decode it from the standalone file, from the rendered back PNG and from the rasterized PDF.
 
 How the tags survive the donation funnel:
 
@@ -102,6 +102,7 @@ How the tags survive the donation funnel:
 - The plant sits on the right only and bleeds off the top, right and bottom.
 - The back footer is at least 0.2 in above the trim.
 - Every piece of approved copy is present and verbatim.
+- The only web address printed is the bare domain `oliviasgarden.org` under the QR code, added at the owner's request as a fallback for people who don't scan and a way to check the foundation. Visits typed in by hand arrive without the `seed_card` tags.
 - The embedded fonts loaded; the PDF has all fonts embedded.
 - Text contrast is at least 4.5:1.
 - QR: decodes to the URL (standalone, rendered card, rasterized PDF); module at least 0.4 mm; quiet zone clear white on the rendered card.

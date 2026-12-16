@@ -36,10 +36,12 @@ test('templates carry the approved copy verbatim', () => {
   }
 });
 
-test('templates add no URL, price or extra call to action', () => {
+test('templates print only the bare foundation domain: no tagged link, price or extra call to action', () => {
   for (const side of ['front', 'back']) {
     const text = read(side).replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ');
-    assert.doesNotMatch(text, /https?:|www\.|\.org|\$\d/, side);
+    assert.doesNotMatch(text, /https?:|www\.|utm_|\$\d/, side);
+    const domains = text.match(/[\w.-]+\.org\S*/g) ?? [];
+    assert.deepEqual(domains, side === 'back' ? ['oliviasgarden.org'] : [], side);
   }
 });
 

@@ -76,6 +76,9 @@ export const COPY = {
   'back.message':
     'These seeds are a gift from our family to yours. Your donation helps us share that same gift with another family.',
   'back.cta': 'Scan to pay it forward.',
+  // Added at the owner's request after review (#490 originally had no printed URL):
+  // the bare domain, as a fallback for the QR code.
+  'back.website': 'oliviasgarden.org',
   'back.social': 'Show us what you grow!',
   'back.instagram': '@oliviasgardentx',
   'back.facebook': 'Olivia’s Garden Foundation',
