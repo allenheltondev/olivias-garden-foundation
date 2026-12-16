@@ -132,10 +132,13 @@
           ],
           "quickReplies": [
             {
-              "label": "Ready"
+              "label": "Ready",
+              "action": "propose",
+              "value": "drains"
             },
             {
-              "label": "Water pools here"
+              "label": "Water pools here",
+              "action": "blocked"
             },
             {
               "label": "Help me set it up",
@@ -226,13 +229,19 @@
           ],
           "quickReplies": [
             {
-              "label": "Sow seeds here"
+              "label": "Sow seeds here",
+              "action": "propose",
+              "value": "direct-sow"
             },
             {
-              "label": "Start indoors"
+              "label": "Start indoors",
+              "action": "propose",
+              "value": "indoor-sow"
             },
             {
-              "label": "Buy a seedling"
+              "label": "Buy a seedling",
+              "action": "propose",
+              "value": "transplant"
             },
             {
               "label": "Not sure",
@@ -246,16 +255,18 @@
         },
         {
           "id": "check-timing",
-          "prompt": "When does your local planting guide recommend starting this crop this way?",
+          "prompt": "For this crop and method, what local date or date range does your planting guide suggest? Include the year and tell me whether you mean sowing outdoors, sowing indoors or transplanting.",
           "captures": [
             "plantingWindow"
           ],
           "quickReplies": [
             {
-              "label": "Now"
+              "label": "I have a date",
+              "action": "request_date"
             },
             {
-              "label": "Later this season"
+              "label": "I have a range",
+              "action": "request_date"
             },
             {
               "label": "Help me check",
@@ -290,13 +301,18 @@
           ],
           "quickReplies": [
             {
-              "label": "Seeds sown outdoors"
+              "label": "Seeds sown outdoors",
+              "action": "propose",
+              "value": "direct-sow"
             },
             {
-              "label": "Seedlings planted"
+              "label": "Seedlings planted",
+              "action": "propose",
+              "value": "transplant"
             },
             {
-              "label": "Still indoors"
+              "label": "Still indoors",
+              "action": "blocked"
             },
             {
               "label": "Not sure",
@@ -316,10 +332,14 @@
           ],
           "quickReplies": [
             {
-              "label": "Watered gently"
+              "label": "Watered gently",
+              "action": "propose",
+              "value": "watered"
             },
             {
-              "label": "Already moist"
+              "label": "Already moist",
+              "action": "propose",
+              "value": "moist"
             },
             {
               "label": "Help me check",

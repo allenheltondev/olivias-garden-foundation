@@ -1,3 +1,4 @@
+import { milestoneMet, repliesForTurn, validProposal } from '../../guidance/first-garden.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -23,6 +24,14 @@ for (const file of files) {
   });
 }
 
+const window = { crop: 'Tomatoes', method: 'indoor-sow', start: '2027-03-08', end: '2027-03-15' };
+const answers = {
+  locationType: 'Yard', sunHours: 'More than 6 hours', waterSource: 'Hose',
+  bedType: 'Container', drainage: 'drains', growingMedium: 'Potting mix',
+  crop: window.crop, startMethod: window.method, plantingWindow: window,
+  plantingMethod: 'transplant', moisture: 'moist'
+};
+
 test('the first garden advances in order only after a milestone is observed', () => {
   const plan = load('first-garden.json');
   let progress = emptyPlanProgress(plan);
@@ -39,12 +48,54 @@ test('the first garden advances in order only after a milestone is observed', ()
     assert.equal(milestone.title, title);
     assert.deepEqual(milestone.dependsOn, previous ? [previous] : []);
     for (const id of objectives) {
-      assert.equal(nextStep(plan, progress).objective.id, id);
-      progress = reconcilePlan(plan, progress, [{ kind: 'objective', id, status: 'done', at }]);
+      const { objective } = nextStep(plan, progress);
+      assert.equal(objective.id, id);
+      assert.ok(repliesForTurn(objective, progress).every(r => r.action !== 'confirm'));
+      const [field] = objective.captures;
+      const captured = { [field]: answers[field] };
+      assert.deepEqual(repliesForTurn(objective, progress, captured).map(r => r.action), ['confirm']);
+      progress = reconcilePlan(plan, progress, [{ kind: 'objective', id, status: 'done', captured, at }]);
+      assert.deepEqual(progress.objectives[id].captured, captured);
     }
     assert.equal(nextStep(plan, progress).objective, null);
+    assert.equal(milestoneMet(milestone, progress), true);
+    for (const objective of milestone.objectives) {
+      for (const status of ['skipped', 'n/a', 'open']) {
+        const changed = reconcilePlan(plan, progress, [{ kind: 'objective', id: objective.id, status, at }]);
+        assert.equal(milestoneMet(milestone, changed), false, objective.id);
+      }
+    }
     previous = milestone.id;
     progress = reconcilePlan(plan, progress, [{ kind: 'milestone', id: milestone.id, met: true, at }]);
   }
   assert.equal(nextStep(plan, progress), null);
+});
+
+test('blocked answers and unknown dates cannot confirm or satisfy a milestone on resume', () => {
+  const plan = load('first-garden.json');
+  const at = '2026-12-16T00:00:00Z';
+  const facts = plan.milestones.flatMap(m => m.objectives.map(({ id, captures: [field] }) => ({
+    kind: 'objective', id, status: 'done', captured: { [field]: answers[field] }, at
+  })));
+  const saved = reconcilePlan(plan, emptyPlanProgress(plan), facts);
+  const progress = JSON.parse(JSON.stringify(saved));
+  assert.deepEqual(progress.objectives['check-timing'].captured.plantingWindow, window);
+  const timing = plan.milestones[2].objectives[2];
+  assert.equal(validProposal(timing, { plantingWindow: { ...window, end: undefined } }, progress), true);
+  for (const [id, invalid] of [
+    ['check-drainage', ['Water pools here', 'Not sure', 'blocked']],
+    ['plant-crop', ['Still indoors', 'direct-sow', 'I planted them']],
+    ['check-timing', ['Now', 'Later this season', 'Not sure', null,
+      { ...window, start: '2027-02-29' }, { ...window, end: '2027-03-01' },
+      { ...window, method: 'transplant' }, { ...window, crop: 'Peas' }]]
+  ]) {
+    const milestone = plan.milestones.find(m => m.objectives.some(o => o.id === id));
+    const objective = milestone.objectives.find(o => o.id === id);
+    for (const value of invalid) {
+      const captured = { [objective.captures[0]]: value };
+      assert.ok(repliesForTurn(objective, progress, captured).every(r => r.action !== 'confirm'));
+      const changed = reconcilePlan(plan, progress, [{ kind: 'objective', id, status: 'done', captured, at }]);
+      assert.equal(milestoneMet(milestone, changed), false, id);
+    }
+  }
 });

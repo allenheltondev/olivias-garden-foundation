@@ -5,7 +5,7 @@ Growing advice for review · #470 · Awaiting human review
 **Welcome**
 What would you like to pick from your own garden? We can start with one pot, a raised bed, or a patch of ground. You can change your mind along the way.
 
-Each row is one conversation step. The grower can type an answer, ask for help, skip a step, or explain why it does not apply. The assistant repeats the grower's choice before showing the confirmation in the last column. Only a tap on that confirmation or an explicit yes to the summary records completion. Asking for help leaves the step open.
+Each row is one conversation step. The grower can type an answer, ask for help, skip a step, or explain why it does not apply. The assistant repeats the grower's choice before showing the confirmation in the last column. Only a tap on that confirmation or an explicit yes to the summary records completion. Asking for help leaves the step open. Skipping a required step or marking it inapplicable leaves the milestone incomplete. See the [host contract](../services/grn-api/guidance/README.md).
 
 ## 1. Spot chosen
 
@@ -35,7 +35,7 @@ For a pot, check for drainage holes and use container potting mix. Pick a size t
 | --- | --- | --- |
 | What would you enjoy harvesting from this space? | Salad greens · Herbs · Tomatoes · Help me choose · Not sure | Grow this crop |
 | How would you like to start it? | Sow seeds here · Start indoors · Buy a seedling · Not sure | Use this method |
-| When does your local planting guide recommend starting this crop this way? | Now · Later this season · Help me check · Not sure | Save this planting window |
+| For this crop and method, what local date or date range does your planting guide suggest? Include the year and tell me whether you mean sowing outdoors, sowing indoors or transplanting. | I have a date · I have a range · Help me check · Not sure | Save this planting window |
 
 Match the variety to the available light and mature spacing. Check the packet or plant tag and a local extension planting calendar. Indoor sowing, outdoor sowing and transplanting can have different dates. A hardiness zone alone cannot tell you when to plant. If the window is later, leave planting open until the grower returns.
 
