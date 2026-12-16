@@ -28,12 +28,12 @@ export function bearerKey(header) {
 }
 
 // API Gateway may cache an allow policy for five minutes beyond the JWT expiry.
-function hasTimeRemaining(token, now) {
+function tokenExpiryMs(token) {
   try {
     const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
-    return Number.isFinite(exp) && exp > now / 1000;
+    return Number.isSafeInteger(exp) ? exp * 1000 : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -87,21 +87,26 @@ export function grnMcpEndpoint(deps) {
     return status === 401 || status === 403 ? 'invalid' : 'unavailable';
   }
 
-  return async (request) => {
+  return async (request, requestTimeEpoch = now()) => {
+    // Include gateway and cold-start time. Reserve 4s of the 29s budget for the response.
+    const deadline = Math.min(requestTimeEpoch, now()) + 25_000;
     const correlationId = request.headers.get('x-correlation-id') || randomUUID();
     const key = bearerKey(request.headers.get('authorization'));
     const isKey = KEY_SHAPE.test(key);
     if (!isKey && !JWT_SHAPE.test(key)) {
       return refusal(401, 'Provide a Good Roots access token or API key. Create a key in Settings → API keys.', correlationId);
     }
-    if (!isKey && !hasTimeRemaining(key, now())) {
+    const expiresAt = isKey ? Infinity : tokenExpiryMs(key);
+    if (now() >= expiresAt) {
       return refusal(401, 'Access token refused. Sign in again.', correlationId);
     }
     // Logs name a credential by a short hash, never the bearer.
     const keyId = createHash('sha256').update(key).digest('hex').slice(0, 12);
-    const client = createGrnClient({ baseUrl: deps.grnApiUrl, key, correlationId, fetch: deps.fetch, logger });
+    const client = createGrnClient({ baseUrl: deps.grnApiUrl, key, correlationId, fetch: deps.fetch, logger, deadline, expiresAt, now });
 
     const verdict = await check(client, isKey ? keyId : null);
+    if (now() >= expiresAt) return refusal(401, 'Access token refused. Sign in again.', correlationId);
+    if (now() >= deadline) return refusal(503, 'Request timed out before dispatch.', correlationId);
     if (verdict === 'invalid') {
       logger.warn?.(JSON.stringify({ level: 'WARN', msg: 'GRN credential refused', correlationId, keyId }));
       if (!isKey) return refusal(401, 'Access token refused. Sign in again.', correlationId);
