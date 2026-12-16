@@ -511,6 +511,35 @@ async function run() {
       }
     };
 
+    // The CI identity may have consumed the offer on an earlier run.
+    {
+      const path = '/me/first-garden/seed-offer';
+      const claim = (key, suffix = '') => publicApi.request(path + suffix, {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ' + adminToken, 'Idempotency-Key': key, 'X-Correlation-Id': key }
+      });
+      // A new GSI can still be backfilling after CloudFormation finishes.
+      const { result: first } = await poll({
+        fn: () => claim(idempotencyKey), until: res => res.status !== 503,
+        intervalMs: 5000, timeoutMs: 120000, label: 'Seed offer index readiness'
+      });
+      const retry = await claim(idempotencyKey);
+      if (first.json?.decision !== 'hidden') {
+        const receipt = await claim(idempotencyKey, '/presented');
+        reporter.assert('seed-request', receipt.status === 200 && receipt.json?.decision === 'hidden',
+          'Presentation receipt consumes the invitation');
+      }
+      const resumed = await claim(crypto.randomUUID());
+      reporter.assert('seed-request', first.status === 200 && Object.keys(first.json ?? {}).length === 1 &&
+        ['offer', 'requested', 'hidden'].includes(first.json?.decision) &&
+        first.headers.get('x-correlation-id') === idempotencyKey, 'Seed offer returns only a correlated decision');
+      reporter.assert('seed-request', retry.status === 200 && (retry.json?.decision === first.json?.decision ||
+        (first.json?.decision === 'offer' && retry.json?.decision === 'requested')),
+        'Seed offer retry refreshes request history');
+      reporter.assert('seed-request', resumed.status === 200 && resumed.json?.decision === 'hidden',
+        'A new turn never repeats the seed invitation');
+    }
+
     // 1. Missing Idempotency-Key → 400
     {
       const res = await publicApi.request('/requests', {

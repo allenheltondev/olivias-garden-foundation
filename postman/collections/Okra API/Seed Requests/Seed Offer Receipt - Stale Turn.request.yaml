@@ -1,0 +1,24 @@
+$kind: http-request
+name: Seed Offer Receipt - Stale Turn
+description: Use a staging test grower. Run after Claim First Garden Seed Offer with the same dedicated test grower. No seed request is submitted.
+method: PUT
+url: '{{okraBaseUrl}}/me/first-garden/seed-offer/presented'
+order: 6140
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Idempotency-Key
+    value: postman-stale-turn
+  - key: X-Correlation-Id
+    value: postman-okra-seed-offer
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Seed offer response is private and correlated", function () {
+          pm.response.to.have.status(409);
+          pm.expect(pm.response.headers.get('x-correlation-id')).to.eql('postman-okra-seed-offer');
+          const body = pm.response.json();
+          pm.expect(body.error.code).to.eql('STALE_TURN');
+          pm.expect(body).not.to.have.property('decision');
+      });
