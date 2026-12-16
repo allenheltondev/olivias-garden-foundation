@@ -4,6 +4,8 @@
 
 ## Runtime (#482)
 
+The runtime host is [services/grn-agent](../../grn-agent/README.md). The turn loop that applies these rules on it is #473.
+
 1. Treat the replies returned by nextStep as candidates. Use repliesForTurn to hide confirmation until the host has summarized a valid proposal. A normal answer only proposes a value. A blocked answer, a help request, or a date-entry request clears any pending proposal and keeps the objective open.
 2. Normalize free text to the same facts as chips. For an objective with propose actions, only their stable values qualify. For other text fields, establish a concrete answer to the prompt before summarizing it. Ask a follow-up if uncertain.
 3. Bind the summary to the grower, session, plan, objective, exact captures and current progress revision. Accept a confirmation chip or explicit yes only in response to that current summary. A changed answer or context invalidates it. Never treat model output as confirmation.

@@ -1,0 +1,122 @@
+# Good Roots agent runtime
+
+The garden guide for guided plans (epic #469, issue #482). It hosts the
+published [`@readysetcloud/agent`](https://www.npmjs.com/package/@readysetcloud/agent)
+package on AgentCore Runtime behind a WebSocket. Growers connect with the
+foundation Cognito session they already have, and the guide calls Good Roots
+through `grn-mcp` as that grower.
+
+The host is adapted from rsc-core's `agent-runtime/src/index.ts`. It is not
+rsc-core's deployment: this stack owns its runtime, chat table and role.
+
+## Pieces
+
+| File | What it does |
+| --- | --- |
+| `src/index.mjs` | Starts `BedrockAgentCoreApp` and wires the real dependencies. |
+| `src/identity.mjs` | Reads the verified grower (`sub`) and bearer token that AgentCore's JWT authorizer passed through. |
+| `src/sessions.mjs` | Starts and opens guided sessions, and checks ownership before config or history loads. |
+| `src/plans.mjs` | The plans a grower can start (`first-garden`) and each session's prompt, model and MCP server. |
+| `src/mcp.mjs` | The `MCP_ALLOWED_HOSTS` check and the grn-mcp client. The grower's token goes only to allowlisted hosts. |
+| `src/correlation.mjs` | One correlation id per turn, sent on every grn-mcp request. |
+| `src/connection.mjs` | One socket: message validation, ordered turns, error codes. |
+| `src/agent.mjs` | Builds the session's assistant with `createAssistant`. |
+
+## Security checks
+
+- **Sign-in.** AgentCore validates the grower's Cognito access token
+  against the foundation pool (`OGF-UserPoolId`) and the Good Roots app
+  client (`AllowedClients`, since access tokens carry `client_id` rather than
+  `aud`) before anything reaches the runtime. A socket without a verified
+  `sub` is closed with `unauthenticated`.
+- **Session ownership.** Only the runtime creates sessions, with the
+  verified grower as owner. `openGuidedSession` refuses a session whose
+  config or plan row names anyone else, before building an agent or loading
+  history. The tests in `test/grn-agent.test.mjs` cover this.
+- **Token forwarding.** Sessions list only `grn-mcp`, with
+  `forwardConnectionToken`. `MCP_ALLOWED_HOSTS` holds only the grn-mcp host,
+  which `scripts/deploy.sh` derives from the grn-mcp stack. An empty list
+  allows nothing, and a session naming any other host is refused, not
+  connected without the token.
+- **No transactional writes.** The runtime role can read and write its own
+  chat table and the guidance *derived* table. It has no grant on the
+  guidance core table. Confirmed progress is written by grn-api, as the
+  grower. `update_guidance_objective` stays out of the grn-mcp tool catalog,
+  so the model cannot call it. The confirmation step belongs to #473.
+
+## Wire protocol
+
+This is the `@readysetcloud/agent` protocol (`ServerMessage` and
+`ClientMessage`) with optional fields added on top. The browser opens:
+
+```text
+new WebSocket(
+  `${websocketUrl}?X-Amzn-Bedrock-AgentCore-Runtime-Session-Id=${sessionId}`,
+  [`base64UrlBearerAuthorization.${base64url(accessToken)}`, 'base64UrlBearerAuthorization']
+)
+```
+
+`websocketUrl` is in SSM at `/ogf/grn/<env>/agent/websocket-url` and in the
+stack's `AgentWebSocketUrl` output. It is `wss://agent.<domain>/ws` when the
+stack has a domain, which keeps the account id off the client. Use the
+Cognito **access token**, as for grn-api. Use a new UUID as `sessionId` for a
+new conversation.
+
+Client messages:
+
+```json
+{
+  "request": "Let's plan my first garden",
+  "session_id": "0b5c1c38-0d47-4d55-9d3b-2f7d0c3e9a11",
+  "plan_id": "first-garden",
+  "correlation_id": "6f1c2d9e-3b0a-4c47-9a51-0e8f3f6f2b11",
+  "reply": { "label": "Yard", "value": "yard" }
+}
+```
+
+- `plan_id` starts the session on its first message. It may be sent again
+  later, but must name the same plan. A message for an unknown session
+  without it is refused with `not_found`.
+- `correlation_id` is optional (8–64 letters, digits or dashes). The runtime
+  generates one otherwise. It is logged and sent to grn-mcp, which passes it
+  to grn-api.
+- `reply` is the quick reply the grower tapped (rsc-core#302). It comes from
+  the browser, so the turn loop checks it against what was offered.
+
+Errors are `{ "type": "error", "error": "<code>", "message": "...", "correlation_id": "..." }`
+with codes `unauthenticated`, `invalid_json`, `invalid_message`,
+`invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`
+and `internal_error`. Internal details are only logged.
+
+Each connection handles one turn at a time, in arrival order. The grower's
+token is captured at connect, so a reconnect picks up a refreshed token.
+
+## Data
+
+The agent chat table holds `SESSION#<id>` partitions: the package's `CONFIG`
+row and snapshots, plus this runtime's `GUIDED_PLAN` row. All rows expire
+after 30 days through `expiresAt`. AgentCore Memory is off unless
+`EnableAgentMemory=true`, and is then scoped per grower by `sub`.
+
+Before real growers use the guide, account deletion must also clear their
+sessions here and their derived-table records (see
+`services/grn-api/guidance/README.md`). The deletion workflow does not do
+that yet.
+
+## Develop
+
+```bash
+npm --workspace services/grn-agent run test
+npm --workspace services/grn-agent run lint
+npm --workspace services/grn-agent run build     # dist/index.js
+npm --workspace services/grn-agent run package   # .artifact/ for AgentCore
+```
+
+`scripts/deploy.sh` packages the runtime, uploads it under a
+commit-versioned key (a fixed key would leave the old bundle running), and
+deploys `template.yaml`. CI deploys it after the GRN backend and grn-mcp.
+
+The pins are exact where the package needs them: `@readysetcloud/agent`
+0.3.4 (guided plans, quick replies and the `beforeTurn` hook from
+rsc-core #300, #302 and #303), `@strands-agents/sdk` 1.9.0 and
+`bedrock-agentcore` 0.4.0.

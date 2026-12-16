@@ -1,0 +1,32 @@
+{
+  "name": "@olivias/grn-agent",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Good Roots guided-plan agent runtime: hosts @readysetcloud/agent on AgentCore behind a WebSocket.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/package-artifact.mjs",
+    "lint": "eslint .",
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "node -e \"console.log('grn agent typecheck: no TypeScript files')\""
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1085.0",
+    "@aws-sdk/lib-dynamodb": "^3.1085.0",
+    "@modelcontextprotocol/sdk": "^1.25.2",
+    "@readysetcloud/agent": "0.3.4",
+    "@strands-agents/sdk": "1.9.0",
+    "bedrock-agentcore": "0.4.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.20.0",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.20.1",
+    "globals": "^15.14.0"
+  }
+}

@@ -1,0 +1,328 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Good Roots guided-plan agent runtime (#482): @readysetcloud/agent hosted on
+  AgentCore Runtime behind a WebSocket, signed in with the grower's existing
+  foundation Cognito session and calling Good Roots through grn-mcp as that
+  grower (services/grn-agent/README.md).
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: staging
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+      - pr
+  ArtifactBucket:
+    Type: String
+    Description: Private bucket holding the runtime CodeZip (scripts/deploy.sh creates it).
+  ArtifactKey:
+    Type: String
+    Description: >
+      S3 key of the runtime CodeZip. It must change with every build (the deploy
+      passes a commit-versioned key): with a fixed key CloudFormation sees no
+      change and the runtime keeps serving the old bundle.
+  GrnMcpUrl:
+    Type: String
+    Description: McpServerUrl output of the grn-mcp stack. Sessions call Good Roots through it.
+  McpAllowedHosts:
+    Type: String
+    Description: >
+      Comma-separated hosts the runtime may connect to and forward the grower's
+      access token to. Only the grn-mcp host belongs here. Empty allows none.
+  GuidanceDerivedTableName:
+    Type: String
+    Description: GuidanceDerivedTableName output of the GRN stack (turn log and unconfirmed extractions).
+  GuideModelId:
+    Type: String
+    Default: us.amazon.nova-lite-v1:0
+    Description: Bedrock model for guided sessions (inference profile id). Stored on each new session.
+  EnableAgentMemory:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Create AgentCore Memory for cross-session recall, scoped per grower.
+  DomainName:
+    Type: String
+    Default: ""
+    Description: Optional root domain; the WebSocket is then wss://agent.<domain>/ws, which keeps the account id off the client.
+  DomainHostedZoneId:
+    Type: String
+    Default: ""
+    Description: Optional Route 53 hosted zone id for DomainName.
+
+Conditions:
+  DeployAgentMemory: !Equals [!Ref EnableAgentMemory, "true"]
+  DeployCustomDomain: !And
+    - !Not [!Equals [!Ref DomainName, ""]]
+    - !Not [!Equals [!Ref DomainHostedZoneId, ""]]
+
+Resources:
+  # Conversation snapshots and session config (@readysetcloud/agent single
+  # table), plus each session's GUIDED_PLAN row. Everything expires with TTL.
+  AgentChatTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # Optional cross-session memory, per grower: {actorId} is the verified
+  # Cognito sub (src/index.mjs, memoryManagerFor).
+  AgentMemory:
+    Type: AWS::BedrockAgentCore::Memory
+    Condition: DeployAgentMemory
+    Properties:
+      Name: !Sub ogf_grn_agent_memory_${EnvironmentName}
+      Description: Cross-session memory for the Good Roots garden guide
+      EventExpiryDuration: 30
+      MemoryExecutionRoleArn: !GetAtt AgentMemoryRole.Arn
+      MemoryStrategies:
+        - SemanticMemoryStrategy:
+            Name: facts
+            NamespaceTemplates:
+              - /facts/{actorId}
+        - UserPreferenceMemoryStrategy:
+            Name: preferences
+            NamespaceTemplates:
+              - /users/{actorId}/preferences
+
+  AgentMemoryRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAgentMemory
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: AgentMemoryExtraction
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+
+  # Least privilege. The runtime reads its artifact, logs, calls Bedrock,
+  # keeps its own chat table, and writes only the guidance DERIVED table. It
+  # has no grant on the guidance core table: confirmed progress is written by
+  # grn-api, as the grower, through grn-mcp.
+  AgentRuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: GrnAgentRuntime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ArtifactBucket}/${ArtifactKey}"
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                  - logs:DescribeLogGroups
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/*"
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*"
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: bedrock-agentcore
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                  - dynamodb:BatchWriteItem
+                Resource: !GetAtt AgentChatTable.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${GuidanceDerivedTableName}"
+              - !If
+                - DeployAgentMemory
+                - Effect: Allow
+                  Action:
+                    - bedrock-agentcore:CreateEvent
+                    - bedrock-agentcore:RetrieveMemoryRecords
+                    - bedrock-agentcore:GetMemory
+                  Resource: !GetAtt AgentMemory.MemoryArn
+                - !Ref AWS::NoValue
+
+  AgentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Sub ogf_grn_agent_${EnvironmentName}
+      Description: Good Roots garden guide (guided plans)
+      AgentRuntimeArtifact:
+        CodeConfiguration:
+          Code:
+            S3:
+              Bucket: !Ref ArtifactBucket
+              Prefix: !Ref ArtifactKey
+          EntryPoint:
+            - index.js
+          Runtime: NODE_22
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      # Inbound auth: AgentCore checks the grower's Cognito access token
+      # (issuer, signature, expiry) against the foundation pool before a request
+      # reaches the runtime. Good Roots sends access tokens, which carry the app
+      # client in `client_id` rather than `aud`, so the check is AllowedClients.
+      AuthorizerConfiguration:
+        CustomJWTAuthorizer:
+          DiscoveryUrl: !Sub
+            - "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}/.well-known/openid-configuration"
+            - UserPoolId: !ImportValue OGF-UserPoolId
+          AllowedClients:
+            - !ImportValue OGF-UserPoolClientId
+      # The runtime reads the verified grower from the token and forwards the
+      # token to grn-mcp, so the header must reach it.
+      RequestHeaderConfiguration:
+        RequestHeaderAllowlist:
+          - Authorization
+      RoleArn: !GetAtt AgentRuntimeRole.Arn
+      EnvironmentVariables:
+        TABLE_NAME: !Ref AgentChatTable
+        BEDROCK_MODEL_ID: !Ref GuideModelId
+        BEDROCK_REGION: !Ref AWS::Region
+        GUIDE_MODEL_ID: !Ref GuideModelId
+        GRN_MCP_URL: !Ref GrnMcpUrl
+        MCP_ALLOWED_HOSTS: !Ref McpAllowedHosts
+        GUIDANCE_DERIVED_TABLE: !Ref GuidanceDerivedTableName
+        AGENT_MEMORY_ID: !If [DeployAgentMemory, !GetAtt AgentMemory.MemoryId, ""]
+        ENVIRONMENT_NAME: !Ref EnvironmentName
+
+  # Fronts the runtime at wss://agent.<domain>/ws so the account id in the
+  # runtime ARN stays off the client, as rsc-core does. Only the URL is
+  # rewritten: the grower's bearer travels in Sec-WebSocket-Protocol and
+  # AgentCore checks it as before.
+  AgentProxyCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: DeployCustomDomain
+    Properties:
+      DomainName: !Sub agent.${DomainName}
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Sub agent.${DomainName}
+          HostedZoneId: !Ref DomainHostedZoneId
+
+  AgentProxyDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: DeployCustomDomain
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub Good Roots agent WebSocket proxy (${EnvironmentName})
+        Aliases:
+          - !Sub agent.${DomainName}
+        ViewerCertificate:
+          AcmCertificateArn: !Ref AgentProxyCertificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: agentcore-runtime
+            DomainName: !Sub bedrock-agentcore.${AWS::Region}.amazonaws.com
+            OriginPath: !Sub "/runtimes/arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/${AgentRuntime.AgentRuntimeId}"
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols:
+                - TLSv1.2
+        DefaultCacheBehavior:
+          TargetOriginId: agentcore-runtime
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          # Managed CachingDisabled.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          # Managed AllViewerExceptHostHeader: forwards the session id query
+          # and Sec-WebSocket-Protocol, and sets Host to the origin.
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+
+  AgentProxyDnsRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: DeployCustomDomain
+    Properties:
+      HostedZoneId: !Ref DomainHostedZoneId
+      Name: !Sub agent.${DomainName}
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt AgentProxyDistribution.DomainName
+        HostedZoneId: Z2FDTNDATAQYW2
+        EvaluateTargetHealth: false
+
+  # Shared the way apps/grn reads other endpoints at build time.
+  AgentWebSocketUrlParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /ogf/grn/${EnvironmentName}/agent/websocket-url
+      Type: String
+      Description: WebSocket URL of the Good Roots garden guide runtime
+      Value: !If
+        - DeployCustomDomain
+        - !Sub wss://agent.${DomainName}/ws
+        - !Sub "wss://bedrock-agentcore.${AWS::Region}.amazonaws.com/runtimes/arn%3A${AWS::Partition}%3Abedrock-agentcore%3A${AWS::Region}%3A${AWS::AccountId}%3Aruntime%2F${AgentRuntime.AgentRuntimeId}/ws"
+
+Outputs:
+  AgentWebSocketUrl:
+    Description: WebSocket URL for apps/grn (also in SSM at /ogf/grn/<env>/agent/websocket-url)
+    Value: !GetAtt AgentWebSocketUrlParameter.Value
+  AgentWebSocketUrlParameterName:
+    Value: !Ref AgentWebSocketUrlParameter
+  AgentRuntimeArn:
+    Value: !GetAtt AgentRuntime.AgentRuntimeArn
+  AgentChatTableName:
+    Value: !Ref AgentChatTable
