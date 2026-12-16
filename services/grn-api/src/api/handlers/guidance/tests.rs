@@ -105,3 +105,27 @@ fn only_transitions_emit_facts_and_crop_changes_reopen_planting() {
         assert_eq!(p.objectives[id].status, "open");
     }
 }
+
+#[tokio::test]
+async fn api_key_cannot_confirm_a_valid_grower_answer() {
+    let mut context = aws_lambda_events::apigw::ApiGatewayProxyRequestContext::default();
+    for (key, value) in [
+        ("userId", "caller"),
+        ("userType", "grower"),
+        ("authMethod", "api_key"),
+    ] {
+        context.authorizer.fields.insert(key.into(), json!(value));
+    }
+    let update = change(0, &json!({"locationType":"Yard"}));
+    let request = lambda_http::http::Request::builder()
+        .method("PUT")
+        .body(Body::Text(serde_json::to_string(&update).unwrap()))
+        .unwrap()
+        .with_request_context(RequestContext::ApiGatewayV1(context));
+    let response = route(&request, "test", "first-garden/objectives/choose-spot")
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 403);
+    let body: Value = serde_json::from_slice(response.body().as_ref()).unwrap();
+    assert_eq!(body["error"], "Grower session required");
+}

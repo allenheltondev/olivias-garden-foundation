@@ -140,12 +140,16 @@ impl<'a> Store<'a> {
         if let Some(receipt) = self.read(&receipt_sk).await? {
             return replay(&receipt, id, update);
         }
-        let at = chrono::Utc::now().to_rfc3339();
+        let now = chrono::Utc::now();
+        let at = now.to_rfc3339();
         let events = match progress.apply(self.plan, id, update, &at) {
             Ok(events) => events,
             Err(invalid) => return Ok(Err(invalid)),
         };
         let mut receipt = key(&self.pk, &receipt_sk);
+        // Only receipts expire. The current plan snapshot remains until deletion.
+        let expiry = now + chrono::Duration::days(30);
+        receipt.insert("expiresAt".into(), Attr::N(expiry.timestamp().to_string()));
         receipt.insert("request".into(), Attr::S(serde_json::to_string(update)?));
         receipt.insert("objective".into(), Attr::S(id.into()));
         receipt.insert(

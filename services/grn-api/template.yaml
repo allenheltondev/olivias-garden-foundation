@@ -107,6 +107,9 @@ Resources:
       KeySchema:
         - { AttributeName: pk, KeyType: HASH }
         - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
       StreamSpecification:
         StreamViewType: NEW_IMAGE
 
@@ -152,10 +155,48 @@ Resources:
           Properties:
             Stream: !GetAtt GuidanceCoreTable.StreamArn
             StartingPosition: TRIM_HORIZON
+            MaximumRetryAttempts: 5
             BatchSize: 1
             FilterCriteria:
               Filters:
                 - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"facts":{"S":[{"exists":true}]}}}}'
+
+  GuidanceAlerts:
+    Type: AWS::SNS::Topic
+
+  GuidanceDeliveryFailures:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Inspect guidance publisher failures and redrive affected receipts within 30 days.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref GuidanceEventPublisher
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref GuidanceAlerts]
+
+  GuidanceDeliveryLag:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Guidance stream delivery is at least five minutes behind.
+      Namespace: AWS/Lambda
+      MetricName: IteratorAge
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref GuidanceEventPublisher
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 300000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref GuidanceAlerts]
 
   EventBus:
     Type: AWS::Events::EventBus
@@ -811,6 +852,12 @@ Resources:
         EventBusArn: !GetAtt EventBus.Arn
 
 Outputs:
+  GuidanceAlertsArn:
+    Value: !Ref GuidanceAlerts
+  GuidanceCoreTableName:
+    Value: !Ref GuidanceCoreTable
+  GuidancePublisherName:
+    Value: !Ref GuidanceEventPublisher
   GuidanceDerivedTableName:
     Value: !Ref GuidanceDerivedTable
   GuidanceDerivedTableArn:

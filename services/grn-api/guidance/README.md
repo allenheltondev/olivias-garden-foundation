@@ -78,3 +78,52 @@ delivery by `detail.eventId`. Captures stay out of the event payload.
 
 Agent turn logs and pending extractions belong in the derived table (#482).
 Every derived item must include numeric `expiresAt` in Unix seconds for TTL.
+
+## Retention and account deletion
+
+The core table holds one current snapshot per grower and plan until plan or
+account deletion. Each request receipt contains the original answer and result
+snapshot. The API sets `expiresAt` to 30 days after commit for replay and
+delivery recovery. DynamoDB TTL deletion is asynchronous. Identical retries
+can still return the original response while the row remains. After 30 days
+reload progress and use a fresh UUID for any new confirmation. Never reuse IDs.
+Before deployment to existing environments, remove pre-TTL test receipts or
+backfill expiry from their original creation time.
+
+Track these rollout requirements with #482 before accepting real user data:
+
+- Partition derived items by the same `USER#<sub>` as core. Set a maximum
+  30-day TTL at creation and ignore expired items even before physical deletion.
+- Account deletion must stop writes and agent processing, then query both
+  tables by that partition key, paginate through every page, and delete all
+  snapshots, receipts and derived records. Retry unprocessed keys and verify
+  both partitions are empty with consistent reads before reporting success.
+  For plan deletion, restrict cleanup to that plan and its child records.
+- Wire this cleanup into the foundation deletion workflow and test deletion
+  during retries before launch. The current web-api flow does not perform it.
+  Until then, use the same procedure manually for test account deletion.
+  Do not log captures or copy them into recovery files.
+
+## Recovering completion events
+
+Subscribe the on-call destination to the stack's `GuidanceAlertsArn` SNS topic
+and confirm delivery before enabling traffic. Publisher errors and iterator
+lag of five minutes trigger CloudWatch alarms. After five retries the stream
+can move on. A cleared alarm does not prove that missed events were delivered.
+
+After fixing the publisher, use Python 3.11 with boto3 and the target AWS
+profile and region. The operator needs cloudformation:DescribeStacks,
+dynamodb:Scan on the core table and lambda:InvokeFunction on the publisher.
+From this directory, preview the affected UTC interval, including any backlog:
+
+```sh
+python redrive.py STACK 2026-12-01T00:00:00Z 2026-12-01T01:00:00Z
+```
+
+Check the stack and count, then repeat with `--publish` within 30 days of
+the original writes. The command scans all pages for facts from the start
+timestamp up to but excluding the end. It sends only facts through the same
+publisher and stops on invocation errors. Repeat the interval after fixing
+any errors. Previously delivered events retain their event IDs. Verify the
+publisher logs and downstream deduplication before closing the incident.
+Run `python -m unittest discover` here to test recovery locally.
