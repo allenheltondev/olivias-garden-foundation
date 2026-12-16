@@ -53,7 +53,10 @@ fn dependencies_validation_and_revision() {
     for status in ["skipped", "n/a"] {
         u.status = status.into();
         u.expected_revision = p.revision;
-        assert!(p.apply(&plan, "choose-spot", &u, "now").unwrap().is_empty());
+        assert_eq!(
+            p.apply(&plan, "choose-spot", &u, "now").unwrap(),
+            Vec::<Value>::new()
+        );
         assert!(!p.milestones["spot-chosen"].met);
         assert_eq!(p.apply(&plan, "choose-spot", &u, "now").unwrap_err().0, 409);
     }
@@ -83,17 +86,20 @@ fn only_transitions_emit_facts_and_crop_changes_reopen_planting() {
         let mut u = change(p.revision, &value);
         facts.extend(p.apply(&plan, id, &u, "now").unwrap());
         u.expected_revision = p.revision;
-        assert!(p.apply(&plan, id, &u, "later").unwrap().is_empty());
+        assert_eq!(
+            p.apply(&plan, id, &u, "later").unwrap(),
+            Vec::<Value>::new()
+        );
     }
     assert!(p.completed);
     assert_eq!(p.revision, 11);
     assert_eq!(facts.len(), 16);
     assert_eq!(facts[15]["type"], "guidance.plan.completed");
     let u = change(p.revision, &json!({"crop":"Peppers"}));
-    assert!(p
-        .apply(&plan, "choose-crop", &u, "later")
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        p.apply(&plan, "choose-crop", &u, "later").unwrap(),
+        Vec::<Value>::new()
+    );
     assert!(!p.completed);
     for id in ["check-timing", "plant-crop", "check-moisture"] {
         assert_eq!(p.objectives[id].status, "open");
