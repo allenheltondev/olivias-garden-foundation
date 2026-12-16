@@ -20,7 +20,8 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
 | `src/mcp.mjs` | The `MCP_ALLOWED_HOSTS` check and the grn-mcp client. The grower's token goes only to allowlisted hosts. |
 | `src/correlation.mjs` | One correlation id per turn, sent on every grn-mcp request. |
 | `src/connection.mjs` | One socket: message validation, ordered turns, error codes. |
-| `src/agent.mjs` | Builds the session's assistant with `createAssistant`. |
+| `src/fenced-storage.mjs` | Conversation snapshots that only the current turn-lease holder can write. |
+| `src/agent.mjs` | Builds the session's assistant with `createAssistant` and the fenced snapshot store. |
 
 ## Security checks
 
@@ -37,13 +38,23 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   runtime creates sessions, with the verified grower as owner, and
   `openGuidedSession` still refuses a config or plan row that names anyone
   else before building an agent or loading history.
-- **One turn at a time per conversation.** The package writes snapshots
-  unconditionally, so two sockets (two tabs, or a reconnect while a turn is
-  running) must not both run turns. Each turn takes a `TURN_LEASE` row with a
-  conditional write, renews it while it runs and counts the turn on release.
-  A second socket gets `session_busy`. A socket whose last turn count no
-  longer matches rebuilds its agent from the saved snapshot first. A lease
-  whose holder stops renewing it lapses after two minutes.
+- **One turn at a time per conversation, and no stale writes.** Two sockets
+  (two tabs, or a reconnect while a turn is running) must not both write a
+  conversation. Each turn takes a `TURN_LEASE` row with a conditional write
+  that sets its unique holder id and advances a fencing `epoch`, renews it
+  while it runs and frees it at the end. A second socket gets
+  `session_busy`. A lease whose holder stops renewing lapses after two
+  minutes and another socket may take over.
+- **Fenced snapshots.** The runtime passes `createAssistant` its own snapshot
+  store (`fenced-storage.mjs`) instead of the package's unconditional one.
+  Same keys and item shapes, but every snapshot, pointer and manifest write is
+  a transaction that also checks the lease still names this turn's holder and
+  epoch. A turn that stalled past its lease is refused at its next write and
+  the grower gets `turn_superseded`; it can never overwrite the newer
+  history. Reads are strongly consistent. A socket reuses its in-memory agent
+  only when its next lease is the very next epoch after its own last clean
+  turn; otherwise (another socket's turn, a takeover, a failed turn) it
+  rebuilds and reloads first.
 - **Token forwarding.** Sessions list only `grn-mcp`, with
   `forwardConnectionToken`. `MCP_ALLOWED_HOSTS` holds only the grn-mcp host,
   which `scripts/deploy.sh` derives from the grn-mcp stack. An empty list
@@ -97,7 +108,8 @@ Client messages:
 Errors are `{ "type": "error", "error": "<code>", "message": "...", "correlation_id": "..." }`
 with codes `unauthenticated`, `invalid_json`, `invalid_message`,
 `invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`,
-`session_busy` (retry shortly) and `internal_error`. Internal details are only logged.
+`session_busy` (retry shortly), `turn_superseded` (the reply was not saved
+because another window took over) and `internal_error`. Internal details are only logged.
 
 Each connection handles one turn at a time, in arrival order. The grower's
 token is captured at connect, so a reconnect picks up a refreshed token.

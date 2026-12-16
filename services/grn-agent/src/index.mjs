@@ -21,9 +21,10 @@ import { createAssistant, createSession, getSessionConfig, handleUserMessage } f
 import { McpClient, MemoryManager } from '@strands-agents/sdk';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { z } from 'zod';
 import { agentBuilder } from './agent.mjs';
+import { fencedSnapshotStorage } from './fenced-storage.mjs';
 import { createConnection } from './connection.mjs';
 import { bearerToken, verifiedUserId } from './identity.mjs';
 import { closeMcpClients, parseAllowedHosts } from './mcp.mjs';
@@ -36,8 +37,9 @@ if (!tableName) throw new Error('TABLE_NAME is not set');
 const allowedHosts = parseAllowedHosts(env.MCP_ALLOWED_HOSTS);
 const memoryId = env.AGENT_MEMORY_ID;
 
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const store = sessionStore({
-  ddb: DynamoDBDocumentClient.from(new DynamoDBClient({})),
+  ddb,
   commands: { GetCommand, PutCommand, UpdateCommand },
   createSession,
   getSessionConfig,
@@ -69,7 +71,8 @@ const buildAgent = agentBuilder({
   Transport: StreamableHTTPClientTransport,
   allowedHosts,
   tableName,
-  memoryManagerFor
+  memoryManagerFor,
+  storageFor: (fence) => fencedSnapshotStorage({ ddb, commands: { GetCommand, QueryCommand, TransactWriteCommand }, tableName }, fence)
 });
 
 const app = new BedrockAgentCoreApp({
@@ -106,8 +109,8 @@ const app = new BedrockAgentCoreApp({
         handleUserMessage,
         closeMcpClients,
         acquireTurn: (sessionId, owner, holder) => store.acquireTurn(sessionId, owner, holder),
-        renewTurn: (sessionId, holder) => store.renewTurn(sessionId, holder),
-        releaseTurn: (sessionId, holder) => store.releaseTurn(sessionId, holder),
+        renewTurn: (sessionId, holder, epoch) => store.renewTurn(sessionId, holder, epoch),
+        releaseTurn: (sessionId, holder, epoch) => store.releaseTurn(sessionId, holder, epoch),
         newHolderId: () => `${connectionCorrelationId}:${randomUUID()}`,
         flushMemory: (agent) => agent?.memoryManager?.flush()
       }

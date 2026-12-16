@@ -6,6 +6,7 @@ import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } fr
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
 import { assertAllowedServers, buildMcpClients, parseAllowedHosts } from '../src/mcp.mjs';
 import { GUIDED_PLANS, guidedSessionOptions } from '../src/plans.mjs';
+import { LeaseLost, fencedSnapshotStorage, isLeaseLost } from '../src/fenced-storage.mjs';
 import { SessionRefused, TURN_LEASE_MS, openGuidedSession, sessionStore, storageSessionId } from '../src/sessions.mjs';
 
 const GROWER = 'grower-sub-1';
@@ -46,9 +47,42 @@ function fakeTable({ clock = { now: 1_700_000_000_000 } } = {}) {
       this.input = input;
     }
   }
+  class QueryCommand {
+    constructor(input) {
+      this.input = input;
+    }
+  }
+  class TransactWriteCommand {
+    constructor(input) {
+      this.input = input;
+    }
+  }
+  const reads = [];
   const ddb = {
     async send(command) {
-      if (command instanceof GetCommand) return { Item: items.get(id(command.input.Key)) };
+      if (command instanceof GetCommand) {
+        reads.push(command.input);
+        // DynamoDB returns copies, never live references.
+        return { Item: structuredClone(items.get(id(command.input.Key))) };
+      }
+      if (command instanceof QueryCommand) {
+        reads.push(command.input);
+        const { ':pk': pk, ':prefix': prefix } = command.input.ExpressionAttributeValues;
+        return { Items: structuredClone([...items.values()].filter((item) => item.pk === pk && item.sk.startsWith(prefix))) };
+      }
+      if (command instanceof TransactWriteCommand) {
+        const [{ ConditionCheck: check }, ...puts] = command.input.TransactItems;
+        const lease = items.get(id(check.Key));
+        const v = check.ExpressionAttributeValues;
+        if (!lease || lease.holder !== v[':holder'] || lease.epoch !== v[':epoch']) {
+          const error = new Error('Transaction cancelled');
+          error.name = 'TransactionCanceledException';
+          error.CancellationReasons = [{ Code: 'ConditionalCheckFailed' }, ...puts.map(() => ({ Code: 'None' }))];
+          throw error;
+        }
+        for (const { Put } of puts) items.set(id(Put.Item), structuredClone(Put.Item));
+        return {};
+      }
       if (command instanceof PutCommand) {
         const { Item, ExpressionAttributeValues: values } = command.input;
         const existing = items.get(id(Item));
@@ -62,12 +96,15 @@ function fakeTable({ clock = { now: 1_700_000_000_000 } } = {}) {
       let next;
       if (update.startsWith('SET entity')) {
         if (existing && !(existing.leaseExpiresAt < v[':now'] || existing.holder === v[':holder'])) throw conditionFailure();
-        next = { ...Key, ...existing, entity: v[':entity'], userId: v[':userId'], holder: v[':holder'], leaseExpiresAt: v[':leaseExpiresAt'], expiresAt: v[':expiresAt'] };
+        next = { ...Key, ...existing, entity: v[':entity'], userId: v[':userId'], holder: v[':holder'], leaseExpiresAt: v[':leaseExpiresAt'], expiresAt: v[':expiresAt'], epoch: (existing?.epoch ?? 0) + v[':one'] };
       } else {
-        if (!existing || existing.holder !== v[':holder']) throw conditionFailure();
-        next = update.includes('ADD turnSeq')
-          ? { ...existing, leaseExpiresAt: v[':zero'], turnSeq: (existing.turnSeq ?? 0) + v[':one'] }
-          : { ...existing, leaseExpiresAt: v[':leaseExpiresAt'] };
+        if (!existing || existing.holder !== v[':holder'] || existing.epoch !== v[':epoch']) throw conditionFailure();
+        if (update.includes('REMOVE holder')) {
+          next = { ...existing, leaseExpiresAt: v[':zero'] };
+          delete next.holder;
+        } else {
+          next = { ...existing, leaseExpiresAt: v[':leaseExpiresAt'] };
+        }
       }
       items.set(id(Key), next);
       return { Attributes: next };
@@ -94,7 +131,9 @@ function fakeTable({ clock = { now: 1_700_000_000_000 } } = {}) {
     tableName: 'chat',
     now: () => clock.now
   });
-  return { store, items, clock };
+  const storageFor = (fence) =>
+    fencedSnapshotStorage({ ddb, commands: { GetCommand, QueryCommand, TransactWriteCommand }, tableName: 'chat', now: () => clock.now }, fence);
+  return { store, items, clock, storageFor, reads };
 }
 
 const storageKey = (userId, sk) => `SESSION#${storageSessionId(userId, SESSION)}|${sk}`;
@@ -274,10 +313,14 @@ describe('building a session agent', () => {
       Transport,
       allowedHosts: ['api.example.org'],
       tableName: 'chat',
-      memoryManagerFor: (userId, sessionId) => (memory.push([userId, sessionId]), 'memory')
+      memoryManagerFor: (userId, sessionId) => (memory.push([userId, sessionId]), 'memory'),
+      storageFor: (fence) => ({ fencedFor: fence })
     });
     const config = guidedSessionOptions({ sessionId: SESSION, userId: GROWER, plan: GUIDED_PLANS['first-garden'], env: ENV });
-    const { mcpClients } = await build({ sessionId: SESSION, userId: GROWER, config, connectionToken: 'grower-token', connectionCorrelationId: 'conn-1' });
+    const fence = { sessionId: SESSION, holder: null, epoch: null };
+    await assert.rejects(build({ sessionId: SESSION, userId: GROWER, config }), /turn fence/);
+    const { mcpClients } = await build({ sessionId: SESSION, userId: GROWER, config, fence, connectionToken: 'grower-token', connectionCorrelationId: 'conn-1' });
+    assert.equal(assistants[0].storage.fencedFor, fence);
     assert.equal(mcpClients.length, 1);
     assert.equal(mcpClients[0].args.transport.options.requestInit.headers.Authorization, 'Bearer grower-token');
     assert.equal(assistants[0].tableName, 'chat');
@@ -483,10 +526,10 @@ describe('two connections to one conversation', () => {
     await tabA.connection.onMessage(JSON.stringify({ request: 'three', session_id: SESSION }));
     await tabA.connection.onMessage(JSON.stringify({ request: 'four', session_id: SESSION }));
     // A: built for turn one, rebuilt for turn three (B's turn two moved the
-    // count on), reused for turn four.
+    // epoch on), reused for turn four.
     assert.equal(tabA.calls.build.length, 2);
     assert.equal(tabB.calls.build.length, 1);
-    assert.equal(table.items.get(storageKey(GROWER, 'TURN_LEASE')).turnSeq, 4);
+    assert.equal(table.items.get(storageKey(GROWER, 'TURN_LEASE')).epoch, 4);
   });
 
   it('lets a new socket take over a lease whose holder stopped renewing it', async () => {
@@ -500,7 +543,7 @@ describe('two connections to one conversation', () => {
     table.clock.now += TURN_LEASE_MS + 1;
     await tab.connection.onMessage(JSON.stringify({ request: 'hello?', session_id: SESSION }));
     assert.deepEqual(tab.sent.at(-1), { type: 'complete', session_id: SESSION });
-    assert.equal(await table.store.releaseTurn(storageSessionId(GROWER, SESSION), holder), null);
+    assert.equal(await table.store.releaseTurn(storageSessionId(GROWER, SESSION), holder, 1), false);
   });
 });
 
@@ -554,3 +597,121 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
   });
   return { connection, sent, calls };
 }
+
+describe('fenced snapshot storage', () => {
+  const location = (sessionId) => ({ sessionId, scope: 'agent', scopeId: 'default' });
+
+  async function leased(table, holder = 'turn-1') {
+    await openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    const sessionId = storageSessionId(GROWER, SESSION);
+    const epoch = await table.store.acquireTurn(sessionId, GROWER, holder);
+    return { sessionId, epoch, fence: { sessionId, holder, epoch } };
+  }
+
+  it('writes the package\'s keys and shapes while this turn holds the lease, and reads strongly consistently', async () => {
+    const table = fakeTable();
+    const { sessionId, fence } = await leased(table);
+    const storage = table.storageFor(fence);
+    await storage.saveSnapshot({ location: location(sessionId), snapshotId: 'latest', isLatest: true, snapshot: { messages: ['hi'] } });
+    await storage.saveManifest({ location: location(sessionId), manifest: { schemaVersion: '1.0' } });
+    assert.deepEqual(table.items.get(`SESSION#${sessionId}|LATEST#agent#default`).snapshotId, 'latest');
+    assert.equal(table.items.get(`SESSION#${sessionId}|SNAPSHOT#agent#default#latest`).entity, 'Snapshot');
+    assert.equal(table.items.get(`SESSION#${sessionId}|MANIFEST#agent#default`).entity, 'SnapshotManifest');
+    assert.deepEqual(await storage.loadSnapshot({ location: location(sessionId) }), { messages: ['hi'] });
+    assert.deepEqual(await storage.listSnapshotIds({ location: location(sessionId) }), ['latest']);
+    assert.equal((await storage.loadManifest({ location: location(sessionId) })).schemaVersion, '1.0');
+    assert.ok(table.reads.filter((r) => r.TableName === 'chat' && !r.Key?.sk?.match(/CONFIG|GUIDED_PLAN/)).every((r) => r.ConsistentRead === true));
+  });
+
+  it('refuses every write outside a turn, after release, and from a superseded holder or epoch', async () => {
+    const table = fakeTable();
+    const { sessionId, epoch, fence } = await leased(table);
+    const write = (f) => table.storageFor(f).saveSnapshot({ location: location(sessionId), snapshotId: 'latest', isLatest: true, snapshot: {} });
+    await assert.rejects(write({ sessionId, holder: null, epoch }), LeaseLost);
+    await assert.rejects(write({ ...fence, sessionId: storageSessionId(OTHER, SESSION) }), LeaseLost);
+    await assert.rejects(write({ ...fence, epoch: epoch - 1 }), LeaseLost);
+    assert.equal(await table.store.releaseTurn(sessionId, 'turn-1', epoch), true);
+    await assert.rejects(write(fence), LeaseLost);
+    await assert.rejects(table.storageFor(fence).saveManifest({ location: location(sessionId), manifest: {} }), LeaseLost);
+    await assert.rejects(table.storageFor(fence).deleteSession({ sessionId }), /not supported/);
+    assert.ok(isLeaseLost(new Error('wrapped', { cause: new LeaseLost() })));
+  });
+});
+
+describe('a turn that outlives its lease', () => {
+  /**
+   * An agent that behaves like the package's for persistence: it loads the
+   * latest snapshot when first used, keeps history in memory, and saves the
+   * whole history after the turn.
+   */
+  function connectionWithHistory(table, gates = {}) {
+    const sent = [];
+    const builds = [];
+    let n = 0;
+    const id = ++connections;
+    const { store } = table;
+    const connection = createConnection({
+      userId: GROWER,
+      send: (out) => sent.push(out),
+      log: quiet,
+      deps: {
+        openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
+        buildAgent: async ({ sessionId, fence }) => {
+          builds.push(sessionId);
+          return { agent: { sessionId, storage: table.storageFor(fence), history: null }, mcpClients: [] };
+        },
+        handleUserMessage: async (agent, options) => {
+          const at = { sessionId: agent.sessionId, scope: 'agent', scopeId: 'default' };
+          agent.history ??= (await agent.storage.loadSnapshot({ location: at }))?.messages ?? [];
+          agent.history.push(options.request);
+          await gates[options.request];
+          await agent.storage.saveSnapshot({ location: at, snapshotId: 'latest', isLatest: true, snapshot: { messages: [...agent.history] } });
+          options.send({ type: 'complete', session_id: options.sessionId });
+        },
+        closeMcpClients: async () => {},
+        acquireTurn: (...args) => store.acquireTurn(...args),
+        renewTurn: (...args) => store.renewTurn(...args),
+        releaseTurn: (...args) => store.releaseTurn(...args),
+        newHolderId: () => `conn-${id}:${++n}`
+      }
+    });
+    return { connection, sent, builds };
+  }
+
+  const latest = (table) => table.items.get(`SESSION#${storageSessionId(GROWER, SESSION)}|SNAPSHOT#agent#default#latest`)?.snapshot.messages;
+
+  it('cannot overwrite the history of the socket that took over, and that socket and the stale one both reload', async () => {
+    const table = fakeTable();
+    let resume;
+    const stall = new Promise((resolve) => (resume = resolve));
+    const tabA = connectionWithHistory(table, { 'a-stalled': stall });
+    const tabB = connectionWithHistory(table);
+
+    await tabA.connection.onMessage(JSON.stringify({ request: 'a1', session_id: SESSION, plan_id: 'first-garden' }));
+    await tabB.connection.onMessage(JSON.stringify({ request: 'b1', session_id: SESSION }));
+    assert.deepEqual(latest(table), ['a1', 'b1']);
+
+    // A's next turn reloads (B ran in between), then stalls past its lease.
+    const stalled = tabA.connection.onMessage(JSON.stringify({ request: 'a-stalled', session_id: SESSION }));
+    await new Promise((resolve) => setImmediate(resolve));
+    table.clock.now += TURN_LEASE_MS + 1;
+
+    // B takes over the expired lease. Its cached agent predates A's turn, so
+    // it reloads before answering, and its write commits.
+    await tabB.connection.onMessage(JSON.stringify({ request: 'b2', session_id: SESSION }));
+    assert.deepEqual(tabB.sent.at(-1), { type: 'complete', session_id: SESSION });
+    assert.equal(tabB.builds.length, 2);
+    assert.deepEqual(latest(table), ['a1', 'b1', 'b2']);
+
+    // A resumes and tries to persist after B's turn: refused, history intact.
+    resume();
+    await stalled;
+    assert.equal(tabA.sent.at(-1).error, 'turn_superseded');
+    assert.deepEqual(latest(table), ['a1', 'b1', 'b2']);
+
+    // A's next turn reloads what B committed.
+    await tabA.connection.onMessage(JSON.stringify({ request: 'a3', session_id: SESSION }));
+    assert.deepEqual(latest(table), ['a1', 'b1', 'b2', 'a3']);
+    assert.equal(tabA.builds.length, 3);
+  });
+});

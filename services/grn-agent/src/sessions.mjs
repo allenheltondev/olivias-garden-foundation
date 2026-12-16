@@ -16,9 +16,11 @@
  *   model, MCP servers), written with the package's `createSession`.
  * - `sk = GUIDED_PLAN`: the plan the session follows and its owner, written
  *   by this runtime.
- * - `sk = TURN_LEASE`: who is running a turn now, and how many turns have
- *   finished. One turn runs at a time per conversation, across sockets and
- *   runtime instances, because the package writes snapshots unconditionally.
+ * - `sk = TURN_LEASE`: who is running a turn now (`holder`) and a fencing
+ *   `epoch` that every acquisition advances. One turn runs at a time per
+ *   conversation, across sockets and runtime instances, and snapshot writes
+ *   are conditioned on the holder and epoch (fenced-storage.mjs), so a turn
+ *   that lost its lease cannot overwrite a newer one.
  *
  * Only the runtime writes either row, with the grower the AgentCore authorizer
  * verified, so the owner never comes from the browser. Both writes are
@@ -123,9 +125,9 @@ export function sessionStore(deps) {
     },
 
     /**
-     * Takes the session's turn lease for `holder`. Resolves with the number of
-     * turns finished so far, or throws `session_busy` while another holder's
-     * lease is live.
+     * Takes the session's turn lease for `holder` and advances the fencing
+     * epoch. Resolves with the new epoch, or throws `session_busy` while
+     * another holder's lease is live.
      */
     async acquireTurn(sessionId, userId, holder) {
       const at = now();
@@ -134,7 +136,7 @@ export function sessionStore(deps) {
           new deps.commands.UpdateCommand({
             TableName: deps.tableName,
             Key: leaseKey(sessionId),
-            UpdateExpression: 'SET entity = :entity, userId = :userId, holder = :holder, leaseExpiresAt = :leaseExpiresAt, expiresAt = :expiresAt',
+            UpdateExpression: 'SET entity = :entity, userId = :userId, holder = :holder, leaseExpiresAt = :leaseExpiresAt, expiresAt = :expiresAt ADD epoch :one',
             ConditionExpression: 'attribute_not_exists(pk) OR leaseExpiresAt < :now OR holder = :holder',
             ExpressionAttributeValues: {
               ':entity': TURN_LEASE_ENTITY,
@@ -142,12 +144,13 @@ export function sessionStore(deps) {
               ':holder': holder,
               ':leaseExpiresAt': at + TURN_LEASE_MS,
               ':expiresAt': Math.floor(at / 1000) + SESSION_TTL_SECONDS,
-              ':now': at
+              ':now': at,
+              ':one': 1
             },
             ReturnValues: 'ALL_NEW'
           })
         );
-        return res.Attributes?.turnSeq ?? 0;
+        return res.Attributes.epoch;
       } catch (error) {
         if (isConditionFailure(error)) {
           throw new SessionRefused('session_busy', 'This conversation is answering in another window. Try again in a moment.');
@@ -157,15 +160,15 @@ export function sessionStore(deps) {
     },
 
     /** Extends a held lease. Resolves false when the lease was lost. */
-    async renewTurn(sessionId, holder) {
+    async renewTurn(sessionId, holder, epoch) {
       try {
         await deps.ddb.send(
           new deps.commands.UpdateCommand({
             TableName: deps.tableName,
             Key: leaseKey(sessionId),
             UpdateExpression: 'SET leaseExpiresAt = :leaseExpiresAt',
-            ConditionExpression: 'holder = :holder',
-            ExpressionAttributeValues: { ':holder': holder, ':leaseExpiresAt': now() + TURN_LEASE_MS }
+            ConditionExpression: 'holder = :holder AND epoch = :epoch',
+            ExpressionAttributeValues: { ':holder': holder, ':epoch': epoch, ':leaseExpiresAt': now() + TURN_LEASE_MS }
           })
         );
         return true;
@@ -176,25 +179,23 @@ export function sessionStore(deps) {
     },
 
     /**
-     * Ends a turn: frees the lease and counts the turn. Resolves with the new
-     * turn count, or null when the lease had been lost (the caller then
-     * reloads history before its next turn).
+     * Ends a turn and frees the lease. Resolves true, or false when the lease
+     * had been lost (the caller then reloads history before its next turn).
      */
-    async releaseTurn(sessionId, holder) {
+    async releaseTurn(sessionId, holder, epoch) {
       try {
-        const res = await deps.ddb.send(
+        await deps.ddb.send(
           new deps.commands.UpdateCommand({
             TableName: deps.tableName,
             Key: leaseKey(sessionId),
-            UpdateExpression: 'SET leaseExpiresAt = :zero ADD turnSeq :one',
-            ConditionExpression: 'holder = :holder',
-            ExpressionAttributeValues: { ':holder': holder, ':zero': 0, ':one': 1 },
-            ReturnValues: 'ALL_NEW'
+            UpdateExpression: 'SET leaseExpiresAt = :zero REMOVE holder',
+            ConditionExpression: 'holder = :holder AND epoch = :epoch',
+            ExpressionAttributeValues: { ':holder': holder, ':epoch': epoch, ':zero': 0 }
           })
         );
-        return res.Attributes?.turnSeq ?? null;
+        return true;
       } catch (error) {
-        if (isConditionFailure(error)) return null;
+        if (isConditionFailure(error)) return false;
         throw error;
       }
     }

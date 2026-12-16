@@ -9,11 +9,13 @@ import { buildMcpClients } from './mcp.mjs';
 /**
  * deps: {
  *   createAssistant, McpClient, Transport, fetch?,
- *   allowedHosts, tableName, memoryManagerFor?(userId, sessionId)
+ *   allowedHosts, tableName, memoryManagerFor?(userId, sessionId),
+ *   storageFor(fence): the snapshot store, fenced on the turn lease
  * }
  */
 export function agentBuilder(deps) {
-  return async function buildAgent({ sessionId, userId, config, connectionToken, connectionCorrelationId }) {
+  return async function buildAgent({ sessionId, userId, config, fence, connectionToken, connectionCorrelationId }) {
+    if (!fence || fence.sessionId !== sessionId) throw new Error('A session agent needs its turn fence');
     const mcpClients = buildMcpClients(config.mcpServers, {
       connectionToken,
       allowedHosts: deps.allowedHosts,
@@ -23,6 +25,7 @@ export function agentBuilder(deps) {
     const agent = deps.createAssistant({
       sessionId,
       tableName: deps.tableName,
+      storage: deps.storageFor(fence),
       systemPrompt: config.systemPrompt,
       modelId: config.modelId,
       temperature: config.temperature,

@@ -17,6 +17,7 @@
  */
 
 import { turnCorrelationId, withTurn } from './correlation.mjs';
+import { isLeaseLost } from './fenced-storage.mjs';
 import { SessionRefused } from './sessions.mjs';
 
 export const MAX_REQUEST_LENGTH = 4000;
@@ -72,22 +73,25 @@ export function parseClientMessage(raw) {
 /**
  * deps: {
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
- *   buildAgent({ sessionId, userId, config, plan }) → { agent, mcpClients },
+ *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
  *   closeMcpClients(clients),
- *   acquireTurn(storageSessionId, userId, holder) → turns finished so far (throws session_busy),
- *   renewTurn(storageSessionId, holder) → false when the lease was lost,
- *   releaseTurn(storageSessionId, holder) → new turn count, or null when lost,
+ *   acquireTurn(storageSessionId, userId, holder) → the new fencing epoch (throws session_busy),
+ *   renewTurn(storageSessionId, holder, epoch) → false when the lease was lost,
+ *   releaseTurn(storageSessionId, holder, epoch) → false when the lease was lost,
  *   newHolderId() → a unique lease holder id,
  *   flushMemory?(agent),
  *   renewEveryMs?
  * }
  */
 export function createConnection({ userId, send, log, deps }) {
-  // The agent for the session this socket last used, and the turn count its
-  // in-memory history reflects. Another socket's turn moves the stored count
-  // on, and the agent is then rebuilt from the saved snapshot.
-  let current = null; // { storageSessionId, agent, mcpClients, turnSeq }
+  // The agent for the session this socket last used. `epoch` is the lease
+  // epoch of this socket's last cleanly finished turn there: the agent is
+  // reused only when the next acquisition is the very next epoch, i.e. no
+  // other turn (another socket, or a takeover) ran in between. Otherwise it is
+  // rebuilt, reloading history with strongly consistent reads.
+  // `fence` is the agent's write fence (fenced-storage.mjs).
+  let current = null; // { storageSessionId, agent, mcpClients, epoch, fence }
   let queue = Promise.resolve();
   let closed = false;
   const renewEveryMs = deps.renewEveryMs ?? 30_000;
@@ -95,11 +99,12 @@ export function createConnection({ userId, send, log, deps }) {
   const sendError = (error, message, correlationId) =>
     send({ type: 'error', error, ...(message ? { message } : {}), ...(correlationId ? { correlation_id: correlationId } : {}) });
 
-  async function agentFor(opened, turnSeq) {
-    if (current && current.storageSessionId === opened.storageSessionId && current.turnSeq === turnSeq) return current;
-    const built = await deps.buildAgent({ sessionId: opened.storageSessionId, userId, config: opened.config, plan: opened.plan });
+  async function agentFor(opened, epoch) {
+    if (current && current.storageSessionId === opened.storageSessionId && current.epoch === epoch - 1) return current;
+    const fence = { sessionId: opened.storageSessionId, holder: null, epoch: null };
+    const built = await deps.buildAgent({ sessionId: opened.storageSessionId, userId, config: opened.config, plan: opened.plan, fence });
     const previous = current;
-    current = { storageSessionId: opened.storageSessionId, turnSeq, ...built };
+    current = { storageSessionId: opened.storageSessionId, epoch: null, fence, ...built };
     if (previous) await deps.closeMcpClients(previous.mcpClients);
     return current;
   }
@@ -108,18 +113,22 @@ export function createConnection({ userId, send, log, deps }) {
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();
-    const turnSeq = await deps.acquireTurn(opened.storageSessionId, userId, holder);
+    const epoch = await deps.acquireTurn(opened.storageSessionId, userId, holder);
     let finished = false;
+    let session = null;
     const renewal = setInterval(() => {
       deps
-        .renewTurn(opened.storageSessionId, holder)
-        .then((held) => held || log.warn({ correlationId: message.correlationId, sessionId: message.sessionId }, 'Turn lease lost'))
+        .renewTurn(opened.storageSessionId, holder, epoch)
+        .then((held) => held || log.warn({ correlationId: message.correlationId, sessionId: message.sessionId }, 'Turn lease lost; its writes are now refused'))
         .catch((err) => log.warn({ correlationId: message.correlationId, err }, 'Turn lease renewal failed'));
     }, renewEveryMs);
     renewal.unref?.();
     try {
-      const session = await agentFor(opened, turnSeq);
-      log.info({ correlationId: message.correlationId, userId, sessionId: message.sessionId, planId: opened.plan.id, turnSeq, chip: Boolean(message.reply) }, 'Turn started');
+      session = await agentFor(opened, epoch);
+      // Writes from this turn are fenced on this holder and epoch.
+      session.fence.holder = holder;
+      session.fence.epoch = epoch;
+      log.info({ correlationId: message.correlationId, userId, sessionId: message.sessionId, planId: opened.plan.id, epoch, chip: Boolean(message.reply) }, 'Turn started');
       await deps.handleUserMessage(session.agent, {
         request: message.request,
         sessionId: opened.storageSessionId,
@@ -130,17 +139,21 @@ export function createConnection({ userId, send, log, deps }) {
         correlationId: message.correlationId
       });
       finished = true;
+    } catch (error) {
+      if (isLeaseLost(error)) {
+        throw new SessionRefused('turn_superseded', 'This conversation continued in another window, so this reply was not saved. Try again.');
+      }
+      throw error;
     } finally {
       clearInterval(renewal);
-      const next = await deps.releaseTurn(opened.storageSessionId, holder).catch((err) => {
+      if (session) session.fence.holder = null;
+      const released = await deps.releaseTurn(opened.storageSessionId, holder, epoch).catch((err) => {
         log.warn({ correlationId: message.correlationId, err }, 'Turn lease release failed');
-        return null;
+        return false;
       });
       // After a failed or contested turn the in-memory history may differ
       // from what was saved, so the next turn reloads it.
-      if (current?.storageSessionId === opened.storageSessionId) {
-        current.turnSeq = finished && next !== null ? next : -1;
-      }
+      if (session && current === session) current.epoch = finished && released ? epoch : null;
     }
   }
 
