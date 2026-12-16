@@ -55,9 +55,9 @@
         font-size="7.5" fill="#4f3825">
     <tspan x="18" y="93.5">We’re so glad to share a piece of</tspan>
     <tspan x="18" y="102.6">Olivia’s legacy with you. We hope</tspan>
-    <tspan x="18" y="111.7">these seeds bring joy, beauty,</tspan>
-    <tspan x="18" y="120.8">and a little more kindness</tspan>
-    <tspan x="18" y="129.9">to your world.</tspan>
+    <tspan x="18" y="111.7">these seeds bring joy, kindness,</tspan>
+    <tspan x="18" y="120.8">and plenty of tasty dishes</tspan>
+    <tspan x="18" y="129.9">to your table.</tspan>
   </text>
 
   <text id="signoff" data-essential="signoff" data-copy="front.signoff" class="display"

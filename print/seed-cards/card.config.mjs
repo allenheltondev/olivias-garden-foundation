@@ -69,8 +69,10 @@ export const QR_MIN_MODULE_MM = 0.4;
 export const COPY = {
   'front.brand': 'Olivia’s Garden Foundation',
   'front.headline': 'Thank you for growing with us.',
+  // Owner's edit after review: "joy, beauty, and a little more kindness to your
+  // world" became the line below, keeping "kindness" to echo the back headline.
   'front.message':
-    'We’re so glad to share a piece of Olivia’s legacy with you. We hope these seeds bring joy, beauty, and a little more kindness to your world.',
+    'We’re so glad to share a piece of Olivia’s legacy with you. We hope these seeds bring joy, kindness, and plenty of tasty dishes to your table.',
   'front.signoff': 'With love, Olivia’s family',
   'back.headline': 'Help us keep kindness growing.',
   'back.message':
