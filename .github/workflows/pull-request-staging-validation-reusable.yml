@@ -1814,6 +1814,8 @@ jobs:
           set -o pipefail
           postman collection run "postman/collections/Good Roots Network MCP" \
             --env-var "mcpUrl=${{ needs.deploy-staging-grn-mcp.outputs.mcp-url }}" \
+            --env-var "grnAccessToken=${{ steps.smoke-key.outputs.auth-token }}" \
+            --env-var "requireAccessToken=true" \
             --env-var "grnKey=${{ steps.smoke-key.outputs.grn-key }}" \
             --env-var "expectedUserId=${{ steps.smoke-key.outputs.user-id }}" \
             --env-var "requireKey=true" \
