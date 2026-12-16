@@ -1,0 +1,341 @@
+{
+  "id": "first-garden",
+  "title": "Plan my first garden",
+  "description": "Start a first food garden in a container, raised bed or patch of ground, from choosing a spot to planting the first crop.",
+  "milestones": [
+    {
+      "id": "spot-chosen",
+      "title": "Spot chosen",
+      "check": "The grower chose an accessible spot and checked its sunlight and water access.",
+      "dependsOn": [],
+      "objectives": [
+        {
+          "id": "choose-spot",
+          "prompt": "Where could you grow something you can reach easily?",
+          "captures": [
+            "locationType"
+          ],
+          "quickReplies": [
+            {
+              "label": "Balcony or patio"
+            },
+            {
+              "label": "Yard"
+            },
+            {
+              "label": "Community plot"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Use this spot",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "check-sun",
+          "prompt": "How much direct sun does that spot get on a typical growing day?",
+          "captures": [
+            "sunHours"
+          ],
+          "quickReplies": [
+            {
+              "label": "Under 4 hours"
+            },
+            {
+              "label": "4 to 6 hours"
+            },
+            {
+              "label": "More than 6 hours"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Save these sun hours",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "plan-watering",
+          "prompt": "How will you get water to the plants?",
+          "captures": [
+            "waterSource"
+          ],
+          "quickReplies": [
+            {
+              "label": "Hose"
+            },
+            {
+              "label": "Watering can"
+            },
+            {
+              "label": "Shared tap"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "That will work",
+              "action": "confirm"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bed-in-the-ground",
+      "title": "Bed in the ground",
+      "check": "A container, raised bed or garden plot is in place with drainage and growing medium.",
+      "dependsOn": [
+        "spot-chosen"
+      ],
+      "derivedFrom": "GET /beds",
+      "objectives": [
+        {
+          "id": "choose-bed",
+          "prompt": "What will hold your plants?",
+          "captures": [
+            "bedType"
+          ],
+          "quickReplies": [
+            {
+              "label": "Container"
+            },
+            {
+              "label": "Raised bed"
+            },
+            {
+              "label": "In the ground"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Use this setup",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "check-drainage",
+          "prompt": "Is it in place, with room for water to drain?",
+          "captures": [
+            "drainage"
+          ],
+          "quickReplies": [
+            {
+              "label": "Ready"
+            },
+            {
+              "label": "Water pools here"
+            },
+            {
+              "label": "Help me set it up",
+              "action": "not_sure"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "My space is ready",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "prepare-soil",
+          "prompt": "What will the roots grow in?",
+          "captures": [
+            "growingMedium"
+          ],
+          "quickReplies": [
+            {
+              "label": "Potting mix"
+            },
+            {
+              "label": "Raised bed mix"
+            },
+            {
+              "label": "Existing soil"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "The soil is ready",
+              "action": "confirm"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ready-to-plant",
+      "title": "Ready to plant",
+      "check": "The grower selected a crop, starting method and local planting window.",
+      "dependsOn": [
+        "bed-in-the-ground"
+      ],
+      "derivedFrom": "Garden location and local frost dates",
+      "objectives": [
+        {
+          "id": "choose-crop",
+          "prompt": "What would you enjoy harvesting from this space?",
+          "captures": [
+            "crop"
+          ],
+          "quickReplies": [
+            {
+              "label": "Salad greens"
+            },
+            {
+              "label": "Herbs"
+            },
+            {
+              "label": "Tomatoes"
+            },
+            {
+              "label": "Help me choose",
+              "action": "not_sure"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Grow this crop",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "choose-method",
+          "prompt": "How would you like to start it?",
+          "captures": [
+            "startMethod"
+          ],
+          "quickReplies": [
+            {
+              "label": "Sow seeds here"
+            },
+            {
+              "label": "Start indoors"
+            },
+            {
+              "label": "Buy a seedling"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Use this method",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "check-timing",
+          "prompt": "When does your local planting guide recommend starting this crop this way?",
+          "captures": [
+            "plantingWindow"
+          ],
+          "quickReplies": [
+            {
+              "label": "Now"
+            },
+            {
+              "label": "Later this season"
+            },
+            {
+              "label": "Help me check",
+              "action": "not_sure"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Save this planting window",
+              "action": "confirm"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plants-in",
+      "title": "Plants in",
+      "check": "Seeds or seedlings are in their growing spot and the grower checked soil moisture.",
+      "dependsOn": [
+        "ready-to-plant"
+      ],
+      "derivedFrom": "GET /crops (planted crops)",
+      "objectives": [
+        {
+          "id": "plant-crop",
+          "prompt": "Have you sown the seeds or moved the seedlings into their growing spot?",
+          "captures": [
+            "plantingMethod"
+          ],
+          "quickReplies": [
+            {
+              "label": "Seeds sown outdoors"
+            },
+            {
+              "label": "Seedlings planted"
+            },
+            {
+              "label": "Still indoors"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "I planted them",
+              "action": "confirm"
+            }
+          ]
+        },
+        {
+          "id": "check-moisture",
+          "prompt": "Have you checked the soil moisture after planting?",
+          "captures": [
+            "moisture"
+          ],
+          "quickReplies": [
+            {
+              "label": "Watered gently"
+            },
+            {
+              "label": "Already moist"
+            },
+            {
+              "label": "Help me check",
+              "action": "not_sure"
+            },
+            {
+              "label": "Not sure",
+              "action": "not_sure"
+            },
+            {
+              "label": "Moisture checked",
+              "action": "confirm"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

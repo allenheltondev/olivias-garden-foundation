@@ -33,7 +33,7 @@ For a pot, check for drainage holes and use container potting mix. Pick a size t
 
 | Ask | Quick replies | Confirmation |
 | --- | --- | --- |
-| What would you enjoy harvesting from this space? | Salad greens · Herbs · Tomatoes · Help me choose | Grow this crop |
+| What would you enjoy harvesting from this space? | Salad greens · Herbs · Tomatoes · Help me choose · Not sure | Grow this crop |
 | How would you like to start it? | Sow seeds here · Start indoors · Buy a seedling · Not sure | Use this method |
 | When does your local planting guide recommend starting this crop this way? | Now · Later this season · Help me check · Not sure | Save this planting window |
 
@@ -55,4 +55,4 @@ Your first garden is planted. What would you like to watch for on your next visi
 
 - Check the light, drainage, soil, planting dates and watering advice for first-time growers. Check that a single container works through all four milestones.
 - Future observation hints for #475 include beds for step 2, garden location and frost dates for step 3, and planted crops for step 4. Phase 1 relies on grower confirmation.
-- Transfer the reviewed copy into the published definePlan format when readysetcloud/rsc-core#300 ships. Remove this review draft once the validated plan replaces it.
+- Compare these prompts and replies with the [first-garden plan](../services/grn-api/guidance/plans/first-garden.json). Keep plan, milestone and objective IDs stable because saved progress refers to them.
