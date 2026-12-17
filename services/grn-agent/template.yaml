@@ -58,8 +58,9 @@ Parameters:
     Description: >
       Name of the IAM role CI deploys this stack with. When set, the stack
       grants that role the AgentCore permissions it needs to manage the
-      runtime (and memory), before creating them. Leave empty when the
-      deploying identity already has them.
+      runtime (and memory) and the CloudFront and Route 53 access for the
+      agent's domain, before creating them. Leave empty when the deploying
+      identity already has them.
 
 Conditions:
   HasDeployRole: !Not [!Equals [!Ref DeployRoleName, ""]]
@@ -97,6 +98,38 @@ Resources:
             Condition:
               StringLike:
                 iam:AWSServiceName: "*bedrock-agentcore.amazonaws.com"
+          # The record handler reads the zone before writing the agent alias.
+          - !If
+            - DeployCustomDomain
+            - Effect: Allow
+              Action:
+                - route53:ListResourceRecordSets
+                - route53:ChangeResourceRecordSets
+                - route53:GetHostedZone
+              Resource: !Sub "arn:${AWS::Partition}:route53:::hostedzone/${DomainHostedZoneId}"
+            - !Ref AWS::NoValue
+          # The WebSocket proxy in front of the runtime.
+          - !If
+            - DeployCustomDomain
+            - Effect: Allow
+              Action:
+                - cloudfront:CreateDistribution
+                - cloudfront:CreateDistributionWithTags
+                - cloudfront:GetDistribution
+                - cloudfront:GetDistributionConfig
+                - cloudfront:UpdateDistribution
+                - cloudfront:DeleteDistribution
+                - cloudfront:TagResource
+                - cloudfront:UntagResource
+                - cloudfront:ListTagsForResource
+              Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+            - !Ref AWS::NoValue
+          - !If
+            - DeployCustomDomain
+            - Effect: Allow
+              Action: route53:GetChange
+              Resource: !Sub "arn:${AWS::Partition}:route53:::change/*"
+            - !Ref AWS::NoValue
 
   # Conversation snapshots and session config (@readysetcloud/agent single
   # table), plus each session's GUIDED_PLAN row. Everything expires with TTL.
@@ -306,6 +339,8 @@ Resources:
   AgentProxyDistribution:
     Type: AWS::CloudFront::Distribution
     Condition: DeployCustomDomain
+    Metadata:
+      DeployRolePolicy: !If [HasDeployRole, !Ref DeployRoleAgentCorePolicy, ""]
     Properties:
       DistributionConfig:
         Enabled: true
@@ -338,6 +373,8 @@ Resources:
   AgentProxyDnsRecord:
     Type: AWS::Route53::RecordSet
     Condition: DeployCustomDomain
+    Metadata:
+      DeployRolePolicy: !If [HasDeployRole, !Ref DeployRoleAgentCorePolicy, ""]
     Properties:
       HostedZoneId: !Ref DomainHostedZoneId
       Name: !Sub agent.${DomainName}
