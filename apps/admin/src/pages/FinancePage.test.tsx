@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getFinanceRevenue, getPayItForwardReport, type FinanceRevenueResponse, type PayItForwardReport } from '../api';
-import { FinancePage } from './FinancePage';
+import { FinancePage, formatBucketLabel } from './FinancePage';
 vi.mock('../api', () => ({
   listEntries: vi.fn(() => new Promise(() => {})),
   getFinanceRevenue: vi.fn(),
@@ -63,4 +63,12 @@ describe('gifts after seed requests', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Weekly' }));
     await waitFor(() => expect(vi.mocked(getPayItForwardReport).mock.calls.at(-1)?.[1]).toMatchObject({ granularity: 'week', from: revenueRange?.from }));
   });
+});
+
+it('labels the Central day and month independently of browser timezone', () => {
+  const instant = '2026-07-01T04:59:00Z';
+  expect(formatBucketLabel(instant, 'day')).toBe('Jun 30');
+  expect(formatBucketLabel(instant, 'month')).toBe('Jun 2026');
+  expect(formatBucketLabel('2026-07-01T05:00:00Z', 'month')).toBe('Jul 2026');
+  expect(formatBucketLabel('2026-06-29T05:00:00Z', 'week')).toBe('Wk of Jun 29');
 });

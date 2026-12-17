@@ -72,24 +72,38 @@ it('saves a resized receipt with the expense', async () => {
   }
 });
 
-it('reconciles a committed save after a disconnect and edited retry', async () => {
-  vi.mocked(listEntries).mockResolvedValueOnce({ entries: [] }).mockRejectedValueOnce(new Error('Offline'))
-    .mockImplementation(async () => ({ entries: [{
+it('keeps the original attempt across failed lookups and range changes', async () => {
+  let lookups = 0;
+  vi.mocked(listEntries).mockImplementation(async (_, from, to) => {
+    if (from !== props.to || to !== props.to) return { entries: [] };
+    if (++lookups === 1) throw new Error('Offline');
+    return { entries: [{
       id: vi.mocked(saveEntry).mock.calls[0][1].id, entryDate: props.to, description: 'Seeds',
       amountCents: 500, kind: 'expense', hasReceipt: false,
-    }] }));
+    }] };
+  });
   vi.mocked(saveEntry).mockRejectedValueOnce(new Error('Disconnected')).mockRejectedValueOnce(new Error('Conflict'));
-  render(<Ledger {...props} />);
+  const view = render(<Ledger {...props} />);
   await screen.findByText('No manual entries in this range.');
   const change = (value: string) => fireEvent.change(screen.getByLabelText(/Amount/), { target: { value } });
   change('5');
   fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Seeds' } });
   fireEvent.click(screen.getByText('Save entry'));
-  await screen.findByText('Retry');
+  await screen.findByText('Disconnected');
+  view.rerender(<Ledger {...props} to="2026-06-01" />);
+  await screen.findByText('No manual entries in this range.');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  fireEvent.click(screen.getByText('Discard draft and start new'));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('duplicate'));
+  confirm.mockRestore();
+  expect((screen.getByLabelText(/Amount/) as HTMLInputElement).disabled).toBe(true);
   change('50');
   fireEvent.click(screen.getByText('Save entry'));
   await screen.findByText(/Already recorded as Seeds/);
-  expect(vi.mocked(saveEntry).mock.calls[1][1].id).toBe(vi.mocked(saveEntry).mock.calls[0][1].id);
+  expect(vi.mocked(saveEntry).mock.calls[1][1]).toBe(vi.mocked(saveEntry).mock.calls[0][1]);
+  expect(lookups).toBe(2);
+  view.rerender(<Ledger {...props} to="2026-05-01" />);
+  await screen.findByText('No manual entries in this range.');
   expect((screen.getByText('Save entry').closest('button') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByText('Discard draft and start new'));
   expect((screen.getByLabelText(/Amount/) as HTMLInputElement).value).toBe('');

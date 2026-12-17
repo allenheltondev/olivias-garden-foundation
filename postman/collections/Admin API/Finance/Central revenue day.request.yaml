@@ -1,0 +1,23 @@
+$kind: http-request
+name: Central revenue day
+method: GET
+url: '{{baseUrl}}/admin/finance/revenue?from=2026-06-30T05:00:00Z&to=2026-07-01T05:00:00Z&granularity=day'
+order: 3213
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("June 30 Central has only a June day bucket", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.range.granularity).to.eql("day");
+          pm.expect(body.buckets).to.be.an("array");
+          pm.expect(body.buckets.length).to.be.at.most(1);
+          body.buckets.forEach(bucket => {
+              pm.expect(bucket.periodStart).to.eql("2026-06-30T05:00:00.000Z");
+          });
+          if (pm.variables.get("centralRolloverFixture") === "true") {
+              pm.expect(body.buckets).to.have.length(1);
+              pm.expect(body.buckets[0]).to.include({ donationOneTimeCents: 120, merchandiseCents: 230 });
+          }
+      });

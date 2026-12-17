@@ -57,7 +57,8 @@ export function Ledger({ token, from, to, revenue }: Props) {
   const [refresh, setRefresh] = useState(0);
   const [id, setId] = useState(() => crypto.randomUUID());
   const [kind, setKind] = useState<FinanceEntry['kind']>('expense');
-  const [uncertain, setUncertain] = useState(false);
+  const [pending, setPending] = useState<Parameters<typeof saveEntry>[1]>();
+  const [committed, setCommitted] = useState<FinanceEntry>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [voidError, setVoidError] = useState('');
@@ -76,7 +77,8 @@ export function Ledger({ token, from, to, revenue }: Props) {
   function resetDraft() {
     setKind('expense');
     setId(crypto.randomUUID());
-    setUncertain(false);
+    setPending(undefined);
+    setCommitted(undefined);
     setError('');
     setNotice('');
   }
@@ -98,33 +100,50 @@ export function Ledger({ token, from, to, revenue }: Props) {
     }
   }
 
-  const committed = uncertain && entries?.find(row => row.id === id);
+  async function reconcile(attempt: Parameters<typeof saveEntry>[1]) {
+    // The report can change while the request is in flight. Query the original
+    // accounting day and match the immutable ID independently of that report.
+    try {
+      const result = await listEntries(token, attempt.entryDate, attempt.entryDate);
+      setCommitted(result.entries.find(row => row.id === attempt.id));
+    } catch {
+      // No definitive answer. Keep the original payload locked for replay.
+    }
+  }
+
+  function discard() {
+    if (committed || window.confirm('This entry may already have been saved. Starting over and entering it again could create a duplicate. Discard this draft anyway?')) {
+      resetDraft();
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || committed) return;
-    const form = event.currentTarget;
-    let sent = false;
-    const fields = new FormData(form);
+    let attempt = pending;
+    const fields = new FormData(event.currentTarget);
     setSaving(true);
     setNotice('');
     setError('');
     try {
       if (!navigator.onLine) throw new Error('Offline. Reconnect and save again.');
-      const file = fields.get('receipt');
-      const receipt = file instanceof File && file.size ? await resizeReceipt(file) : undefined;
-      sent = true;
-      await saveEntry(token, {
-        id, kind, receipt, entryDate: String(fields.get('date')),
-        description: String(fields.get('description')).trim(),
-        amountCents: Math.round(Number(fields.get('amount')) * 100),
-      });
+      if (!attempt) {
+        const file = fields.get('receipt');
+        const receipt = file instanceof File && file.size ? await resizeReceipt(file) : undefined;
+        attempt = {
+          id, kind, receipt, entryDate: String(fields.get('date')),
+          description: String(fields.get('description')).trim(),
+          amountCents: Math.round(Number(fields.get('amount')) * 100),
+        };
+      }
+      await saveEntry(token, attempt);
       resetDraft();
       setNotice('Entry saved.');
       setRefresh(value => value + 1);
     } catch (err) {
-      if (sent) {
-        setUncertain(true);
+      if (attempt) {
+        setPending(attempt);
+        await reconcile(attempt);
         setRefresh(value => value + 1);
       }
       setError(err instanceof Error ? err.message : 'Could not save. Try again.');
@@ -150,18 +169,18 @@ export function Ledger({ token, from, to, revenue }: Props) {
       <h2>Manual entries</h2>
       <p>Income includes donations and merchandise shown below. Only add other income here. Record expenses once, including shipping and fees.</p>
       <form key={id} onSubmit={submit}>
-        <label>Type<select disabled={saving} value={kind} onChange={e => setKind(e.target.value === 'income' ? 'income' : 'expense')}>
+        <label>Type<select disabled={saving || !!pending} value={kind} onChange={e => setKind(e.target.value === 'income' ? 'income' : 'expense')}>
           <option value="expense">Expense</option><option value="income">Income</option>
         </select></label>
-        <label>Date<input disabled={saving} name="date" type="date" required min={from} max={to} defaultValue={to} /></label>
-        <label>Amount (USD)<input disabled={saving} name="amount" type="number" inputMode="decimal" min="0.01" max="21474836.47" step="0.01" required /></label>
-        <label>Description<input disabled={saving} name="description" required maxLength={200} /></label>
-        {kind === 'expense' && <label>Receipt (optional)<input disabled={saving} name="receipt" type="file" accept="image/jpeg,image/png,image/webp" /></label>}
+        <label>Date<input disabled={saving || !!pending} name="date" type="date" required min={from} max={to} defaultValue={to} /></label>
+        <label>Amount (USD)<input disabled={saving || !!pending} name="amount" type="number" inputMode="decimal" min="0.01" max="21474836.47" step="0.01" required /></label>
+        <label>Description<input disabled={saving || !!pending} name="description" required maxLength={200} /></label>
+        {kind === 'expense' && <label>Receipt (optional)<input disabled={saving || !!pending} name="receipt" type="file" accept="image/jpeg,image/png,image/webp" /></label>}
         <Button type="submit" disabled={saving || !!committed}>{saving ? 'Saving…' : 'Save entry'}</Button>
-        {uncertain && <Button type="button" variant="secondary" disabled={saving} onClick={resetDraft}>Discard draft and start new</Button>}
+        {pending && <Button type="button" variant="secondary" disabled={saving} onClick={discard}>Discard draft and start new</Button>}
       </form>
-      {committed ? <p role="status">Already recorded as {committed.description} ({usd.format(committed.amountCents / 100)}, {committed.entryDate}, {committed.kind}). Review the saved entry below before starting a new one.</p>
-        : uncertain && <p>Check the history before starting a new entry. Retrying this draft uses the same entry ID.</p>}
+      {committed ? <p role="status">Already recorded as {committed.description} ({usd.format(committed.amountCents / 100)}, {committed.entryDate}, {committed.kind}). Choose a range containing that date to review it.</p>
+        : pending && <p>Save unconfirmed. Retrying sends the original details and receipt with the same ID.</p>}
       {notice && <p role="status">{notice}</p>}
       {error && !committed && <p role="alert">{error}</p>}
       {voidError && <p role="alert">{voidError}</p>}

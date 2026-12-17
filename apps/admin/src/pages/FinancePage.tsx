@@ -45,16 +45,16 @@ function formatMoney(cents: number): string {
   }).format((cents ?? 0) / 100);
 }
 
-function formatBucketLabel(periodStart: string, granularity: Granularity): string {
+export function formatBucketLabel(periodStart: string, granularity: Granularity): string {
   const date = new Date(periodStart);
   if (Number.isNaN(date.valueOf())) return periodStart;
   if (granularity === 'day') {
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString(undefined, { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
   }
   if (granularity === 'week') {
-    return `Wk of ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+    return `Wk of ${date.toLocaleDateString(undefined, { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}`;
   }
-  return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  return date.toLocaleDateString(undefined, { timeZone: 'America/Chicago', month: 'short', year: 'numeric' });
 }
 
 
