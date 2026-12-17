@@ -494,7 +494,8 @@ async function testGetRevenueSummary() {
 
   assert.equal(calls.length, 2);
   // Both queries get the from/to/granularity parameters in slots 1, 2, 3
-  for (const { params } of calls) {
+  for (const { sql, params } of calls) {
+    assert.ok(sql.includes("date_trunc($3,") && sql.includes(", 'America/Chicago') as period_start"));
     assert.equal(params[0].toISOString(), '2026-04-01T00:00:00.000Z');
     assert.equal(params[1].toISOString(), '2026-04-30T00:00:00.000Z');
     assert.equal(params[2], 'week');
@@ -678,3 +679,4 @@ await testGetRevenueSummary();
 await testStoreHelpers();
 await testStoreImageHelpers();
 console.log('admin api tests passed');
+await import('./ledger.mjs');

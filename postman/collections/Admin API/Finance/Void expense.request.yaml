@@ -1,0 +1,26 @@
+$kind: http-request
+name: Void expense
+method: PUT
+url: '{{baseUrl}}/admin/finance/entries'
+order: 3207
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"9fe2fcac-dbc5-47d9-bdf2-4c770d901260","action":"void"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Void expense", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.voided).to.eql(true);
+          pm.expect(body.id).to.eql("9fe2fcac-dbc5-47d9-bdf2-4c770d901260");
+      });

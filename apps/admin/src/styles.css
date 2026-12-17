@@ -2364,3 +2364,31 @@ body {
   flex-direction: column;
   gap: 0.75rem;
 }
+
+.admin-ledger form, .admin-ledger label, .admin-ledger li {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+}
+.admin-ledger form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: 1rem;
+}
+.admin-ledger input, .admin-ledger select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: .65rem;
+  font: inherit;
+  border: 1px solid var(--og-color-soil);
+  border-radius: var(--og-radius-md);
+}
+.admin-ledger ul { padding: 0; max-height: 28rem; overflow: auto; }
+.admin-ledger li {
+  padding: .85rem .25rem;
+  border-top: 1px solid #ddd;
+  grid-template-columns: 1fr auto;
+  overflow-wrap: anywhere;
+}
+.admin-ledger img { grid-column: 1 / -1; max-width: 100%; }
