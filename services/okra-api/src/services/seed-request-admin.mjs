@@ -77,7 +77,7 @@ function log(level, message, extra = {}, err) {
   else console.warn(line);
 }
 
-function statusOf(item) {
+export function statusOf(item) {
   return item?.requestStatus ?? 'open';
 }
 
@@ -99,7 +99,7 @@ function sortKeyFor(status, item) {
   return String(item.createdAt ?? '');
 }
 
-function toQueueItem(item) {
+export function toQueueItem(item) {
   return {
     id: item.requestId,
     name: item.name ?? null,
@@ -131,10 +131,13 @@ function toQueueItem(item) {
     // estimate in effect then, and the actual cost if one was recorded.
     estimatedCostCents: item.estimatedCostCents ?? null,
     actualCostCents: item.actualCostCents ?? null,
+    // The bulk mail batch this open request is set aside for
+    // (bulk-mail-batches.mjs); it stays on the request once sent, as a record.
+    bulkMailBatchId: item.bulkMailBatchId ?? null,
   };
 }
 
-async function scanAll(params) {
+export async function scanAll(params) {
   const items = [];
   let ExclusiveStartKey;
   do {
@@ -286,7 +289,7 @@ function counterUpdate(delta, updatedAt) {
  * A request update conditioned on both the status and the version we read.
  * Legacy items have no statusVersion and read as 0.
  */
-function versionedRequestUpdate(requestId, current, { set, remove = [], names = {}, values = {} }) {
+function versionedRequestUpdate(requestId, current, { set, remove = [], names = {}, values = {}, conditions = [] }) {
   const expected = versionOf(current);
   const fromStatus = statusOf(current);
   const statusCondition = fromStatus === 'open'
@@ -304,7 +307,7 @@ function versionedRequestUpdate(requestId, current, { set, remove = [], names = 
         TableName: getSeedRequestsTableName(),
         Key: { requestId },
         UpdateExpression: `SET ${[...set, '#version = :nextVersion'].join(', ')}${removeClause}`,
-        ConditionExpression: `attribute_exists(createdAt) AND ${statusCondition} AND ${versionCondition}`,
+        ConditionExpression: [`attribute_exists(createdAt) AND ${statusCondition} AND ${versionCondition}`, ...conditions].join(' AND '),
         ExpressionAttributeNames: { '#status': 'requestStatus', '#version': 'statusVersion', ...names },
         ExpressionAttributeValues: {
           ':fromStatus': fromStatus,
@@ -317,7 +320,7 @@ function versionedRequestUpdate(requestId, current, { set, remove = [], names = 
   };
 }
 
-function isConditionFailure(err) {
+export function isConditionFailure(err) {
   return err?.name === 'ConditionalCheckFailedException' || err?.name === 'TransactionCanceledException';
 }
 
@@ -346,8 +349,24 @@ function requireStatus(current, allowed, message) {
  * now (and its settings version), so later cost changes don't rewrite it,
  * plus the actual cost if the admin recorded one.
  */
-export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation, { actualCostCents } = {}) {
+export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation, { actualCostCents, expectedBulkMailBatchId } = {}) {
   const current = await requireSeedRequest(requestId);
+  // Bulk mail (bulk-mail-batches.mjs), checked here and again in the write:
+  //  - marking a batch sent only handles requests still in it, so one
+  //    reopened (and so taken out) meanwhile is left alone;
+  //  - marking one request done on its own is refused while a batch holds it,
+  //    so it can't be mailed twice (once alone, once in the batch's list).
+  const inBatch = expectedBulkMailBatchId !== undefined;
+  if (inBatch && current.bulkMailBatchId !== expectedBulkMailBatchId) {
+    throw new SeedRequestTransitionError('INVALID_STATE', 'This request is no longer in that bulk mail batch');
+  }
+  if (!inBatch && statusOf(current) === 'open' && current.bulkMailBatchId) {
+    throw new SeedRequestTransitionError(
+      'INVALID_STATE',
+      `This request is set aside for bulk mail batch ${current.bulkMailBatchId}. Mark that batch sent, or cancel the batch, ` +
+        'or cancel and reopen this request to take it out, before marking it done on its own.'
+    );
+  }
   if (statusOf(current) === 'waitlisted') {
     throw new SeedRequestTransitionError('INVALID_STATE', 'Release this request from the waitlist before marking it done');
   }
@@ -365,12 +384,15 @@ export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes,
       ...(recordActual ? ['#actualCost = :actualCost'] : []),
     ],
     remove: recordActual || !mailed ? [] : ['#actualCost'],
+    conditions: [inBatch ? '#bulkBatch = :expectedBatch' : 'attribute_not_exists(#bulkBatch)'],
     names: {
       '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub', '#notes': 'reviewNotes',
+      '#bulkBatch': 'bulkMailBatchId',
       ...(mailed ? { '#estimatedCost': 'estimatedCostCents', '#costVersion': 'costSettingsVersion', '#actualCost': 'actualCostCents' } : {}),
     },
     values: {
       ':handled': 'handled', ':handledAt': handledAt, ':handledBy': cognitoSub, ':notes': reviewNotes ?? null,
+      ...(inBatch ? { ':expectedBatch': expectedBulkMailBatchId } : {}),
       ...(mailed ? { ':estimatedCost': costPerPacketCents(settings), ':costVersion': settings.version } : {}),
       ...(recordActual ? { ':actualCost': actualCostCents } : {}),
     },
@@ -442,7 +464,7 @@ export async function cancelSeedRequest(requestId, cognitoSub, reviewNotes) {
  * is incurred again when it is next marked done) and hides the map pin.
  * cancelled → open (reopen), or back to waitlisted if it was cancelled from
  * the waitlist: it keeps its original place, since the queue is ordered by
- * when the request was made.
+ * when the request was made. Either way it leaves its bulk mail batch.
  */
 export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
   const current = await requireSeedRequest(requestId);
@@ -464,12 +486,19 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
       '#reopenedBy = :reopenedBy',
       ...(reviewNotes !== undefined ? ['#notes = :notes'] : []),
     ],
-    remove: fromHandled
-      ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
-      : ['#cancelledAt', '#cancelledBy', '#cancelledFrom'],
+    // A reopened request leaves any bulk mail batch it was in, so it can be
+    // set aside for the next one.
+    remove: [
+      ...(fromHandled
+        ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
+        : ['#cancelledAt', '#cancelledBy', '#cancelledFrom']),
+      '#bulkBatch', '#bulkAssignedAt',
+    ],
     names: {
       '#reopenedAt': 'reopenedAt',
       '#reopenedBy': 'reopenedByCognitoSub',
+      '#bulkBatch': 'bulkMailBatchId',
+      '#bulkAssignedAt': 'bulkMailAssignedAt',
       ...(reviewNotes !== undefined ? { '#notes': 'reviewNotes' } : {}),
       ...(fromHandled
         ? {

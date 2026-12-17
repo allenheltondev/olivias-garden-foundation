@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { READ, WRITE, ToolError, guarded, uuid } from '../shared.mjs';
 import { wantsMapPin } from '../seed-pins.mjs';
 import { reviewSeedRequests } from '../seed-review.mjs';
+import { ACTIVE_BULK_MAIL_STATUSES } from './bulk-mail.mjs';
 
 const mapLocation = z.object({
   lat: z.number().min(-90).max(90),
@@ -140,7 +141,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
     {
       title: "What's pending",
       description:
-        'What needs the operator: open seed requests, okra photos awaiting review, API access requests awaiting a decision. ' +
+        'What needs the operator: open seed requests, bulk mail batches in progress, okra photos awaiting review, API access requests awaiting a decision. ' +
         'Counts plus the oldest few of each (the ones waiting longest). A service that cannot answer is reported, not fatal.',
       inputSchema: z.object({ preview: z.number().int().min(0).max(20).default(5).describe('Items of each kind to include.') }),
       annotations: READ
@@ -153,6 +154,20 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
         seed_requests: backends.has('okra')
           ? seedRequestPage(backends, { status: 'open', page: 1, limit: Math.max(preview, 1), order: 'oldest' })
             .then((o) => ({ open: o.total, oldest: take(o.data) }))
+          : null,
+        bulk_mail_batches: backends.has('okra')
+          ? backends.request('okra', { path: '/requests/bulk-mail' })
+            .then((o) => {
+              // Includes a cancelled batch still releasing its requests.
+              const active = (o.data ?? []).filter((b) => ACTIVE_BULK_MAIL_STATUSES.includes(b.status) || b.releaseRemaining > 0);
+              return {
+                in_progress: active.length,
+                batches: take(active).map((b) => ({
+                  id: b.id, label: b.label, status: b.status, packetsPrepared: b.packetsPrepared,
+                  envelopesPrepared: b.envelopesPrepared, requestCount: b.requestCount
+                }))
+              };
+            })
           : null,
         okra_submissions: backends.has('okra')
           ? backends.request('okra', { path: '/submissions', query: { status: 'pending' } })

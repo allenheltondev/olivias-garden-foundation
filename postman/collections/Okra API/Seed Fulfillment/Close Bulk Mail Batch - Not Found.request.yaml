@@ -1,0 +1,23 @@
+$kind: http-request
+name: Close Bulk Mail Batch - Not Found
+description: Closing an unknown batch is a 404.
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/00000000-0000-4000-8000-00000000b0b0/close'
+order: 12600
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-close-missing
+body:
+  mode: raw
+  raw: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 404", function () {
+          pm.response.to.have.status(404);
+      });

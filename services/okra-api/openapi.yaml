@@ -679,7 +679,10 @@ paths:
         (POST /admin/requests/waitlist/releases) before they can be handled.
         Marking a mailed request handled stores the packet cost estimate in
         effect (estimatedCostCents, costSettingsVersion) so later cost changes
-        don't rewrite it, plus actual_cost_cents when given.
+        don't rewrite it, plus actual_cost_cents when given. A request set
+        aside for a bulk mail batch (`bulkMailBatchId` on an open request)
+        can't be handled here (409): it is handled when its batch is marked
+        sent (POST /admin/requests/bulk-mail/{id}/sends).
       tags:
         - admin
       parameters:
@@ -784,6 +787,496 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/SeedRequestQueueItem'
+
+  /admin/requests/bulk-mail:
+    get:
+      operationId: listBulkMailBatches
+      summary: List bulk mail batches, newest first
+      tags:
+        - admin
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [preparing, closing, ready, sending, sent, cancelled]
+      responses:
+        '200':
+          description: Batches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BulkMailBatch'
+                  total:
+                    type: integer
+        '400':
+          description: Unknown status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createBulkMailBatch
+      summary: Start a bulk mail batch
+      description: >-
+        Starts a batch in `preparing`. Pass `batch_id` to make a retry safe:
+        creating a batch that exists returns it unchanged with 200 and
+        `created: false`.
+      tags:
+        - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                batch_id:
+                  type: string
+                  format: uuid
+                label:
+                  type: string
+                  maxLength: 120
+                notes:
+                  type: string
+                  maxLength: 1000
+                packets_prepared:
+                  type: integer
+                  minimum: 0
+                envelopes_prepared:
+                  type: integer
+                  minimum: 0
+      responses:
+        '201':
+          description: Batch started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  created:
+                    type: boolean
+        '200':
+          description: The batch already existed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  created:
+                    type: boolean
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/requests/bulk-mail/{id}:
+    get:
+      operationId: getBulkMailBatch
+      summary: A batch with its requests, oldest first, and how many are in each status
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Bulk mail batch ID
+      responses:
+        '200':
+          description: The batch
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  counts:
+                    type: object
+                    description: Requests by status; leftBatch counts ones reopened since it closed.
+                    additionalProperties:
+                      type: integer
+                  requests:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SeedRequestQueueItem'
+        '404':
+          description: No such batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateBulkMailBatch
+      summary: Record packets and envelopes ready on a preparing batch
+      description: >-
+        Set a count (`packets_prepared`, `envelopes_prepared`; safe to retry)
+        or add to it (`add_packets`, `add_envelopes`; negative to correct,
+        never below zero). Only a `preparing` batch takes new counts (409
+        otherwise).
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Bulk mail batch ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packets_prepared:
+                  type: integer
+                  minimum: 0
+                envelopes_prepared:
+                  type: integer
+                  minimum: 0
+                add_packets:
+                  type: integer
+                add_envelopes:
+                  type: integer
+                label:
+                  type: string
+                  maxLength: 120
+                notes:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+        '400':
+          description: Invalid input, or a count would go below zero (INVALID_COUNT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No such batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The batch is no longer preparing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/requests/bulk-mail/{id}/close:
+    post:
+      operationId: closeBulkMailBatch
+      summary: Set aside the oldest open mailed requests for a batch
+      description: >-
+        Tags the oldest open mailed US requests that are in no other batch, as
+        many as `count` (default: envelopes prepared, else packets prepared),
+        with a conditional write per request, then freezes the list
+        (`ready`). Requests stay open. Works for a few seconds per call: when
+        `complete` is false the batch is `closing`; call again to carry on.
+        Closing a batch already ready, sending or sent returns it with
+        `alreadyClosed: true`. Nonprofit bulk mail is domestic only, so
+        requests with an address outside the US stay open; `passedOver.outsideUs`
+        counts them.
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Bulk mail batch ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                count:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000
+      responses:
+        '200':
+          description: Closed, or progress so far
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  complete:
+                    type: boolean
+                  alreadyClosed:
+                    type: boolean
+                  assigned:
+                    type: integer
+                  target:
+                    type: integer
+                  passedOver:
+                    type: object
+                    properties:
+                      outsideUs:
+                        type: integer
+        '400':
+          description: Nothing to close (NOTHING_TO_CLOSE), too many (TOO_MANY) or invalid count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No such batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The batch was cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/requests/bulk-mail/{id}/addresses:
+    get:
+      operationId: getBulkMailBatchAddresses
+      summary: The mailing list of a closed batch for a nonprofit mail shop
+      description: >-
+        One row per piece, oldest request first. CSV (RFC 4180, CRLF) columns:
+        Seq, Record ID, Full Name, First Name, Last Name, Address 1, Address 2,
+        City, State (USPS two-letter code), ZIP, ZIP+4. Cells that a
+        spreadsheet would read as a formula are prefixed with an apostrophe.
+        `issues` lists rows with an unrecognised state or ZIP or a failed
+        address check; `notes` warns when the list is under the USPS
+        Marketing Mail minimum of 200 pieces. Requests cancelled or reopened
+        since the batch closed, and addresses outside the US, are left out
+        and listed in `excluded`.
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Bulk mail batch ID
+      responses:
+        '200':
+          description: Addresses
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  total:
+                    type: integer
+                  filename:
+                    type: string
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                  notes:
+                    type: array
+                    items:
+                      type: string
+                  excluded:
+                    type: array
+                    items:
+                      type: object
+                  csv:
+                    type: string
+        '404':
+          description: No such batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The batch is not closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/requests/bulk-mail/{id}/sends:
+    post:
+      operationId: sendBulkMailBatch
+      summary: Record that a closed batch was mailed
+      description: >-
+        Marks each open request in the batch handled, exactly as POST
+        /admin/requests/{id}/statuses with `handled` does (packet counter,
+        cost snapshot, map pin when `map_locations` has one for it). Requests
+        no longer open are skipped and listed. `request_ids` limits a call to
+        some of the batch. Works for a few seconds per call; when `complete`
+        is false call again. The batch becomes `sent` once no open request is
+        left. Calling it on a sent batch changes nothing. Each request is
+        marked only if it is still in this batch, checked in the write.
+        `finalize_only: true` marks nothing and only completes a batch with
+        no open request left.
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Bulk mail batch ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                request_ids:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+                    format: uuid
+                map_locations:
+                  type: object
+                  description: Request id → { lat, lng, precision? } at city level.
+                  additionalProperties:
+                    type: object
+                finalize_only:
+                  type: boolean
+      responses:
+        '200':
+          description: Progress
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  complete:
+                    type: boolean
+                  alreadySent:
+                    type: boolean
+                  remaining:
+                    type: integer
+                  marked:
+                    type: array
+                    items:
+                      type: object
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No such batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The batch is not closed, or was cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/requests/bulk-mail/{id}/cancel:
+    post:
+      operationId: cancelBulkMailBatch
+      summary: Cancel a batch not yet sending, releasing its requests
+      description: >-
+        Nothing can join a batch once it is cancelled. Its requests are
+        released a chunk at a time for a few seconds per call: when
+        `complete` is false, call again to carry on.
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Bulk mail batch ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch:
+                    $ref: '#/components/schemas/BulkMailBatch'
+                  released:
+                    type: integer
+                  complete:
+                    type: boolean
+                  remaining:
+                    type: integer
+        '404':
+          description: No such batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The batch is sending or sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /admin/requests/waitlist/releases:
     post:
@@ -1586,6 +2079,72 @@ components:
                     type: string
                     example: "Coordinates are at 0,0 -- verify location is correct"
 
+    BulkMailBatch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [preparing, closing, ready, sending, sent, cancelled]
+        packetsPrepared:
+          type: integer
+        envelopesPrepared:
+          type: integer
+        targetCount:
+          type: integer
+          nullable: true
+        requestCount:
+          type: integer
+        requestIds:
+          type: array
+          description: The requests set aside, oldest first; empty until ready.
+          items:
+            type: string
+        shortfall:
+          type: integer
+          nullable: true
+        sentCount:
+          type: integer
+          nullable: true
+        skippedCount:
+          type: integer
+          nullable: true
+        openedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        readyAt:
+          type: string
+          format: date-time
+          nullable: true
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelReason:
+          type: string
+          nullable: true
+        releaseRemaining:
+          type: integer
+          nullable: true
+          description: For a cancelled batch, how many requests are still to be released.
+        version:
+          type: integer
+
     SeedRequestQueueItem:
       type: object
       required:
@@ -1733,6 +2292,12 @@ components:
         actualCostCents:
           type: integer
           nullable: true
+        bulkMailBatchId:
+          type: string
+          nullable: true
+          description: >-
+            The bulk mail batch this request was set aside for. Kept once
+            sent; removed when the request is reopened.
         handledAt:
           type: string
           format: date-time
