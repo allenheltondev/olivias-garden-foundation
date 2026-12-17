@@ -47,6 +47,7 @@ function summary(batch) {
     targetCount: batch.targetCount,
     shortfall: batch.shortfall,
     sentCount: batch.sentCount,
+    releaseRemaining: batch.releaseRemaining ?? null,
     openedAt: batch.openedAt,
     readyAt: batch.readyAt,
     sentAt: batch.sentAt
@@ -282,21 +283,24 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       if (detail.batch.status === 'sent') {
         return { complete: true, note: 'This batch was already marked sent.', batch: summary(detail.batch) };
       }
-      const pending = (detail.requests ?? []).filter((q) => q.requestStatus === 'open');
+      let pending = (detail.requests ?? []).filter((q) => q.requestStatus === 'open');
       const marked = [];
       const skipped = [];
       const pinsMissing = [];
+      // Looked up once per request, so a request the API didn't reach in one
+      // call is retried with the same location.
+      const locations = new Map();
       let last = null;
 
-      for (let i = 0; i < pending.length && now() - started < WORK_BUDGET_MS; i += SEND_CHUNK) {
-        const chunk = pending.slice(i, i + SEND_CHUNK);
-        const mapLocations = {};
+      while (pending.length > 0 && now() - started < WORK_BUDGET_MS) {
+        const chunk = pending.slice(0, SEND_CHUNK);
         for (const request of chunk) {
-          if (!wantsMapPin(request)) continue;
-          const location = await locateSeedPin(request);
-          if (location) mapLocations[request.id] = location;
-          else pinsMissing.push(request.id);
+          if (locations.has(request.id)) continue;
+          const location = wantsMapPin(request) ? await locateSeedPin(request) : null;
+          locations.set(request.id, location);
+          if (wantsMapPin(request) && !location) pinsMissing.push(request.id);
         }
+        const mapLocations = Object.fromEntries(chunk.filter((q) => locations.get(q.id)).map((q) => [q.id, locations.get(q.id)]));
         last = await backends.request('okra', {
           method: 'POST',
           path: `/requests/bulk-mail/${id}/sends`,
@@ -304,12 +308,15 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         });
         marked.push(...(last.marked ?? []));
         skipped.push(...(last.skipped ?? []));
+        // The API may stop partway through a chunk at its own time budget:
+        // whatever it did not reach stays pending, first in line.
+        const done = new Set([...(last.marked ?? []), ...(last.skipped ?? [])].map((x) => x.id));
+        if (done.size === 0) break;
+        pending = pending.filter((q) => !done.has(q.id));
       }
-      // Nothing left to mark here (or nothing was open): let the API finish the batch.
-      if (!last?.complete && now() - started < WORK_BUDGET_MS) {
-        last = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/sends`, body: {} });
-        marked.push(...(last.marked ?? []));
-        skipped.push(...(last.skipped ?? []));
+      // Nothing open is left to mark: complete the batch with a call that can mark nothing.
+      if (pending.length === 0 && !last?.complete && now() - started < WORK_BUDGET_MS) {
+        last = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/sends`, body: { finalize_only: true } });
       }
 
       const complete = Boolean(last?.complete);
@@ -334,13 +341,27 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       title: 'Cancel a bulk mail batch',
       description:
         'Drop a batch that has not been marked sent. Its requests go back to the open queue, still in order, for the ' +
-        'next batch. Nothing already marked done is undone.',
+        'next batch. Nothing already marked done is undone. A big batch may take more than one call: if complete is false, call again.',
       inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.'), reason: z.string().max(1000).optional() }),
       annotations: DESTRUCTIVE
     },
     guarded(async ({ batch_id, reason }) => {
-      const out = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${batch_id}/cancel`, body: { reason } });
-      return { batch: summary(out.batch), released: out.released };
+      const started = now();
+      let released = 0;
+      let out;
+      do {
+        out = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${batch_id}/cancel`, body: { reason } });
+        released += out.released ?? 0;
+      } while (out.complete === false && now() - started < WORK_BUDGET_MS);
+      return {
+        complete: out.complete !== false,
+        batch: summary(out.batch),
+        released,
+        remaining: out.remaining ?? 0,
+        ...(out.complete === false
+          ? { next: `Still releasing requests (${out.remaining} left). Call cancel_bulk_mail_batch again with batch_id ${batch_id} to finish.` }
+          : {})
+      };
     }, logger),
     okra
   );

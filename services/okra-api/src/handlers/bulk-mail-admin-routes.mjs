@@ -194,12 +194,20 @@ export function registerBulkMailAdminRoutes(app) {
 
   // The batch was mailed: mark its open requests done. Optional request_ids
   // limits this call to some of them; map_locations gives their map pins.
+  // finalize_only marks nothing and only completes a batch with none left.
   app.post('/requests/bulk-mail/:id/sends', async (ctx) => {
     const batchId = batchIdParam(ctx);
     if (!batchId) return errorResponse(404, 'NOT_FOUND', 'Bulk mail batch not found');
     const body = parseBody(ctx);
     if (!body) return errorResponse(400, 'INVALID_BODY', 'Request body must be a JSON object');
 
+    if (body.finalize_only !== undefined && typeof body.finalize_only !== 'boolean') {
+      return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'finalize_only must be true or false');
+    }
+    const finalizeOnly = body.finalize_only === true;
+    if (finalizeOnly && (body.request_ids !== undefined || body.map_locations !== undefined)) {
+      return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'finalize_only marks nothing: give it without request_ids or map_locations');
+    }
     let requestIds;
     if (body.request_ids !== undefined) {
       if (!Array.isArray(body.request_ids) || body.request_ids.length === 0 || body.request_ids.length > MAX_SEND_IDS
@@ -226,7 +234,7 @@ export function registerBulkMailAdminRoutes(app) {
     const sub = adminSub(ctx);
     if (!sub) return errorResponse(403, 'FORBIDDEN', 'Admin user not found');
     return run('POST /admin/requests/bulk-mail/:id/sends', { batchId }, () =>
-      sendBulkMailBatch(batchId, sub, { requestIds, mapLocations }, { deadline: Date.now() + WORK_BUDGET_MS }));
+      sendBulkMailBatch(batchId, sub, { requestIds, mapLocations, finalizeOnly }, { deadline: Date.now() + WORK_BUDGET_MS }));
   });
 
   app.post('/requests/bulk-mail/:id/cancel', async (ctx) => {
@@ -238,6 +246,6 @@ export function registerBulkMailAdminRoutes(app) {
     if (!reason.ok) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', reason.message);
     const sub = adminSub(ctx);
     if (!sub) return errorResponse(403, 'FORBIDDEN', 'Admin user not found');
-    return run('POST /admin/requests/bulk-mail/:id/cancel', { batchId }, () => cancelBulkMailBatch(batchId, sub, reason.value));
+    return run('POST /admin/requests/bulk-mail/:id/cancel', { batchId }, () => cancelBulkMailBatch(batchId, sub, reason.value, { deadline: Date.now() + WORK_BUDGET_MS }));
   });
 }

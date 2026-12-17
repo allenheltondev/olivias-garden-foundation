@@ -1143,7 +1143,10 @@ paths:
         no longer open are skipped and listed. `request_ids` limits a call to
         some of the batch. Works for a few seconds per call; when `complete`
         is false call again. The batch becomes `sent` once no open request is
-        left. Calling it on a sent batch changes nothing.
+        left. Calling it on a sent batch changes nothing. Each request is
+        marked only if it is still in this batch, checked in the write.
+        `finalize_only: true` marks nothing and only completes a batch with
+        no open request left.
       tags:
         - admin
       parameters:
@@ -1171,6 +1174,8 @@ paths:
                   description: Request id → { lat, lng, precision? } at city level.
                   additionalProperties:
                     type: object
+                finalize_only:
+                  type: boolean
       responses:
         '200':
           description: Progress
@@ -1218,6 +1223,10 @@ paths:
     post:
       operationId: cancelBulkMailBatch
       summary: Cancel a batch not yet sending, releasing its requests
+      description: >-
+        Nothing can join a batch once it is cancelled. Its requests are
+        released a chunk at a time for a few seconds per call: when
+        `complete` is false, call again to carry on.
       tags:
         - admin
       parameters:
@@ -1248,6 +1257,10 @@ paths:
                   batch:
                     $ref: '#/components/schemas/BulkMailBatch'
                   released:
+                    type: integer
+                  complete:
+                    type: boolean
+                  remaining:
                     type: integer
         '404':
           description: No such batch
@@ -2122,6 +2135,10 @@ components:
         cancelReason:
           type: string
           nullable: true
+        releaseRemaining:
+          type: integer
+          nullable: true
+          description: For a cancelled batch, how many requests are still to be released.
         version:
           type: integer
 

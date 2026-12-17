@@ -289,7 +289,7 @@ function counterUpdate(delta, updatedAt) {
  * A request update conditioned on both the status and the version we read.
  * Legacy items have no statusVersion and read as 0.
  */
-function versionedRequestUpdate(requestId, current, { set, remove = [], names = {}, values = {} }) {
+function versionedRequestUpdate(requestId, current, { set, remove = [], names = {}, values = {}, conditions = [] }) {
   const expected = versionOf(current);
   const fromStatus = statusOf(current);
   const statusCondition = fromStatus === 'open'
@@ -307,7 +307,7 @@ function versionedRequestUpdate(requestId, current, { set, remove = [], names = 
         TableName: getSeedRequestsTableName(),
         Key: { requestId },
         UpdateExpression: `SET ${[...set, '#version = :nextVersion'].join(', ')}${removeClause}`,
-        ConditionExpression: `attribute_exists(createdAt) AND ${statusCondition} AND ${versionCondition}`,
+        ConditionExpression: [`attribute_exists(createdAt) AND ${statusCondition} AND ${versionCondition}`, ...conditions].join(' AND '),
         ExpressionAttributeNames: { '#status': 'requestStatus', '#version': 'statusVersion', ...names },
         ExpressionAttributeValues: {
           ':fromStatus': fromStatus,
@@ -349,8 +349,14 @@ function requireStatus(current, allowed, message) {
  * now (and its settings version), so later cost changes don't rewrite it,
  * plus the actual cost if the admin recorded one.
  */
-export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation, { actualCostCents } = {}) {
+export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation, { actualCostCents, expectedBulkMailBatchId } = {}) {
   const current = await requireSeedRequest(requestId);
+  // Marking a bulk mail batch sent only handles requests still in it, checked
+  // again in the write: one reopened (and so taken out) meanwhile is left alone.
+  const inBatch = expectedBulkMailBatchId !== undefined;
+  if (inBatch && current.bulkMailBatchId !== expectedBulkMailBatchId) {
+    throw new SeedRequestTransitionError('INVALID_STATE', 'This request is no longer in that bulk mail batch');
+  }
   if (statusOf(current) === 'waitlisted') {
     throw new SeedRequestTransitionError('INVALID_STATE', 'Release this request from the waitlist before marking it done');
   }
@@ -368,12 +374,15 @@ export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes,
       ...(recordActual ? ['#actualCost = :actualCost'] : []),
     ],
     remove: recordActual || !mailed ? [] : ['#actualCost'],
+    conditions: inBatch ? ['#bulkBatch = :expectedBatch'] : [],
     names: {
       '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub', '#notes': 'reviewNotes',
+      ...(inBatch ? { '#bulkBatch': 'bulkMailBatchId' } : {}),
       ...(mailed ? { '#estimatedCost': 'estimatedCostCents', '#costVersion': 'costSettingsVersion', '#actualCost': 'actualCostCents' } : {}),
     },
     values: {
       ':handled': 'handled', ':handledAt': handledAt, ':handledBy': cognitoSub, ':notes': reviewNotes ?? null,
+      ...(inBatch ? { ':expectedBatch': expectedBulkMailBatchId } : {}),
       ...(mailed ? { ':estimatedCost': costPerPacketCents(settings), ':costVersion': settings.version } : {}),
       ...(recordActual ? { ':actualCost': actualCostCents } : {}),
     },

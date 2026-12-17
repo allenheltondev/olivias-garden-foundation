@@ -21,7 +21,7 @@ vi.mock('@aws-sdk/client-eventbridge', () => ({
 }));
 
 import { handler } from '../../src/handlers/admin-api.mjs';
-import { closeBulkMailBatch, sendBulkMailBatch } from '../../src/services/bulk-mail-batches.mjs';
+import { cancelBulkMailBatch, closeBulkMailBatch, sendBulkMailBatch } from '../../src/services/bulk-mail-batches.mjs';
 
 function event(method: string, path: string, { query = null as Record<string, string> | null, body = undefined as unknown, sub = 'admin-sub' } = {}) {
   return {
@@ -320,5 +320,156 @@ describe('marking a batch sent', () => {
     expect(res.body.batch).toMatchObject({ status: 'ready', requestCount: 3 });
     expect(res.body.counts).toMatchObject({ open: 3, handled: 0, leftBatch: 0 });
     expect(res.body.requests.map((r: any) => [r.id, r.bulkMailBatchId])).toEqual([[id(1), batchA], [id(2), batchA], [id(3), batchA]]);
+  });
+});
+
+/** The batch's durable list and the requests' tags always agree. */
+function expectMembershipConsistent(batchId: string) {
+  const batch = table.current.store.get(`bulkmail#${batchId}`);
+  const listed = [...(batch.requestIds ?? [])].sort();
+  const tagged = [...table.current.store.values()]
+    .filter((item: any) => item.createdAt && item.bulkMailBatchId === batchId)
+    .map((item: any) => item.requestId)
+    .sort();
+  expect(new Set(listed).size).toBe(listed.length);
+  expect(tagged).toEqual(listed);
+  return listed;
+}
+
+describe('review fixes', () => {
+  it('a single-field or label-only update sends DynamoDB only the names it uses', async () => {
+    await openBatch(batchA);
+    // The fake table rejects unused expression names and values, as DynamoDB does.
+    for (const body of [{ packets_prepared: 500 }, { envelopes_prepared: 2 }, { add_packets: 5 }, { label: 'Only a label' }]) {
+      const res = await call('PATCH', `/requests/bulk-mail/${batchA}`, { body });
+      expect([body, res.statusCode]).toEqual([body, 200]);
+    }
+    const { body } = await call('GET', `/requests/bulk-mail/${batchA}`);
+    expect(body.batch).toMatchObject({ packetsPrepared: 505, envelopesPrepared: 2, label: 'Only a label' });
+  });
+
+  it('two closers of one batch at once never overfill it or leave a tag outside its list', async () => {
+    for (let n = 1; n <= 8; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 3 });
+    const results = await Promise.all([closeBulkMailBatch(batchA, {}), closeBulkMailBatch(batchA, {}), closeBulkMailBatch(batchA, {})]);
+    expect(results.some((r: any) => r.complete)).toBe(true);
+    const listed = expectMembershipConsistent(batchA);
+    expect(listed).toHaveLength(3);
+    expect(table.current.store.get(`bulkmail#${batchA}`).batchStatus).toBe('ready');
+  });
+
+  it('two batches closing at once never share a request', async () => {
+    for (let n = 1; n <= 5; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 3 });
+    await openBatch(batchB, { envelopes_prepared: 3 });
+    await Promise.all([closeBulkMailBatch(batchA, {}), closeBulkMailBatch(batchB, {})]);
+    const a = expectMembershipConsistent(batchA);
+    const b = expectMembershipConsistent(batchB);
+    expect(a.filter((x) => b.includes(x))).toEqual([]);
+    expect(a.length + b.length).toBe(5);
+  });
+
+  it('a close resumed after a stale scan keeps its earlier members and does not double count them', async () => {
+    for (let n = 1; n <= 4; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 3 });
+    await closeBulkMailBatch(batchA, {}, { deadline: 0 }); // now closing, nothing taken
+    // A call that takes exactly one before its time runs out.
+    let ticks = 0;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => (ticks++ === 0 ? 0 : 2000));
+    const partial = await closeBulkMailBatch(batchA, {}, { deadline: 1000 });
+    now.mockRestore();
+    expect(partial).toMatchObject({ complete: false, assigned: 1 });
+    // Then hide that tag from the next scan, as a stale read would.
+    const realSend = table.current.send;
+    table.current.send = async (command: any) => {
+      const out = await realSend(command);
+      if (command._type === 'ScanCommand' && out.Items) {
+        return { Items: out.Items.map((item: any) => { const copy = { ...item }; delete copy.bulkMailBatchId; return copy; }) };
+      }
+      return out;
+    };
+    const done = await closeBulkMailBatch(batchA, {});
+    table.current.send = realSend;
+    expect(done.complete).toBe(true);
+    expect(expectMembershipConsistent(batchA)).toEqual([id(1), id(2), id(3)]);
+  });
+
+  it('a close still running after a cancel can not set anything more aside', async () => {
+    for (let n = 1; n <= 4; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 3 });
+    const paused = await closeBulkMailBatch(batchA, {}, { deadline: 0 });
+    expect(paused.complete).toBe(false);
+    const cancelled = await call('POST', `/requests/bulk-mail/${batchA}/cancel`, { body: {} });
+    expect(cancelled.body).toMatchObject({ complete: true, released: 0 });
+
+    await expect(closeBulkMailBatch(batchA, {})).rejects.toThrow(/cancelled/);
+    for (let n = 1; n <= 4; n += 1) expect(request(n).bulkMailBatchId).toBeUndefined();
+  });
+
+  it('marking sent leaves alone a request that left the batch and joined another', async () => {
+    for (let n = 1; n <= 3; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+    // Request 1 is cancelled, reopened (leaving batch A) and taken by batch B.
+    await call('POST', `/requests/${id(1)}/statuses`, { body: { status: 'cancelled' } });
+    await call('POST', `/requests/${id(1)}/statuses`, { body: { status: 'open' } });
+    await openBatch(batchB, { envelopes_prepared: 1 });
+    await call('POST', `/requests/bulk-mail/${batchB}/close`, { body: {} });
+    expect(request(1).bulkMailBatchId).toBe(batchB);
+
+    const res = await call('POST', `/requests/bulk-mail/${batchA}/sends`, { body: {} });
+    expect(res.body.marked.map((m: any) => m.id)).toEqual([id(2)]);
+    expect(res.body.skipped).toEqual([{ id: id(1), reason: 'left the batch (reopened)' }]);
+    expect(request(1).requestStatus ?? 'open').toBe('open');
+  });
+
+  it('marking sent re-checks membership in the write itself', async () => {
+    for (let n = 1; n <= 2; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+    // The request leaves the batch between the scan and the write.
+    const realSend = table.current.send;
+    let moved = false;
+    table.current.send = async (command: any) => {
+      if (!moved && command._type === 'TransactWriteCommand' && command.input.TransactItems[0].Update?.Key.requestId === id(1)) {
+        moved = true;
+        table.current.store.set(id(1), { ...request(1), bulkMailBatchId: batchB });
+      }
+      return realSend(command);
+    };
+    const res = await call('POST', `/requests/bulk-mail/${batchA}/sends`, { body: {} });
+    table.current.send = realSend;
+    expect(res.body.marked.map((m: any) => m.id)).toEqual([id(2)]);
+    expect(res.body.skipped.map((x: any) => x.id)).toEqual([id(1)]);
+    expect(request(1).requestStatus ?? 'open').toBe('open');
+  });
+
+  it('finalize_only marks nothing, and completes a batch with nothing left to send', async () => {
+    for (let n = 1; n <= 2; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+
+    const early = await call('POST', `/requests/bulk-mail/${batchA}/sends`, { body: { finalize_only: true } });
+    expect(early.body).toMatchObject({ complete: false, marked: [], remaining: 2 });
+    expect(request(1).requestStatus ?? 'open').toBe('open');
+
+    await call('POST', `/requests/bulk-mail/${batchA}/sends`, { body: { request_ids: [id(1), id(2)] } });
+    const late = await call('POST', `/requests/bulk-mail/${batchA}/sends`, { body: { finalize_only: true } });
+    expect(late.body).toMatchObject({ complete: true, batch: { status: 'sent' } });
+
+    const bad = await call('POST', `/requests/bulk-mail/${batchA}/sends`, { body: { finalize_only: true, request_ids: [id(1)] } });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('cancelling a big batch releases in resumable steps', async () => {
+    for (let n = 1; n <= 30; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 30 });
+    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+
+    const paused = await cancelBulkMailBatch(batchA, 'admin-sub', 'too many', { deadline: 0 });
+    expect(paused).toMatchObject({ complete: false, released: 0, remaining: 30, batch: { status: 'cancelled', releaseRemaining: 30 } });
+    const done = await call('POST', `/requests/bulk-mail/${batchA}/cancel`, { body: {} });
+    expect(done.body).toMatchObject({ complete: true, released: 30, remaining: 0, batch: { releaseRemaining: 0 } });
+    for (let n = 1; n <= 30; n += 1) expect(request(n).bulkMailBatchId).toBeUndefined();
   });
 });

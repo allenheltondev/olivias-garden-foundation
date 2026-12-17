@@ -275,12 +275,15 @@ A batch can be cancelled until it is marked sent; its requests go back to the
 open queue in their place. Reopening a request that was sent in a batch takes
 it out of that batch, so it can join the next one.
 
-Each request records its batch (`bulkMailBatchId`), written with a condition
-that only succeeds on an open request in no other batch, so two batches never
-share a request. Closing and sending work a few seconds at a time; the tools
-call the okra API again until it finishes, and if a big batch outlasts one
-call they return `complete: false` and say to call again. Both are safe to
-repeat.
+Membership is kept on the batch (`requestIds`) and on each request
+(`bulkMailBatchId`), and a request joins in one transaction that writes both:
+the request must be open and in no batch, and the batch must still be closing
+with room. So two batches (or two closes of one batch) never share or overfill,
+and nothing joins a cancelled batch. Marking a batch sent only handles
+requests still in it. Closing, sending and cancelling work a few seconds at a
+time; the tools call the okra API again until it finishes, and if a big batch
+outlasts one call they return `complete: false` and say to call again. All are
+safe to repeat.
 
 ## Verifying seed requests
 

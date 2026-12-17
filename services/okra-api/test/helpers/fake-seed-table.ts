@@ -39,7 +39,10 @@ export function applyUpdateExpression(item: any, expression: string, names: Reco
       for (const assignment of splitTopLevel(clause.slice(4))) {
         const [lhs, rhs] = assignment.split('=').map((part) => part.trim());
         const ifNotExists = /^if_not_exists\((#\w+),\s*(:\w+)\)$/.exec(rhs);
-        if (ifNotExists) {
+        const listAppend = /^list_append\((#\w+),\s*(:\w+)\)$/.exec(rhs);
+        if (listAppend) {
+          next[name(lhs)] = [...(next[name(listAppend[1])] ?? []), ...structuredClone(values[listAppend[2]])];
+        } else if (ifNotExists) {
           const key = name(ifNotExists[1]);
           next[name(lhs)] = next[key] !== undefined ? next[key] : structuredClone(values[ifNotExists[2]]);
         } else {
@@ -67,6 +70,7 @@ function checkCondition(item: any, input: any): boolean {
     // Bulk mail batch: `#batchStatus IN (:s0, ...)`, plus `#x >= :minN` guards.
     const allowed = Object.keys(vals).filter((k) => /^:s\d+$/.test(k)).map((k) => vals[k]);
     if (!item || !allowed.includes(item.batchStatus)) return false;
+    if (':expectVersion' in vals && item.batchVersion !== vals[':expectVersion']) return false;
     const names = input.ExpressionAttributeNames ?? {};
     for (const [, token, min] of condition.matchAll(/(#\w+) >= (:\w+)/g)) {
       if ((item[names[token]] ?? 0) < vals[min]) return false;
@@ -74,15 +78,21 @@ function checkCondition(item: any, input: any): boolean {
     return true;
   }
   if (':openStatus' in vals) {
-    // Bulk mail tag: an open request in no other batch.
+    // Bulk mail reservation, request side: an open request in no batch.
     const status = item?.requestStatus ?? 'open';
-    return Boolean(item?.createdAt) && status === 'open'
-      && (item.bulkMailBatchId === undefined || item.bulkMailBatchId === vals[':batchId']);
+    return Boolean(item?.createdAt) && status === 'open' && item.bulkMailBatchId === undefined;
   }
-  if (':untagBatchId' in vals) return item?.bulkMailBatchId === vals[':untagBatchId'];
+  if (':closingStatus' in vals) {
+    // Bulk mail reservation, batch side: still closing, with room.
+    return item?.batchStatus === 'closing' && Array.isArray(item.requestIds) && item.requestIds.length < vals[':target'];
+  }
+  if (':untagBatchId' in vals) {
+    return item?.bulkMailBatchId === vals[':untagBatchId'] && item.requestStatus !== vals[':handledStatus'];
+  }
   if (':fromStatus' in vals) {
     const status = item?.requestStatus ?? 'open';
     const version = item?.statusVersion ?? 0;
+    if (':expectedBatch' in vals && item?.bulkMailBatchId !== vals[':expectedBatch']) return false;
     return Boolean(item) && status === vals[':fromStatus'] && version === vals[':expectedVersion'];
   }
   if (':expected' in vals) return item?.version === vals[':expected'];
@@ -94,6 +104,23 @@ function checkCondition(item: any, input: any): boolean {
     return item?.alertState === 'publishing' && item.leaseUntil === vals[':lease'];
   }
   throw new Error(`fake table: unsupported condition ${condition}`);
+}
+
+/**
+ * DynamoDB rejects a request whose ExpressionAttributeNames or Values hold an
+ * entry no expression uses (ValidationException). Do the same here.
+ */
+export function assertExpressionsUseAll(input: any) {
+  const text = ['UpdateExpression', 'ConditionExpression', 'FilterExpression', 'KeyConditionExpression', 'ProjectionExpression']
+    .map((k) => input?.[k] ?? '').join(' ');
+  for (const key of [...Object.keys(input?.ExpressionAttributeNames ?? {}), ...Object.keys(input?.ExpressionAttributeValues ?? {})]) {
+    const escaped = key.replace(/[#:]/g, (c) => `\\${c}`);
+    if (!new RegExp(`${escaped}(?![A-Za-z0-9_])`).test(text)) {
+      const err = new Error(`Value provided in ExpressionAttribute${key.startsWith('#') ? 'Names' : 'Values'} unused in expressions: keys: {${key}}`);
+      err.name = 'ValidationException';
+      throw err;
+    }
+  }
 }
 
 export function createFakeSeedTable() {
@@ -139,6 +166,11 @@ export function createFakeSeedTable() {
   async function send(command: any) {
     const type = command._type ?? command.constructor?.name;
     log.push({ type, input: command.input });
+    if (type === 'TransactWriteCommand') {
+      for (const op of command.input.TransactItems) assertExpressionsUseAll(op.Update ?? op.Put ?? op.ConditionCheck ?? op.Delete);
+    } else {
+      assertExpressionsUseAll(command.input);
+    }
     if (type === 'GetCommand') {
       const item = store.get(command.input.Key.requestId);
       return { Item: item ? structuredClone(item) : undefined };

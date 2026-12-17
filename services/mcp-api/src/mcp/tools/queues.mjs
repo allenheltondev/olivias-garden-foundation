@@ -158,7 +158,8 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
         bulk_mail_batches: backends.has('okra')
           ? backends.request('okra', { path: '/requests/bulk-mail' })
             .then((o) => {
-              const active = (o.data ?? []).filter((b) => ACTIVE_BULK_MAIL_STATUSES.includes(b.status));
+              // Includes a cancelled batch still releasing its requests.
+              const active = (o.data ?? []).filter((b) => ACTIVE_BULK_MAIL_STATUSES.includes(b.status) || b.releaseRemaining > 0);
               return {
                 in_progress: active.length,
                 batches: take(active).map((b) => ({
