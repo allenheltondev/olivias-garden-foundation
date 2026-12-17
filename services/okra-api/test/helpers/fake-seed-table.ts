@@ -93,6 +93,7 @@ function checkCondition(item: any, input: any): boolean {
     const status = item?.requestStatus ?? 'open';
     const version = item?.statusVersion ?? 0;
     if (':expectedBatch' in vals && item?.bulkMailBatchId !== vals[':expectedBatch']) return false;
+    if (condition.includes('attribute_not_exists(#bulkBatch)') && item?.bulkMailBatchId !== undefined) return false;
     return Boolean(item) && status === vals[':fromStatus'] && version === vals[':expectedVersion'];
   }
   if (':expected' in vals) return item?.version === vals[':expected'];

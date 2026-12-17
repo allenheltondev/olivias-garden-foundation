@@ -679,7 +679,10 @@ paths:
         (POST /admin/requests/waitlist/releases) before they can be handled.
         Marking a mailed request handled stores the packet cost estimate in
         effect (estimatedCostCents, costSettingsVersion) so later cost changes
-        don't rewrite it, plus actual_cost_cents when given.
+        don't rewrite it, plus actual_cost_cents when given. A request set
+        aside for a bulk mail batch (`bulkMailBatchId` on an open request)
+        can't be handled here (409): it is handled when its batch is marked
+        sent (POST /admin/requests/bulk-mail/{id}/sends).
       tags:
         - admin
       parameters:

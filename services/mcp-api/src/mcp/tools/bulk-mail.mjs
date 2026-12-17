@@ -22,6 +22,12 @@ import { wantsMapPin } from '../seed-pins.mjs';
 
 /** Stop starting new okra calls after this long; API Gateway gives the whole request 29s. */
 export const WORK_BUDGET_MS = 15_000;
+/**
+ * Stop starting map lookups after this long. A lookup is bounded (seed-pins.mjs:
+ * at most two steps of LOOKUP_TIMEOUT_MS), and an okra call takes at most 10s,
+ * so the last lookup and the call after it still end inside 29s.
+ */
+export const GEOCODE_BUDGET_MS = 12_000;
 const SEND_CHUNK = 20;
 const ACTIVE = ['preparing', 'closing', 'ready', 'sending'];
 
@@ -285,7 +291,11 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       }
       let pending = (detail.requests ?? []).filter((q) => q.requestStatus === 'open');
       const marked = [];
-      const skipped = [];
+      // Members that will not be marked: cancelled (or otherwise not open) since the batch closed.
+      const skipped = (detail.requests ?? [])
+        .filter((q) => !['open', 'handled'].includes(q.requestStatus))
+        .map((q) => ({ id: q.id, name: q.name, reason: `request is ${q.requestStatus}` }));
+      const leftBatch = detail.counts?.leftBatch ?? 0;
       const pinsMissing = [];
       // Looked up once per request, so a request the API didn't reach in one
       // call is retried with the same location.
@@ -293,13 +303,23 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       let last = null;
 
       while (pending.length > 0 && now() - started < WORK_BUDGET_MS) {
-        const chunk = pending.slice(0, SEND_CHUNK);
-        for (const request of chunk) {
-          if (locations.has(request.id)) continue;
-          const location = wantsMapPin(request) ? await locateSeedPin(request) : null;
-          locations.set(request.id, location);
-          if (wantsMapPin(request) && !location) pinsMissing.push(request.id);
+        // Send only the requests whose lookups finished inside the budget, in
+        // order; the rest wait for the next call.
+        const chunk = [];
+        for (const request of pending.slice(0, SEND_CHUNK)) {
+          if (!locations.has(request.id)) {
+            if (wantsMapPin(request)) {
+              if (now() - started >= GEOCODE_BUDGET_MS) break;
+              const location = await locateSeedPin(request);
+              locations.set(request.id, location);
+              if (!location) pinsMissing.push(request.id);
+            } else {
+              locations.set(request.id, null);
+            }
+          }
+          chunk.push(request);
         }
+        if (chunk.length === 0 || now() - started >= WORK_BUDGET_MS) break;
         const mapLocations = Object.fromEntries(chunk.filter((q) => locations.get(q.id)).map((q) => [q.id, locations.get(q.id)]));
         last = await backends.request('okra', {
           method: 'POST',
@@ -307,7 +327,7 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
           body: { request_ids: chunk.map((q) => q.id), map_locations: mapLocations }
         });
         marked.push(...(last.marked ?? []));
-        skipped.push(...(last.skipped ?? []));
+        for (const s of last.skipped ?? []) if (!skipped.some((x) => x.id === s.id)) skipped.push(s);
         // The API may stop partway through a chunk at its own time budget:
         // whatever it did not reach stays pending, first in line.
         const done = new Set([...(last.marked ?? []), ...(last.skipped ?? [])].map((x) => x.id));
@@ -326,6 +346,7 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         markedNow: marked.length,
         remaining: last?.remaining ?? pending.length,
         skipped,
+        ...(leftBatch > 0 ? { leftBatch: { count: leftBatch, note: 'Reopened since the batch closed, so taken out of it; not marked.' } } : {}),
         ...(pinsMissing.length > 0
           ? { pinsMissing: { count: pinsMissing.length, ids: pinsMissing, note: 'Their city could not be found on the map; add_seed_request_map_pin can add them.' } }
           : {}),

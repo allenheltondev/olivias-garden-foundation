@@ -472,4 +472,71 @@ describe('review fixes', () => {
     expect(done.body).toMatchObject({ complete: true, released: 30, remaining: 0, batch: { releaseRemaining: 0 } });
     for (let n = 1; n <= 30; n += 1) expect(request(n).bulkMailBatchId).toBeUndefined();
   });
+
+  it('a request set aside for a batch can not be marked done on its own', async () => {
+    for (let n = 1; n <= 2; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 1 });
+    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+
+    const res = await call('POST', `/requests/${id(1)}/statuses`, { body: { status: 'handled' } });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.error.message).toMatch(/set aside for bulk mail batch/);
+    expect(request(1).requestStatus ?? 'open').toBe('open');
+    expect(packetsSent()).toBe(0);
+    // One in no batch still can be.
+    expect((await call('POST', `/requests/${id(2)}/statuses`, { body: { status: 'handled' } })).statusCode).toBe(200);
+  });
+
+  it('a batch reserving a request while it is being marked done on its own wins or loses cleanly', async () => {
+    seed(1);
+    await openBatch(batchA, { envelopes_prepared: 1 });
+    await closeBulkMailBatch(batchA, {}, { deadline: 0 }); // closing, nothing taken yet
+    // The batch takes the request after the single mark has read it, before it writes.
+    const realSend = table.current.send;
+    let raced = false;
+    table.current.send = async (command: any) => {
+      const update = command.input?.TransactItems?.[0]?.Update;
+      if (!raced && command._type === 'TransactWriteCommand' && update?.ExpressionAttributeValues?.[':handled']) {
+        raced = true;
+        table.current.send = realSend;
+        expect((await closeBulkMailBatch(batchA, {})).complete).toBe(true);
+      }
+      return realSend(command);
+    };
+    const res = await call('POST', `/requests/${id(1)}/statuses`, { body: { status: 'handled' } });
+    table.current.send = realSend;
+    expect(raced).toBe(true);
+    expect(res.statusCode).toBe(409);
+    expect(request(1).requestStatus ?? 'open').toBe('open');
+    expect(expectMembershipConsistent(batchA)).toEqual([id(1)]);
+    expect(packetsSent()).toBe(0);
+  });
+
+  it('retries a reservation cancelled by a conflict, and stops without closing short when it keeps happening', async () => {
+    for (let n = 1; n <= 3; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    const realSend = table.current.send;
+    let conflicts = 1;
+    table.current.send = async (command: any) => {
+      if (command._type === 'TransactWriteCommand' && command.input.TransactItems[1]?.Update?.ExpressionAttributeValues?.[':closingStatus'] && conflicts > 0) {
+        conflicts -= 1;
+        const err: any = new Error('Transaction cancelled, please refer cancellation reasons for specific reasons [None, TransactionConflict]');
+        err.name = 'TransactionCanceledException';
+        err.CancellationReasons = [{ Code: 'None' }, { Code: 'TransactionConflict' }];
+        throw err;
+      }
+      return realSend(command);
+    };
+    const once = await closeBulkMailBatch(batchA, {});
+    expect(once).toMatchObject({ complete: true, batch: { requestIds: [id(1), id(2)], shortfall: 0 } });
+
+    await openBatch(batchB, { envelopes_prepared: 1 });
+    conflicts = Infinity;
+    const stuck = await closeBulkMailBatch(batchB, {});
+    expect(stuck).toMatchObject({ complete: false, retryable: true, assigned: 0, batch: { status: 'closing' } });
+    expect(table.current.store.get(`bulkmail#${batchB}`).batchStatus).toBe('closing');
+    conflicts = 0;
+    expect(await closeBulkMailBatch(batchB, {})).toMatchObject({ complete: true, batch: { requestIds: [id(3)], shortfall: 0 } });
+    table.current.send = realSend;
+  });
 });

@@ -271,6 +271,10 @@ the address check failed), and `notes` warns when the batch is under the USPS
 Marketing Mail minimum of 200 pieces. The shop still CASS-certifies,
 NCOA-updates and presorts the list.
 
+While a batch holds a request, `mark_seed_request_done` (and the admin app's
+**Mark done**) refuses it, so nothing is mailed twice: mark the batch sent,
+cancel the batch, or cancel and reopen the request to take it out first.
+
 A batch can be cancelled until it is marked sent; its requests go back to the
 open queue in their place. Reopening a request that was sent in a batch takes
 it out of that batch, so it can join the next one.

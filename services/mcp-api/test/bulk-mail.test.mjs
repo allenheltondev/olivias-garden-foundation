@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { FakeBackends } from '../src/mcp/backends.mjs';
-import { registerBulkMailTools, WORK_BUDGET_MS } from '../src/mcp/tools/bulk-mail.mjs';
+import { GEOCODE_BUDGET_MS, registerBulkMailTools, WORK_BUDGET_MS } from '../src/mcp/tools/bulk-mail.mjs';
 
 const OPERATOR = { sub: '11111111-2222-4333-8444-555555555555', username: 'op-user', email: 'op@example.org' };
 const quiet = { info() {}, warn() {}, error() {} };
@@ -65,7 +65,7 @@ function fakeOkra(state) {
       return ok({ batch, total: rows.length, filename: 'bulk-mail-2026-12-16-3-pieces.csv', rows, issues, excluded: [], notes: ['under 200'], csv: `name\n${rows.map((x) => x.name).join('\n')}` });
     }
     if (event.httpMethod === 'GET' && parts.length === 3) {
-      return ok({ batch, counts: {}, requests: batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)) });
+      return ok({ batch, counts: state.counts ?? {}, requests: batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)).filter(Boolean) });
     }
     if (parts[3] === 'sends') {
       state.sends.push(body);
@@ -73,7 +73,7 @@ function fakeOkra(state) {
       const marked = [];
       for (const rid of ids) {
         const q = state.requests.find((x) => x.id === rid);
-        if (q.requestStatus === 'open') {
+        if (q?.requestStatus === 'open') {
           // Like the API stopping at its time budget partway through a call.
           if (marked.length >= state.perCall) break;
           q.requestStatus = 'handled';
@@ -81,7 +81,7 @@ function fakeOkra(state) {
           marked.push({ id: rid });
         }
       }
-      const remaining = batch.requestIds.filter((rid) => state.requests.find((x) => x.id === rid).requestStatus === 'open').length;
+      const remaining = batch.requestIds.filter((rid) => state.requests.find((x) => x.id === rid)?.requestStatus === 'open').length;
       if (remaining === 0) batch.status = 'sent';
       else batch.status = 'sending';
       return ok({ complete: remaining === 0, marked, skipped: [], remaining, batch });
@@ -97,7 +97,7 @@ function fakeOkra(state) {
   };
 }
 
-function setup({ clock } = {}) {
+function setup({ clock, onLocate } = {}) {
   const state = { batches: [], requests: Array.from({ length: 45 }, (_, i) => request(i + 1)), calls: [], patches: [], sends: [], closeCalls: 0, located: [], perCall: Infinity };
   const tools = {};
   const registry = { register: (name, _config, handler) => { tools[name] = handler; return true; } };
@@ -105,6 +105,7 @@ function setup({ clock } = {}) {
     backends: new FakeBackends(fakeOkra(state), { operator: OPERATOR }),
     logger: quiet,
     locateSeedPin: async (q) => {
+      onLocate?.();
       state.located.push(q.id);
       return q.shippingAddress.city === 'Waco' ? null : { lat: 30.27, lng: -97.74, precision: 'city' };
     },
@@ -242,6 +243,34 @@ describe('bulk mail tools', () => {
     assert.equal(out.complete, true);
     assert.equal(out.released, 60);
     assert.equal(t.state.calls.filter((c) => c.endsWith('/cancel')).length, 3);
+  });
+
+  it('reports members cancelled or taken out since the batch closed', async () => {
+    t.state.requests[1].requestStatus = 'cancelled';
+    t.state.counts = { leftBatch: 1 };
+    t.state.batches.push({ id: BATCH, status: 'ready', requestIds: [...t.state.requests.slice(0, 3).map((q) => q.id), uuidFor(999)], requestCount: 4 });
+
+    const out = await t.call('mark_bulk_mail_batch_sent', {});
+    assert.equal(out.complete, true);
+    assert.equal(out.markedNow, 2);
+    assert.deepEqual(out.skipped, [{ id: uuidFor(2), name: 'Person 2', reason: 'request is cancelled' }]);
+    assert.equal(out.leftBatch.count, 1);
+  });
+
+  it('stops looking up pins at its budget and sends only the requests it has prepared', async () => {
+    let clock = 0;
+    t = setup({ clock: () => clock, onLocate: () => { clock += 1000; } });
+    t.state.requests.forEach((q) => { q.shippingAddress.city = 'Austin'; });
+    t.state.batches.push({ id: BATCH, status: 'ready', requestIds: t.state.requests.map((q) => q.id), requestCount: 45 });
+
+    const out = await t.call('mark_bulk_mail_batch_sent', {});
+    assert.equal(out.complete, false);
+    assert.equal(t.state.located.length, GEOCODE_BUDGET_MS / 1000);
+    assert.equal(out.markedNow, GEOCODE_BUDGET_MS / 1000);
+    // Everything sent had its location; nothing was sent without one.
+    assert.ok(t.state.requests.filter((q) => q.requestStatus === 'handled').every((q) => q.pinnedWith));
+    assert.ok(t.state.sends.every((b) => b.request_ids.length > 0));
+    assert.match(out.next, /Call mark_bulk_mail_batch_sent again/);
   });
 
   it('cancels a batch, releasing its requests', async () => {

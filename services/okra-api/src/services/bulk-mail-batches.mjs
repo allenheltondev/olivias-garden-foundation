@@ -277,46 +277,78 @@ function oldestFirst(a, b) {
   return String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id));
 }
 
+const RESERVE_ATTEMPTS = 3;
+const CONDITION_CODES = new Set(['ConditionalCheckFailed', 'None']);
+
+/**
+ * Whether a failed reservation was decided by its conditions (the request or
+ * batch can't take it) rather than cancelled for a reason worth retrying:
+ * a conflicting transaction on the same items, throttling, a service error.
+ */
+export function isConditionOnlyCancel(err) {
+  if (err?.name === 'ConditionalCheckFailedException') return true;
+  if (err?.name !== 'TransactionCanceledException') return false;
+  const reasons = err.CancellationReasons ?? [];
+  // Without reasons (older SDKs, test doubles) DynamoDB's message is all we have.
+  if (reasons.length === 0) return !/TransactionConflict|Throttl|ProvisionedThroughput|InternalServer/i.test(err.message ?? '');
+  return reasons.every((reason) => CONDITION_CODES.has(reason?.Code ?? 'None'));
+}
+
 /**
  * Add an open request to a closing batch: tag the request and append it to
- * the batch's list in one transaction. False when it can't join: the request
- * is no longer open or is in a batch, or the batch is full or no longer
- * closing (the caller re-reads the batch to tell which).
+ * the batch's list in one transaction. Returns 'reserved'; 'ineligible' when
+ * its conditions failed (the request is no longer open or is in a batch, or
+ * the batch is full or no longer closing: the caller re-reads the batch to
+ * tell which); or 'busy' when it was cancelled for a transient reason, after
+ * a few retries.
  */
 async function reserveRequest(requestId, batchId, target, now) {
-  try {
-    await dynamo.send(new TransactWriteCommand({
-      TransactItems: [
-        {
-          Update: {
-            TableName: tableName(),
-            Key: { requestId },
-            UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now',
-            ConditionExpression: 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :openStatus) '
-              + 'AND attribute_not_exists(#batch)',
-            ExpressionAttributeNames: { '#batch': 'bulkMailBatchId', '#assignedAt': 'bulkMailAssignedAt', '#status': 'requestStatus' },
-            ExpressionAttributeValues: { ':batchId': batchId, ':now': now, ':openStatus': 'open' },
-          },
-        },
-        {
-          Update: {
-            TableName: tableName(),
-            Key: { requestId: keyOf(batchId) },
-            UpdateExpression: 'SET #requestIds = list_append(#requestIds, :ids), #updatedAt = :now ADD #batchVersion :one',
-            ConditionExpression: '#batchStatus = :closingStatus AND size(#requestIds) < :target',
-            ExpressionAttributeNames: {
-              '#requestIds': 'requestIds', '#updatedAt': 'updatedAt', '#batchVersion': 'batchVersion', '#batchStatus': 'batchStatus',
-            },
-            ExpressionAttributeValues: { ':ids': [requestId], ':now': now, ':one': 1, ':closingStatus': 'closing', ':target': target },
-          },
-        },
-      ],
-    }));
-    return true;
-  } catch (err) {
-    if (isConditionFailure(err)) return false;
-    throw err;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await sendReservation(requestId, batchId, target, now);
+      return 'reserved';
+    } catch (err) {
+      if (isConditionOnlyCancel(err)) return 'ineligible';
+      const transient = ['TransactionCanceledException', 'TransactionConflictException', 'ThrottlingException',
+        'ProvisionedThroughputExceededException', 'RequestLimitExceeded', 'InternalServerError'].includes(err?.name);
+      if (!transient) throw err;
+      if (attempt >= RESERVE_ATTEMPTS) {
+        log('warn', 'Bulk mail reservation kept being cancelled', { batchId, requestId, error: err.name });
+        return 'busy';
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
   }
+}
+
+async function sendReservation(requestId, batchId, target, now) {
+  await dynamo.send(new TransactWriteCommand({
+    TransactItems: [
+      {
+        Update: {
+          TableName: tableName(),
+          Key: { requestId },
+          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now',
+          ConditionExpression: 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :openStatus) '
+            + 'AND attribute_not_exists(#batch)',
+          ExpressionAttributeNames: { '#batch': 'bulkMailBatchId', '#assignedAt': 'bulkMailAssignedAt', '#status': 'requestStatus' },
+          ExpressionAttributeValues: { ':batchId': batchId, ':now': now, ':openStatus': 'open' },
+        },
+      },
+      {
+        Update: {
+          TableName: tableName(),
+          Key: { requestId: keyOf(batchId) },
+          UpdateExpression: 'SET #requestIds = list_append(#requestIds, :ids), #updatedAt = :now ADD #batchVersion :one',
+          ConditionExpression: '#batchStatus = :closingStatus AND size(#requestIds) < :target',
+          ExpressionAttributeNames: {
+            '#requestIds': 'requestIds', '#updatedAt': 'updatedAt', '#batchVersion': 'batchVersion', '#batchStatus': 'batchStatus',
+          },
+          ExpressionAttributeValues: { ':ids': [requestId], ':now': now, ':one': 1, ':closingStatus': 'closing', ':target': target },
+        },
+      },
+    ],
+  }));
 }
 
 /** Release a request from the batch, if it is still in it and not already sent (that tag is a record). */
@@ -394,9 +426,15 @@ export async function closeBulkMailBatch(batchId, { count } = {}, { deadline = D
       log('info', 'Bulk mail batch close paused at its time budget', { batchId, assigned: members, target });
       return { complete: false, assigned: members, target, passedOver, batch: toBatch(item) };
     }
-    if (await reserveRequest(candidate.id, batchId, target, now)) {
+    const outcome = await reserveRequest(candidate.id, batchId, target, now);
+    if (outcome === 'reserved') {
       members += 1;
       continue;
+    }
+    if (outcome === 'busy') {
+      // Not a verdict on the candidate: stop without freezing, so the batch
+      // isn't closed short. Calling again carries on.
+      return { complete: false, assigned: members, target, passedOver, batch: toBatch(item), retryable: true };
     }
     // The request moved on, or the batch filled up or left `closing`: look.
     item = await requireBatchItem(batchId);

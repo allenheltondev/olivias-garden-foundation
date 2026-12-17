@@ -351,11 +351,21 @@ function requireStatus(current, allowed, message) {
  */
 export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes, mapLocation, { actualCostCents, expectedBulkMailBatchId } = {}) {
   const current = await requireSeedRequest(requestId);
-  // Marking a bulk mail batch sent only handles requests still in it, checked
-  // again in the write: one reopened (and so taken out) meanwhile is left alone.
+  // Bulk mail (bulk-mail-batches.mjs), checked here and again in the write:
+  //  - marking a batch sent only handles requests still in it, so one
+  //    reopened (and so taken out) meanwhile is left alone;
+  //  - marking one request done on its own is refused while a batch holds it,
+  //    so it can't be mailed twice (once alone, once in the batch's list).
   const inBatch = expectedBulkMailBatchId !== undefined;
   if (inBatch && current.bulkMailBatchId !== expectedBulkMailBatchId) {
     throw new SeedRequestTransitionError('INVALID_STATE', 'This request is no longer in that bulk mail batch');
+  }
+  if (!inBatch && statusOf(current) === 'open' && current.bulkMailBatchId) {
+    throw new SeedRequestTransitionError(
+      'INVALID_STATE',
+      `This request is set aside for bulk mail batch ${current.bulkMailBatchId}. Mark that batch sent, or cancel the batch, ` +
+        'or cancel and reopen this request to take it out, before marking it done on its own.'
+    );
   }
   if (statusOf(current) === 'waitlisted') {
     throw new SeedRequestTransitionError('INVALID_STATE', 'Release this request from the waitlist before marking it done');
@@ -374,10 +384,10 @@ export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes,
       ...(recordActual ? ['#actualCost = :actualCost'] : []),
     ],
     remove: recordActual || !mailed ? [] : ['#actualCost'],
-    conditions: inBatch ? ['#bulkBatch = :expectedBatch'] : [],
+    conditions: [inBatch ? '#bulkBatch = :expectedBatch' : 'attribute_not_exists(#bulkBatch)'],
     names: {
       '#handledAt': 'handledAt', '#handledBy': 'handledByCognitoSub', '#notes': 'reviewNotes',
-      ...(inBatch ? { '#bulkBatch': 'bulkMailBatchId' } : {}),
+      '#bulkBatch': 'bulkMailBatchId',
       ...(mailed ? { '#estimatedCost': 'estimatedCostCents', '#costVersion': 'costSettingsVersion', '#actualCost': 'actualCostCents' } : {}),
     },
     values: {
