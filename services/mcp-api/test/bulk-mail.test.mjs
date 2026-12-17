@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { FakeBackends } from '../src/mcp/backends.mjs';
-import { GEOCODE_BUDGET_MS, registerBulkMailTools, WORK_BUDGET_MS } from '../src/mcp/tools/bulk-mail.mjs';
+import { parseMailResults, GEOCODE_BUDGET_MS, registerBulkMailTools, WORK_BUDGET_MS } from '../src/mcp/tools/bulk-mail.mjs';
 
 const OPERATOR = { sub: '11111111-2222-4333-8444-555555555555', username: 'op-user', email: 'op@example.org' };
 const quiet = { info() {}, warn() {}, error() {} };
@@ -65,7 +65,9 @@ function fakeOkra(state) {
       return ok({ batch, total: rows.length, filename: 'bulk-mail-2026-12-16-3-pieces.csv', rows, issues, excluded: [], notes: ['under 200'], csv: `name\n${rows.map((x) => x.name).join('\n')}` });
     }
     if (event.httpMethod === 'GET' && parts.length === 3) {
-      return ok({ batch, counts: state.counts ?? {}, requests: batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)).filter(Boolean) });
+      const all = batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)).filter(Boolean);
+      const requests = event.queryStringParameters?.pending === 'true' ? all.filter((q) => q.requestStatus === 'open') : all;
+      return ok({ batch, counts: { cancelled: all.filter((q) => q.requestStatus === 'cancelled').length, ...state.counts }, requests });
     }
     if (parts[3] === 'sends') {
       state.sends.push(body);
@@ -253,7 +255,8 @@ describe('bulk mail tools', () => {
     const out = await t.call('mark_bulk_mail_batch_sent', {});
     assert.equal(out.complete, true);
     assert.equal(out.markedNow, 2);
-    assert.deepEqual(out.skipped, [{ id: uuidFor(2), name: 'Person 2', reason: 'request is cancelled' }]);
+    assert.deepEqual(out.skipped, []);
+    assert.deepEqual(out.skippedCounts, { cancelled: 1, leftBatch: 1, waitlisted: 0 });
     assert.equal(out.leftBatch.count, 1);
   });
 
@@ -279,4 +282,62 @@ describe('bulk mail tools', () => {
     assert.equal(out.batch.status, 'cancelled');
     assert.equal(out.released, 3);
   });
+});
+
+it('reads quoted addresses and text ZIPs without reflecting malformed PII', () => {
+  const header = 'Seq,Record ID,Status,Address 1,Address 2,City,State,ZIP,ZIP+4\r\n';
+  const row = '1,' + uuidFor(1) + ',corrected,"10 B, Unit 2",,Boston,MA,02111,0001\r\n';
+  const [out] = parseMailResults(header + row);
+  assert.equal(out.address.line1, '10 B, Unit 2');
+  assert.equal(out.address.postalCode, '02111-0001');
+  assert.throws(() => parseMailResults(header + row + row), /duplicate/);
+  assert.throws(() => parseMailResults(header + '"private'), /^Error: Invalid CSV|Invalid CSV structure/);
+});
+
+it('resumes a large CSV at the first uncommitted row', async () => {
+  const calls = [];
+  const backends = { request: async (service, options) => {
+    assert.equal(service, 'okra');
+    assert.equal(options.path, '/requests/bulk-mail/' + BATCH + '/results');
+    calls.push(options.body.rows);
+    return { results: { mailed: 51 } };
+  } };
+  let action;
+  let clock = 0;
+  registerBulkMailTools({ register(name, _, handler) {
+    if (name === 'import_bulk_mail_results') action = handler;
+  } }, { backends, logger: quiet, now: () => clock += WORK_BUDGET_MS });
+  const csv = 'Seq,Record ID,Status\n' + Array.from({ length: 51 }, (_, i) => [i + 1, uuidFor(i), 'mailed'].join(',')).join('\n');
+  const first = await action({ csv, batch_id: BATCH });
+  assert.equal(first.structuredContent.next_offset, 50);
+  const last = await action({ csv, batch_id: BATCH, offset: 50 });
+  assert.equal(last.structuredContent.complete, true);
+  assert.deepEqual(calls.map((rows) => rows.length), [50, 1]);
+  assert.equal(calls[1][0].seq, 51);
+});
+
+it('passes through export cursors and validates explicit terms on sent retries', async () => {
+  const tools = new Map();
+  const calls = [];
+  const batch = { id: BATCH, status: 'sent' };
+  const backends = { request: async (_, opts) => {
+    calls.push(opts);
+    if (opts.path.endsWith('/addresses')) {
+      return { batch, rows: [{}], filename: 'list.csv', total: 201, nextOffset: 200 };
+    }
+    return { batch };
+  } };
+  registerBulkMailTools({ register(name, _, handler) { tools.set(name, handler); } }, { backends, logger: quiet });
+  const page = await tools.get('export_bulk_mail_addresses')({ batch_id: BATCH, offset: 100, revision: 'revision-1' });
+  assert.equal(calls[0].query.offset, 100);
+  assert.equal(calls[0].query.revision, 'revision-1');
+  assert.equal(page.structuredContent.next_offset, 200);
+  assert.equal(page.structuredContent.filename, 'list-offset-100.csv');
+  const send = tools.get('mark_bulk_mail_batch_sent');
+  const mailing = { vendor: 'Shop' };
+  await send({ batch_id: BATCH, mailing });
+  assert.equal(calls[1].query.pending, 'true');
+  assert.deepEqual(calls[2].body, { mailing, finalize_only: true });
+  await send({ batch_id: BATCH, mailing, record_missing_terms: true });
+  assert.deepEqual(calls[3].body, { mailing, record_missing_terms: true });
 });

@@ -1,0 +1,20 @@
+$kind: http-request
+name: Bulk Mail Export - Invalid Offset
+method: GET
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/{{bulkMailBatchId}}/addresses?offset=-1'
+order: 12352
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-12352
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error.code).to.eql("INVALID_BULK_MAIL_INPUT");
+      });

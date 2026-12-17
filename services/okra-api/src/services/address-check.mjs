@@ -260,12 +260,12 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
       TableName: tableName,
       Key: { requestId },
       UpdateExpression: 'SET #check = :check',
-      ConditionExpression: 'attribute_exists(createdAt)',
+      ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress',
       ExpressionAttributeNames: { '#check': 'addressCheck' },
-      ExpressionAttributeValues: { ':check': verdict }
+      ExpressionAttributeValues: { ':check': verdict, ':checkedAddress': item.shippingAddress }
     }));
   } catch (error) {
-    if (error?.name === 'ConditionalCheckFailedException') return null; // deleted meanwhile
+    if (error?.name === 'ConditionalCheckFailedException') return null; // deleted or corrected meanwhile
     throw error;
   }
   return verdict;

@@ -250,14 +250,14 @@ describe('the endpoint', () => {
   it('registers only the tools a key\'s scopes reach', async () => {
     assert.deepEqual(await toolNames(await mint(['store:read'])), ['get_store_product', 'list_store_orders', 'list_store_products', 'whoami']);
     const write = await toolNames(await mint(['store:write', 'queues:write']));
-    assert.ok(['record_bulk_mail_progress', 'close_bulk_mail_batch', 'mark_bulk_mail_batch_sent', 'cancel_bulk_mail_batch'].every((t) => write.includes(t)));
+    assert.ok(['import_bulk_mail_results', 'set_nonprofit_authorization', 'set_bulk_mail_supplies', 'set_bulk_mail_address_quality', 'record_bulk_mail_progress', 'close_bulk_mail_batch', 'mark_bulk_mail_batch_sent', 'cancel_bulk_mail_batch'].every((t) => write.includes(t)));
     assert.ok(write.includes('create_store_product') && write.includes('archive_store_product'));
     assert.deepEqual(await toolNames(await mint(['reports:read'])), ['estimate_seed_mailing_cost', 'get_dashboard_stats', 'get_pay_it_forward_report', 'get_revenue', 'get_seed_fulfillment_report', 'get_sponsorship_report', 'list_activity', 'whoami']);
     const queues = await toolNames(await mint(['queues:read']));
     assert.ok(queues.includes('whats_pending') && !queues.includes('mark_seed_request_done'));
     // Bulk mail: a read key can look, only a write key can record, close, send or cancel.
     assert.ok(['list_bulk_mail_batches', 'get_bulk_mail_batch', 'export_bulk_mail_addresses'].every((t) => queues.includes(t)));
-    assert.ok(['record_bulk_mail_progress', 'close_bulk_mail_batch', 'mark_bulk_mail_batch_sent', 'cancel_bulk_mail_batch'].every((t) => !queues.includes(t)));
+    assert.ok(['import_bulk_mail_results', 'set_nonprofit_authorization', 'set_bulk_mail_supplies', 'set_bulk_mail_address_quality', 'record_bulk_mail_progress', 'close_bulk_mail_batch', 'mark_bulk_mail_batch_sent', 'cancel_bulk_mail_batch'].every((t) => !queues.includes(t)));
 
     const readKey = await mint(['queues:read']);
     const refused = await rpc(readKey, 'tools/call', { name: 'mark_seed_request_done', arguments: { id: OPERATOR.sub } });

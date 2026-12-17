@@ -10,6 +10,7 @@ vi.mock('../../scripts/db-client.mjs', () => ({
 vi.mock('@aws-sdk/client-dynamodb', () => ({ DynamoDBClient: vi.fn(() => ({})) }));
 vi.mock('@aws-sdk/lib-dynamodb', () => ({
   DynamoDBDocumentClient: { from: vi.fn(() => ({ send: (command: any) => table.current.send(command) })) },
+  BatchGetCommand: vi.fn((input: any) => ({ input, _type: 'BatchGetCommand' })),
   GetCommand: vi.fn((input: any) => ({ input, _type: 'GetCommand' })),
   ScanCommand: vi.fn((input: any) => ({ input, _type: 'ScanCommand' })),
   TransactWriteCommand: vi.fn((input: any) => ({ input, _type: 'TransactWriteCommand' })),
@@ -589,4 +590,204 @@ describe('review fixes', () => {
     expect(done.batch.requestIds).toEqual([id(1), id(2)]);
     expect(request(1).bulkMailBatchId).toBeUndefined();
   });
+});
+
+describe('mail house reconciliation', () => {
+  const root = '/requests/bulk-mail';
+  const post = (path: string, body: unknown) => call('POST', root + '/' + path, { body });
+  const authorization = { application: '123', crid: '01234567', bmeu_zip: '01234' };
+  const mailing = { vendor: 'Shop', induction: '2026-02-10', postage_class: 'Marketing', permit: 'A',
+    rate_mills: 141, postage_cents: 42, service_cents: 200, nonprofit: true };
+
+  it('snapshots approval and actual terms, counts later returns once and rejects a foreign row atomically', async () => {
+    for (let n = 1; n <= 4; n++) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 3 });
+    await post(batchA + '/close', {});
+    expect((await post('authorization', authorization)).body.authorization).toEqual(authorization);
+    expect((await post(batchA + '/sends', { mailing })).statusCode).toBe(409);
+    await post('authorization', { ...authorization, number: '900', approved: '2026-01-15' });
+    const sent = await post(batchA + '/sends', { mailing });
+    expect(sent.body.batch).toMatchObject({ authorization: { number: '900' }, mailing, results: { mailed: 3 } });
+    const address = { line1: '12 A', city: 'Boston', region: 'MA', postalCode: '02111', country: 'US' };
+    const rows = [{ id: id(1), seq: 1, status: 'corrected', address },
+      { id: id(2), seq: 2, status: 'dropped', reason: 'Vacant' }];
+    const path = batchA + '/results';
+    expect((await post(path, { rows: [...rows, { id: id(4), seq: 3, status: 'mailed' }] })).statusCode).toBe(409);
+    expect(request(1).shippingAddress.city).toBe('Austin');
+    expect((await post(path, { rows })).body).toMatchObject({ changed: 2, results: { mailed: 2, corrected: 1, dropped: 1 } });
+    expect(request(1).shippingAddress).toMatchObject(address);
+    expect(request(2).mailResult.reason).toBe('Vacant');
+    const returns = [{ id: id(1), seq: 1, status: 'returned', reason: 'Moved' }];
+    await post(path, { rows: returns });
+    expect((await post(path, { rows: returns })).body).toMatchObject({ changed: 0, results: { mailed: 2, returned: 1 } });
+    expect((await post(path, { rows })).body.changed).toBe(0);
+    expect((await call('GET', root + '/operations')).body.authorization).toMatchObject({ lastUsed: mailing.induction, useBy: '2028-02-10' });
+    expect((await post(path, { rows: [{ id: id(2), seq: 2, status: 'returned' }] })).statusCode).toBe(400);
+  });
+
+  it('rejects conflicting retries and only fills missing terms on explicit request', async () => {
+    seed(1); seed(2);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    await post(batchA + '/close', {});
+    const path = batchA + '/sends';
+    await post(path, { request_ids: [id(1)] });
+    const terms = { ...mailing, nonprofit: false };
+    expect((await post(path, { mailing: terms })).statusCode).toBe(409);
+    expect((await post(path, { mailing: terms, record_missing_terms: true })).body.batch.mailing).toEqual(terms);
+    expect(request(2).requestStatus).toBeUndefined();
+    const conflict = { ...terms, service_cents: 300 };
+    expect((await post(path, { mailing: conflict })).statusCode).toBe(409);
+    expect((await post(path, { mailing: terms })).body.complete).toBe(true);
+    expect((await post(path, { mailing: conflict, record_missing_terms: true })).statusCode).toBe(409);
+    expect((await post(path, { mailing: terms })).body.alreadySent).toBe(true);
+  });
+
+  it('uses progress totals, preserves the stocktake on replay and holds flagged requests open', async () => {
+    seed(1); seed(2); seed(3);
+    const stock = { revision: 1, envelopes: 1, cards: 2, sachets: 3 };
+    await post('supplies', stock);
+    await openBatch(batchA, { packets_prepared: 2, envelopes_prepared: 1 });
+    expect((await post('supplies', stock)).body.supplies).toMatchObject({
+      onHand: { envelopes: 0, cards: 1, sachets: 1 }, shortages: { envelopes: 2, cards: 1 },
+    });
+    const quality = { status: 'bad', source: 'audit', date: '2026-01-01' };
+    expect((await post('audit', { rows: [{ id: id(1), quality }] })).statusCode).toBe(200);
+    const closed = await post(batchA + '/close', { count: 4400, hold_flagged: true });
+    expect(closed.body.batch).toMatchObject({ requestIds: [id(2), id(3)], heldBack: 1 });
+    expect(request(1).bulkMailBatchId).toBeUndefined();
+    expect((await call('GET', root + '/' + batchA + '/addresses')).body.csv).not.toContain(id(1));
+    expect((await call('POST', root + '/audit', { sub: '', body: {} })).statusCode).toBe(403);
+  });
+});
+
+it('resumes a real 4400-piece close with bounded transactions and no repeat scan', async () => {
+  for (let i = 1; i <= 4400; i++) seed(i);
+  await openBatch(batchA, { envelopes_prepared: 4400 });
+  let ticks = 0;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ticks++ * 100);
+  const partial = await closeBulkMailBatch(batchA, {}, { deadline: 500 });
+  clock.mockRestore();
+  expect(partial).toMatchObject({ complete: false, assigned: 450 });
+  const done = await closeBulkMailBatch(batchA, {}, { deadline: Infinity });
+  expect(done.batch.requestCount).toBe(4400);
+  expect(new Set(done.batch.requestIds).size).toBe(4400);
+  const log = table.current.log;
+  expect(log.filter((op: any) => op.type === 'ScanCommand')).toHaveLength(1);
+  const transactions = log.filter((op: any) => op.type === 'TransactWriteCommand');
+  expect(transactions).toHaveLength(49);
+  // Upper estimate for the transactional batch-item writes, allowing 4 KiB
+  // for metadata plus 40 bytes per UUID list entry.
+  let units = 0;
+  let assigned = 0;
+  for (const { input } of transactions) {
+    expect(input.TransactItems.length).toBeLessThanOrEqual(91);
+    assigned += input.TransactItems.length - 1;
+    units += 2 * Math.ceil((4096 + assigned * 40) / 1024);
+  }
+  expect(units).toBeLessThan(10000);
+}, 30000);
+
+it('pages long escaped multibyte fields for default, compact and CSV responses', async () => {
+  const ids = Array.from({ length: 5000 }, (_, i) => id(i + 1));
+  const long = '街"'.repeat(100);
+  for (let i = 1; i <= ids.length; i++) seed(i, {
+    bulkMailBatchId: batchA, name: long, message: 'x'.repeat(1200),
+    shippingAddress: { line1: long, line2: long, city: long.slice(0, 120), region: long.slice(0, 120),
+      postalCode: '1'.repeat(20), country: 'US' },
+  });
+  table.current.store.set('bulkmail#' + batchA, {
+    entityType: 'bulk_mail_batch', batchId: batchA, batchStatus: 'ready', requestIds: ids,
+  });
+  const path = '/requests/bulk-mail/' + batchA;
+  const detail = await call('GET', path);
+  const compact = await call('GET', path, { query: { compact: 'true' } });
+  expect(detail.body.requests).toHaveLength(100);
+  expect(compact.body.requests[0]).not.toHaveProperty('message');
+  const exported = await call('GET', path + '/addresses');
+  expect(exported.body.total).toBe(5000);
+  expect(exported.body.rows).toHaveLength(100);
+  for (const res of [detail, compact, exported]) {
+    expect(res.body.nextOffset).toBe(100);
+    expect(Buffer.byteLength(JSON.stringify({ body: JSON.stringify(res.body) }))).toBeLessThan(6 * 1024 * 1024);
+  }
+  const last = await call('GET', path + '/addresses', { query: { offset: '4900', revision: exported.body.revision } });
+  expect(last.body.rows[0].sequence).toBe(4901);
+  expect(last.body.nextOffset).toBeNull();
+  expect((await call('GET', path, { query: { offset: '-1' } })).statusCode).toBe(400);
+}, 30000);
+
+it('invalidates export continuation after cancellation and preserves the next slot on restart', async () => {
+  for (let i = 1; i <= 102; i++) seed(i, { createdAt: new Date(1700000000000 + i).toISOString() });
+  await openBatch(batchA, { envelopes_prepared: 102 });
+  await closeBulkMailBatch(batchA);
+  const path = '/requests/bulk-mail/' + batchA;
+  const first = await call('GET', path + '/addresses');
+  expect(first.body.nextOffset).toBe(100);
+  expect(first.body.revision).toMatch(/^[0-9a-f]{64}$/);
+  await call('POST', '/requests/' + id(1) + '/statuses', { body: { status: 'cancelled' } });
+  const next = (revision: string) => call('GET', path + '/addresses', { query: { offset: '100', revision } });
+  expect((await next(first.body.revision)).statusCode).toBe(409);
+  const fresh = await call('GET', path + '/addresses');
+  expect(fresh.body.total).toBe(101);
+  expect(fresh.body.rows[0]).toMatchObject({ sequence: 2, recordId: id(2) });
+  expect(fresh.body.excluded[0].id).toBe(id(1));
+  const last = await next(fresh.body.revision);
+  expect(last.body.rows.map((r: any) => r.recordId)).toEqual([id(101), id(102)]);
+  expect(last.body.nextOffset).toBeNull();
+  const pending = await call('GET', path, { query: { pending: 'true' } });
+  expect(pending.body.counts).toMatchObject({ cancelled: 1, open: 101 });
+  expect(pending.body.requests[0].id).toBe(id(2));
+  await call('POST', '/requests/' + id(1) + '/statuses', { body: { status: 'open' } });
+  expect((await next(fresh.body.revision)).statusCode).toBe(409);
+});
+
+it('sends 4400 members in 20-ID calls without scanning unrelated history or rereading completed requests', async () => {
+  for (let i = 1; i <= 10000; i++) seed(i, i <= 4400 ? {} : { requestStatus: 'handled' });
+  await openBatch(batchA, { envelopes_prepared: 4400 });
+  await closeBulkMailBatch(batchA, {}, { deadline: Infinity });
+  const log = table.current.log;
+  log.length = 0;
+  let sent = 0;
+  const path = '/requests/bulk-mail/' + batchA;
+  for (let page = 0; page < 44; page++) {
+    const detail = await call('GET', path, { query: { pending: 'true', compact: 'true' } });
+    expect(detail.body.counts.open).toBe(4400 - sent);
+    const ids = detail.body.requests.map((q: any) => q.id);
+    expect(ids.length).toBe(100);
+    for (let start = 0; start < 100; start += 20) {
+      const result = await sendBulkMailBatch(batchA, 'operator', { requestIds: ids.slice(start, start + 20) });
+      expect(result.marked).toHaveLength(20);
+      sent += 20;
+      expect(result.remaining).toBe(4400 - sent);
+      expect(result.complete).toBe(sent === 4400);
+    }
+  }
+  expect(packetsSent()).toBe(4400);
+  expect(log.filter((op: any) => op.type === 'ScanCommand')).toHaveLength(0);
+  const keys = log.filter((op: any) => op.type === 'BatchGetCommand')
+    .flatMap((op: any) => op.input.RequestItems['seed-requests'].Keys);
+  expect(keys.filter((key: any) => !key.requestId.startsWith('mail-status#'))).toHaveLength(8800);
+  expect(keys.length).toBeLessThan(21000);
+}, 60000);
+
+it('retries only unprocessed BatchGet keys without treating them as exclusions', async () => {
+  seed(1); seed(2);
+  await openBatch(batchA, { envelopes_prepared: 2 });
+  await closeBulkMailBatch(batchA);
+  const send = table.current.send;
+  const reads: number[] = [];
+  table.current.send = async (command: any) => {
+    const spec = command.input.RequestItems?.['seed-requests'];
+    if (spec?.Keys[0].requestId === id(1)) {
+      reads.push(spec.Keys.length);
+      if (reads.length === 1) return {
+        Responses: { 'seed-requests': [request(2)] },
+        UnprocessedKeys: { 'seed-requests': { Keys: [spec.Keys[0]] } },
+      };
+    }
+    return send(command);
+  };
+  const result = await call('GET', '/requests/bulk-mail/' + batchA + '/addresses');
+  expect(reads).toEqual([2, 1]);
+  expect(result.body.rows.map((r: any) => r.recordId)).toEqual([id(1), id(2)]);
 });

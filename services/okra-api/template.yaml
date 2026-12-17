@@ -323,6 +323,7 @@ Resources:
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
+                - dynamodb:BatchGetItem
                 - dynamodb:Scan
                 - dynamodb:UpdateItem
                 # Seed fulfillment settings versions (#455), written in a

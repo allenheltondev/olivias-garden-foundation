@@ -1,0 +1,24 @@
+$kind: http-request
+name: Mail Audit - Invalid Status
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/audit'
+order: 12603
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-mail-3
+  - key: Content-Type
+    value: application/json
+body:
+  mode: raw
+  raw: '{"rows": [{"id": "00000000-0000-4000-8000-000000000001", "quality": {"status": "unknown", "source": "audit", "date": "2026-01-10"}}]}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Validate mail operations response", function () {
+          const data = pm.response.json();
+          pm.response.to.have.status(400);
+          pm.expect(data.error.code).to.eql("INVALID_BULK_MAIL_INPUT");
+      });

@@ -16,6 +16,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { parse } from 'csv-parse/sync';
 import { z } from 'zod';
 import { DESTRUCTIVE, READ, WRITE, ToolError, guarded } from '../shared.mjs';
 import { wantsMapPin } from '../seed-pins.mjs';
@@ -45,6 +46,10 @@ function listBatches(backends, status) {
 function summary(batch) {
   return {
     id: batch.id,
+    results: batch.results,
+    mailing: batch.mailing,
+    authorization: batch.authorization,
+    heldBack: batch.heldBack,
     label: batch.label,
     status: batch.status,
     packetsPrepared: batch.packetsPrepared,
@@ -53,6 +58,7 @@ function summary(batch) {
     targetCount: batch.targetCount,
     shortfall: batch.shortfall,
     sentCount: batch.sentCount,
+    skippedCount: batch.skippedCount,
     releaseRemaining: batch.releaseRemaining ?? null,
     openedAt: batch.openedAt,
     readyAt: batch.readyAt,
@@ -78,26 +84,112 @@ async function resolveBatch(backends, id, statuses, action) {
  * Full Name, First Name, Last Name, Address 1, Address 2, City, State, ZIP,
  * ZIP+4) with a file name to save it under, rows to fix, and notes for the shop.
  */
-async function exportAddresses(backends, id) {
-  const out = await backends.request('okra', { path: `/requests/bulk-mail/${id}/addresses` });
+const pageOffset = z.int().min(0).max(5000).optional().describe('Use next_offset from the previous page.');
+
+async function exportAddresses(backends, id, offset = 0, revision) {
+  const out = await backends.request('okra', { path: `/requests/bulk-mail/${id}/addresses`, query: { offset, revision } });
   return {
     batch: summary(out.batch),
     pieces: out.total,
-    filename: out.filename,
+    revision: out.revision,
+    pagePieces: out.rows?.length,
+    next_offset: out.nextOffset ?? null,
+    ...(out.nextOffset != null || offset > 0 ? {
+      pageInstructions: 'Each CSV page has a header. Append data rows only. Pass revision and next_offset as offset to export_bulk_mail_addresses until next_offset is null. On revision conflict discard all pages and restart.',
+    } : {}),
+    filename: out.nextOffset != null || offset ? out.filename.replace(/\.csv$/, '-offset-' + offset + '.csv') : out.filename,
     csv: out.csv,
     issues: out.issues ?? [],
     excluded: out.excluded ?? [],
     notes: out.notes ?? [],
     howToUse:
-      'Save csv as filename and give it to the mail shop. Each row is one piece, oldest request first; Record ID matches ' +
+      'Collect all pages and verify the combined piece count before sharing with the mail shop. Each row is one piece, oldest request first; Record ID matches ' +
       'it back to the request. ZIPs are text: if the file is opened and re-saved in a spreadsheet, keep the ZIP columns as text ' +
       'so leading zeros survive. The shop will still standardise (CASS), forward-update (NCOA) and presort the list. ' +
       'Rows in issues may need fixing first.'
   };
 }
 
+export function parseMailResults(csv) {
+  let records;
+  try {
+    records = parse(csv, { bom: true, trim: true, skip_empty_lines: true, columns(headers) {
+      if (new Set(headers).size !== headers.length) throw new Error();
+      return headers;
+    } });
+  } catch {
+    throw new ToolError('Invalid CSV structure. Check quoting and column names.');
+  }
+  const ids = new Set();
+  const sequences = new Set();
+  if (!records.length || records.length > 5000) throw new ToolError('Provide 1 to 5000 result rows.');
+  return records.map((r, i) => {
+    const id = r['Record ID'];
+    const seq = Number(r.Seq);
+    const status = r.Status?.toLowerCase() === 'undeliverable' ? 'dropped' : r.Status?.toLowerCase();
+    const invalid = () => new ToolError('Invalid or duplicate result at data row ' + (i + 1));
+    if (!z.uuid().safeParse(id).success || ids.has(id) || !Number.isSafeInteger(seq) || seq < 1 || sequences.has(seq)
+      || !['mailed', 'corrected', 'dropped', 'returned'].includes(status)) throw invalid();
+    ids.add(id);
+    sequences.add(seq);
+    const row = { id, seq, status };
+    if (['dropped', 'returned'].includes(status)) {
+      row.reason = r.Reason?.trim();
+      if (!row.reason || row.reason.length > 160) throw invalid();
+    }
+    if (status === 'corrected') {
+      row.address = {
+        line1: r['Address 1'], line2: r['Address 2'] ?? '', city: r.City, region: r.State?.toUpperCase(),
+        postalCode: r.ZIP + (r['ZIP+4'] ? '-' + r['ZIP+4'] : ''), country: 'US'
+      };
+      if (!row.address.line1 || !row.address.city || !/^[A-Z]{2}$/.test(row.address.region)
+        || !/^\d{5}(-\d{4})?$/.test(row.address.postalCode)) throw invalid();
+    }
+    return row;
+  });
+}
+
 export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now = () => Date.now() }) {
   const okra = { backends, services: ['okra'] };
+  const root = '/requests/bulk-mail/';
+  const operations = () => backends.request('okra', { path: root + 'operations' });
+  const post = (path, body) => backends.request('okra', { method: 'POST', path: root + path, body });
+  const register = (name, description, schema, action, annotations = WRITE) => r.register(name, {
+    title: name.replaceAll('_', ' '), description, inputSchema: z.object(schema), annotations
+  }, guarded(action, logger), okra);
+
+  register('get_nonprofit_authorization', 'USPS application, approval, last use and next use deadline.', {},
+    async () => ({ authorization: (await operations()).authorization }), READ);
+  register('set_nonprofit_authorization', 'Replace the USPS record. Supply number and approved together only after approval.', {
+    application: z.string().optional(), submitted: z.iso.date().optional(), crid: z.string(), bmeu_zip: z.string(),
+    number: z.string().optional(), approved: z.iso.date().optional(), lastUsed: z.iso.date().optional()
+  }, (body) => post('authorization', body));
+  register('get_bulk_mail_supplies', 'Stock on hand and shortages against open US mail.', {}, operations, READ);
+  register('set_bulk_mail_supplies', 'Physical counts on hand now. Use revision 1 initially, then the next revision for each stocktake.', {
+    revision: z.int().positive(), envelopes: z.int().nonnegative(), cards: z.int().nonnegative(), sachets: z.int().nonnegative()
+  }, (body) => post('supplies', body));
+  register('set_bulk_mail_address_quality', 'Audit up to 50 unassigned mailed requests before close.', {
+    rows: z.array(z.object({ id: z.uuid(), quality: z.object({
+      status: z.enum(['verified', 'suspect', 'bad']), source: z.string(), date: z.iso.date()
+    }) })).min(1).max(50)
+  }, (body) => post('audit', body));
+  register('import_bulk_mail_results',
+    'After send, CSV with Seq, Record ID, Status (mailed, corrected, dropped, returned). Reason required for drops/returns. ' +
+    'Corrections use export address columns. If incomplete repeat identical CSV with next_offset as offset.', {
+      batch_id: z.uuid(), csv: z.string().max(3000000), offset: z.int().nonnegative().default(0)
+    }, async ({ batch_id, csv, offset = 0 }) => {
+      const rows = parseMailResults(csv);
+      if (offset >= rows.length) throw new ToolError('Offset beyond the results.');
+      const start = now();
+      let results;
+      do {
+        const chunk = rows.slice(offset, offset + 50);
+        ({ results } = await post(batch_id + '/results', { rows: chunk }));
+        offset += chunk.length;
+      } while (offset < rows.length && now() - start < WORK_BUDGET_MS);
+      return { results, complete: offset === rows.length, next_offset: offset < rows.length ? offset : null };
+    });
+
 
   r.register(
     'list_bulk_mail_batches',
@@ -126,12 +218,13 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       description:
         'One batch: its counts, and the requests set aside for it (oldest first) with where each stands ' +
         '(open = not yet marked sent; handled = sent; cancelled or leftBatch = dropped since it closed).',
-      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.') }),
+      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.'), offset: pageOffset }),
       annotations: READ
     },
-    guarded(async ({ batch_id }) => {
-      const out = await backends.request('okra', { path: `/requests/bulk-mail/${batch_id}` });
+    guarded(async ({ batch_id, offset }) => {
+      const out = await backends.request('okra', { path: `/requests/bulk-mail/${batch_id}`, query: { compact: 'true', offset } });
       return {
+        next_offset: out.nextOffset ?? null,
         batch: summary(out.batch),
         counts: out.counts,
         requests: (out.requests ?? []).map((q) => ({
@@ -140,6 +233,8 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
           city: q.shippingAddress?.city ?? null,
           state: q.shippingAddress?.region ?? null,
           requestStatus: q.requestStatus,
+          mailResult: q.mailResult,
+          addressQuality: q.addressQuality,
           createdAt: q.createdAt,
           addressCheck: q.addressCheck?.status ?? null
         }))
@@ -223,18 +318,19 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         'minimum). Safe to call again: a closed batch just exports its list again. If complete is false, call again to finish.',
       inputSchema: z.object({
         batch_id: batchId,
-        count: z.number().int().min(1).max(1000).optional()
+        hold_flagged: z.boolean().optional().describe('Leave suspect or bad addresses open for review. Set on the first close.'),
+        count: z.number().int().min(1).max(5000).optional()
           .describe('How many requests to set aside. Default: the envelope count, else the packet count.')
       }),
       annotations: WRITE
     },
-    guarded(async ({ batch_id, count: wanted }) => {
+    guarded(async ({ batch_id, count: wanted, hold_flagged }) => {
       const id = await resolveBatch(backends, batch_id, ['preparing', 'closing'], 'closed');
       if (!id) throw new ToolError('No batch is being prepared. Record progress first, or pass batch_id to export a closed one.');
       const started = now();
       let out;
       do {
-        out = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/close`, body: { count: wanted } });
+        out = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/close`, body: { count: wanted, hold_flagged } });
       } while (!out.complete && now() - started < WORK_BUDGET_MS);
       if (!out.complete) {
         return {
@@ -262,10 +358,11 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       description:
         'The mail shop mailing list of a closed batch again (CSV file, oldest request first; see close_bulk_mail_batch). ' +
         'Requests cancelled or reopened since it closed are left out and listed in excluded.',
-      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.') }),
+      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.'), offset: pageOffset,
+        revision: z.string().optional().describe('Required after the first page. Use the revision returned by close or export.') }),
       annotations: READ
     },
-    guarded(async ({ batch_id }) => exportAddresses(backends, batch_id), logger),
+    guarded(async ({ batch_id, offset, revision }) => exportAddresses(backends, batch_id, offset, revision), logger),
     okra
   );
 
@@ -276,25 +373,41 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       description:
         'The operator says a closed batch went in the mail: mark every seed request in it done, as mark_seed_request_done ' +
         'would (counts the packets, records the cost, and puts "seeds sent" pins on the map at city level where the requester ' +
-        'may have one). Requests cancelled since the batch closed are skipped and listed. Safe to repeat: nothing is marked ' +
+        'may have one). Cancelled and departed members are counted in skippedCounts. Safe to repeat: nothing is marked ' +
         'twice. A big batch may take more than one call: if complete is false, call again.',
-      inputSchema: z.object({ batch_id: batchId }),
+      inputSchema: z.object({ batch_id: batchId,
+        record_missing_terms: z.boolean().optional().describe('Record missing terms only on an already started batch. No requests will be sent.'),
+        mailing: z.object({
+        vendor: z.string(), induction: z.iso.date(), postage_class: z.string(), permit: z.string(),
+        rate_mills: z.int().nonnegative().describe('Thousandths of a dollar per piece'),
+        postage_cents: z.int().nonnegative(), service_cents: z.int().nonnegative(),
+        nonprofit: z.boolean().describe('Uses the approved nonprofit authorization')
+      }).optional().describe('Actual terms, frozen on the first send call.') }),
       annotations: WRITE
     },
-    guarded(async ({ batch_id }) => {
+    guarded(async ({ batch_id, mailing, record_missing_terms }) => {
       const id = await resolveBatch(backends, batch_id, ['ready', 'sending'], 'marked sent');
       if (!id) throw new ToolError('No batch is ready to mark sent. Close one first (close_bulk_mail_batch).');
       const started = now();
-      const detail = await backends.request('okra', { path: `/requests/bulk-mail/${id}` });
+      if (record_missing_terms) {
+        if (!mailing || !batch_id) throw new ToolError('Supply batch_id and mailing to record missing terms.');
+        const out = await backends.request('okra', { method: 'POST', path: '/requests/bulk-mail/' + id + '/sends',
+          body: { mailing, record_missing_terms } });
+        return { termsRecorded: true, batch: summary(out.batch) };
+      }
+      const detail = await backends.request('okra', { path: `/requests/bulk-mail/${id}`, query: { compact: 'true', pending: 'true' } });
+      const skippedCounts = (counts = {}) => ({
+        cancelled: counts.cancelled ?? 0, leftBatch: counts.leftBatch ?? 0, waitlisted: counts.waitlisted ?? 0
+      });
       if (detail.batch.status === 'sent') {
-        return { complete: true, note: 'This batch was already marked sent.', batch: summary(detail.batch) };
+        if (mailing) await backends.request('okra', { method: 'POST', path: '/requests/bulk-mail/' + id + '/sends',
+          body: { mailing, finalize_only: true } });
+        return { complete: true, note: 'This batch was already marked sent.', skippedCounts: skippedCounts(detail.counts), batch: summary(detail.batch) };
       }
       let pending = (detail.requests ?? []).filter((q) => q.requestStatus === 'open');
       const marked = [];
-      // Members that will not be marked: cancelled (or otherwise not open) since the batch closed.
-      const skipped = (detail.requests ?? [])
-        .filter((q) => !['open', 'handled'].includes(q.requestStatus))
-        .map((q) => ({ id: q.id, name: q.name, reason: `request is ${q.requestStatus}` }));
+      // Detailed errors from send calls are separate from batch-wide counts.
+      const skipped = [];
       const leftBatch = detail.counts?.leftBatch ?? 0;
       const pinsMissing = [];
       // Looked up once per request, so a request the API didn't reach in one
@@ -324,7 +437,7 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         last = await backends.request('okra', {
           method: 'POST',
           path: `/requests/bulk-mail/${id}/sends`,
-          body: { request_ids: chunk.map((q) => q.id), map_locations: mapLocations }
+          body: { mailing, request_ids: chunk.map((q) => q.id), map_locations: mapLocations }
         });
         marked.push(...(last.marked ?? []));
         for (const s of last.skipped ?? []) if (!skipped.some((x) => x.id === s.id)) skipped.push(s);
@@ -335,8 +448,8 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         pending = pending.filter((q) => !done.has(q.id));
       }
       // Nothing open is left to mark: complete the batch with a call that can mark nothing.
-      if (pending.length === 0 && !last?.complete && now() - started < WORK_BUDGET_MS) {
-        last = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/sends`, body: { finalize_only: true } });
+      if (detail.nextOffset == null && pending.length === 0 && !last?.complete && now() - started < WORK_BUDGET_MS) {
+        last = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/sends`, body: { mailing, finalize_only: true } });
       }
 
       const complete = Boolean(last?.complete);
@@ -344,8 +457,9 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         complete,
         batch: summary(last?.batch ?? detail.batch),
         markedNow: marked.length,
-        remaining: last?.remaining ?? pending.length,
+        remaining: last?.remaining ?? detail.counts?.open ?? pending.length,
         skipped,
+        skippedCounts: skippedCounts(last?.counts ?? detail.counts),
         ...(leftBatch > 0 ? { leftBatch: { count: leftBatch, note: 'Reopened since the batch closed, so taken out of it; not marked.' } } : {}),
         ...(pinsMissing.length > 0
           ? { pinsMissing: { count: pinsMissing.length, ids: pinsMissing, note: 'Their city could not be found on the map; add_seed_request_map_pin can add them.' } }

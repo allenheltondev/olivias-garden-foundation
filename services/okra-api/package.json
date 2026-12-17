@@ -35,7 +35,8 @@
     "pg": "^8.16.3",
     "topojson-client": "^3.1.0",
     "which-polygon": "^2.2.1",
-    "world-atlas": "^2.0.2"
+    "world-atlas": "^2.0.2",
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "@aws-sdk/client-sts": "^3.1185.0",

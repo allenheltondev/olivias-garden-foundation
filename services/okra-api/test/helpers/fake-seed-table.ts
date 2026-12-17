@@ -66,6 +66,9 @@ function checkCondition(item: any, input: any): boolean {
   if (!condition) return true;
   const vals = input.ExpressionAttributeValues ?? {};
   if (condition === 'attribute_not_exists(requestId)') return item === undefined;
+  if (':previous' in vals && condition.startsWith('mailSetting')) return JSON.stringify(item.mailSetting) === JSON.stringify(vals[':previous']);
+  if (':handled' in vals && ':batch' in vals) return item?.bulkMailBatchId === vals[':batch'] && item.requestStatus === 'handled';
+  if (':auditDate' in vals) return Boolean(item?.createdAt && !item.bulkMailBatchId && !(item.addressQuality?.date > vals[':auditDate']));
   if (':s0' in vals) {
     // Bulk mail batch: `#batchStatus IN (:s0, ...)`, plus `#x >= :minN` guards.
     const allowed = Object.keys(vals).filter((k) => /^:s\d+$/.test(k)).map((k) => vals[k]);
@@ -84,8 +87,8 @@ function checkCondition(item: any, input: any): boolean {
   }
   if (':closingStatus' in vals) {
     // Bulk mail reservation, batch side: still closing, with room.
-    return item?.batchStatus === 'closing' && Array.isArray(item.requestIds) && item.requestIds.length < vals[':target']
-      && !item.requestIds.includes(vals[':requestId']);
+    return item?.batchStatus === 'closing' && Array.isArray(item.requestIds) && item.requestIds.length === vals[':members']
+      && item.targetCount === vals[':target'];
   }
   if (':untagBatchId' in vals) {
     return item?.bulkMailBatchId === vals[':untagBatchId'] && item.requestStatus !== vals[':handledStatus'];
@@ -172,6 +175,12 @@ export function createFakeSeedTable() {
       for (const op of command.input.TransactItems) assertExpressionsUseAll(op.Update ?? op.Put ?? op.ConditionCheck ?? op.Delete);
     } else {
       assertExpressionsUseAll(command.input);
+    }
+    if (type === 'BatchGetCommand') {
+      const [table, spec] = Object.entries(command.input.RequestItems)[0] as [string, any];
+      if (spec.Keys.length > 100 || !spec.ConsistentRead) throw new Error('invalid batch read');
+      const rows = spec.Keys.map((key: any) => store.get(key.requestId)).filter(Boolean).reverse();
+      return { Responses: { [table]: structuredClone(rows) } };
     }
     if (type === 'GetCommand') {
       const item = store.get(command.input.Key.requestId);

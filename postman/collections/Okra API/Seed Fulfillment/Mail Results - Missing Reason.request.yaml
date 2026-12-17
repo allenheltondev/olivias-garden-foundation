@@ -1,0 +1,24 @@
+$kind: http-request
+name: Mail Results - Missing Reason
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/00000000-0000-4000-8000-000000000001/results'
+order: 12604
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-mail-4
+  - key: Content-Type
+    value: application/json
+body:
+  mode: raw
+  raw: '{"rows": [{"seq": 1, "id": "00000000-0000-4000-8000-000000000001", "status": "returned"}]}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Validate mail operations response", function () {
+          const data = pm.response.json();
+          pm.response.to.have.status(400);
+          pm.expect(data.error.code).to.eql("INVALID_BULK_MAIL_INPUT");
+      });
