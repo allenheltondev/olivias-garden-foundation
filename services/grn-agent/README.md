@@ -78,8 +78,8 @@ new WebSocket(
 )
 ```
 
-`websocketUrl` is in SSM at `/ogf/grn/<env>/agent/websocket-url` and in the
-stack's `AgentWebSocketUrl` output. It is `wss://agent.<domain>/ws` when the
+`websocketUrl` is the stack's `AgentWebSocketUrl` output (and the deploy
+job's `websocket-url` output). It is `wss://agent.<domain>/ws` when the
 stack has a domain, which keeps the account id off the client. Use the
 Cognito **access token**, as for grn-api. Use a new UUID as `sessionId` for a
 new conversation.

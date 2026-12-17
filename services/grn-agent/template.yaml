@@ -305,29 +305,13 @@ Resources:
         HostedZoneId: Z2FDTNDATAQYW2
         EvaluateTargetHealth: false
 
-  # Shared the way apps/grn reads other endpoints at build time.
-  AgentWebSocketUrlParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub /ogf/grn/${EnvironmentName}/agent/websocket-url
-      Type: String
-      Description: WebSocket URL of the Good Roots garden guide runtime
-      Value: !If
-        - DeployCustomDomain
-        - !Sub wss://agent.${DomainName}/ws
-        - !Sub "wss://bedrock-agentcore.${AWS::Region}.amazonaws.com/runtimes/arn%3A${AWS::Partition}%3Abedrock-agentcore%3A${AWS::Region}%3A${AWS::AccountId}%3Aruntime%2F${AgentRuntime.AgentRuntimeId}/ws"
-
 Outputs:
   AgentWebSocketUrl:
-    Description: WebSocket URL for apps/grn (also in SSM at /ogf/grn/<env>/agent/websocket-url)
-    # Built here rather than read back from the parameter: GetAtt .Value needs
-    # ssm:ListTagsForResource, which the deploy roles do not have.
+    Description: WebSocket URL for apps/grn
     Value: !If
       - DeployCustomDomain
       - !Sub wss://agent.${DomainName}/ws
       - !Sub "wss://bedrock-agentcore.${AWS::Region}.amazonaws.com/runtimes/arn%3A${AWS::Partition}%3Abedrock-agentcore%3A${AWS::Region}%3A${AWS::AccountId}%3Aruntime%2F${AgentRuntime.AgentRuntimeId}/ws"
-  AgentWebSocketUrlParameterName:
-    Value: !Ref AgentWebSocketUrlParameter
   AgentRuntimeArn:
     Value: !GetAtt AgentRuntime.AgentRuntimeArn
   AgentChatTableName:

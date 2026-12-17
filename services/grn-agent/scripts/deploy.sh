@@ -86,10 +86,27 @@ STACK_STATUS=$(aws cloudformation describe-stacks \
   --region "$AWS_REGION" \
   --query "Stacks[0].StackStatus" \
   --output text 2>/dev/null || echo "NONE")
-if [ "$STACK_STATUS" = "ROLLBACK_COMPLETE" ]; then
-  echo "Stack $GRN_AGENT_STACK_NAME is in ROLLBACK_COMPLETE from a failed first create; deleting it before deploying."
+# ROLLBACK_FAILED is the same, but some resource could not be removed during
+# the rollback (often one that was never created). Delete the stack, and if
+# that stops on the same resources, delete again leaving them out.
+if [ "$STACK_STATUS" = "ROLLBACK_COMPLETE" ] || [ "$STACK_STATUS" = "ROLLBACK_FAILED" ]; then
+  echo "Stack $GRN_AGENT_STACK_NAME is in $STACK_STATUS from a failed first create; deleting it before deploying."
   aws cloudformation delete-stack --stack-name "$GRN_AGENT_STACK_NAME" --region "$AWS_REGION"
-  aws cloudformation wait stack-delete-complete --stack-name "$GRN_AGENT_STACK_NAME" --region "$AWS_REGION"
+  if ! aws cloudformation wait stack-delete-complete --stack-name "$GRN_AGENT_STACK_NAME" --region "$AWS_REGION"; then
+    STUCK=$(aws cloudformation describe-stack-resources \
+      --stack-name "$GRN_AGENT_STACK_NAME" \
+      --region "$AWS_REGION" \
+      --query "StackResources[?ResourceStatus=='DELETE_FAILED'].LogicalResourceId" \
+      --output text)
+    if [ -z "$STUCK" ] || [ "$STUCK" = "None" ]; then
+      echo "Could not delete $GRN_AGENT_STACK_NAME and no resource reports DELETE_FAILED." >&2
+      exit 1
+    fi
+    echo "Deleting $GRN_AGENT_STACK_NAME again, leaving out: $STUCK"
+    # shellcheck disable=SC2086 # one argument per logical id
+    aws cloudformation delete-stack --stack-name "$GRN_AGENT_STACK_NAME" --region "$AWS_REGION" --retain-resources $STUCK
+    aws cloudformation wait stack-delete-complete --stack-name "$GRN_AGENT_STACK_NAME" --region "$AWS_REGION"
+  fi
 fi
 
 # Each deploy publishes a new runtime version and the account caps how many
