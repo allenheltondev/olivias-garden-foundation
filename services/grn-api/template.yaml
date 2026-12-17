@@ -161,38 +161,6 @@ Resources:
               Filters:
                 - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"facts":{"S":[{"exists":true}]}}}}'
 
-  GuidanceDeliveryFailures:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: Inspect guidance publisher failures and redrive affected receipts within 30 days.
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref GuidanceEventPublisher
-      Statistic: Sum
-      Period: 60
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-
-  GuidanceDeliveryLag:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: Guidance stream delivery is at least five minutes behind.
-      Namespace: AWS/Lambda
-      MetricName: IteratorAge
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref GuidanceEventPublisher
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 1
-      Threshold: 300000
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-
   EventBus:
     Type: AWS::Events::EventBus
     Properties:
