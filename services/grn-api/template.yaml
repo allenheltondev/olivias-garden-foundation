@@ -53,7 +53,16 @@ Parameters:
       value derived from the account and environment. This is not a credential:
       with an AUTHORIZER key source API Gateway ignores any x-api-key a caller
       sends, so the only way onto a plan is to pass the authorizer.
+  DeployRoleName:
+    Type: String
+    Default: ""
+    Description: >
+      Name of the IAM role CI deploys this stack with. When set, the stack
+      grants that role the Lambda event source mapping permissions the
+      guidance publisher's stream trigger needs. Leave empty when the deploying
+      identity already has them.
 Conditions:
+  HasDeployRole: !Not [!Equals [!Ref DeployRoleName, ""]]
   DeployCustomDomain: !And
     - !Not [!Equals [!Ref DomainName, ""]]
     - !Not [!Equals [!Ref DomainHostedZoneId, ""]]
@@ -144,22 +153,53 @@ Resources:
           EVENT_BUS_NAME: !Ref EventBus
       Policies:
         - AWSLambdaBasicExecutionRole
+        - AWSLambdaDynamoDBExecutionRole
         - Version: '2012-10-17'
           Statement:
             - Effect: Allow
               Action: events:PutEvents
               Resource: !GetAtt EventBus.Arn
-      Events:
-        ReceiptInserted:
-          Type: DynamoDB
-          Properties:
-            Stream: !GetAtt GuidanceCoreTable.StreamArn
-            StartingPosition: TRIM_HORIZON
-            MaximumRetryAttempts: 5
-            BatchSize: 1
-            FilterCriteria:
-              Filters:
-                - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"facts":{"S":[{"exists":true}]}}}}'
+
+  # The deploy role may not manage event source mappings on its own, so the
+  # stack grants it that before creating the mapping (and removes it after the
+  # mapping on delete). The role is CI's, not an application role.
+  DeployRoleEventSourceMappingPolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: HasDeployRole
+    Properties:
+      RoleName: !Ref DeployRoleName
+      PolicyName: !Sub "${AWS::StackName}-event-source-mappings"
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - lambda:CreateEventSourceMapping
+              - lambda:GetEventSourceMapping
+              - lambda:UpdateEventSourceMapping
+              - lambda:DeleteEventSourceMapping
+              - lambda:ListEventSourceMappings
+              - lambda:TagResource
+              - lambda:UntagResource
+              - lambda:ListTags
+            Resource: '*'
+
+  # Declared directly (not as a SAM event) so it can wait for the deploy
+  # role policy above. Same logical id SAM generated, so existing stacks keep
+  # their mapping.
+  GuidanceEventPublisherReceiptInserted:
+    Type: AWS::Lambda::EventSourceMapping
+    Metadata:
+      DeployRolePolicy: !If [HasDeployRole, !Ref DeployRoleEventSourceMappingPolicy, '']
+    Properties:
+      FunctionName: !Ref GuidanceEventPublisher
+      EventSourceArn: !GetAtt GuidanceCoreTable.StreamArn
+      StartingPosition: TRIM_HORIZON
+      MaximumRetryAttempts: 5
+      BatchSize: 1
+      FilterCriteria:
+        Filters:
+          - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"facts":{"S":[{"exists":true}]}}}}'
 
   EventBus:
     Type: AWS::Events::EventBus

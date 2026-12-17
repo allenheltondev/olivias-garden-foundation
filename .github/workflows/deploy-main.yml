@@ -649,6 +649,10 @@ jobs:
           if [ -z "$DOMAIN_NAME" ]; then
             sed -i '/"DomainName="/d' samconfig.toml
           fi
+          # The stack grants the deploying role what it needs for the guidance
+          # stream trigger (assumed-role/<name>/<session> -> <name>).
+          DEPLOY_ROLE_NAME=$(aws sts get-caller-identity --query Arn --output text | cut -d/ -f2)
+          sed -i "s|^parameter_overrides = \[|parameter_overrides = [\n  \"DeployRoleName=${DEPLOY_ROLE_NAME}\",|" samconfig.toml
           echo "Generated samconfig.toml for CI"
 
       - name: Run database migrations
