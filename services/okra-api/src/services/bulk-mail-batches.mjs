@@ -340,11 +340,14 @@ async function sendReservation(requestId, batchId, target, now) {
           TableName: tableName(),
           Key: { requestId: keyOf(batchId) },
           UpdateExpression: 'SET #requestIds = list_append(#requestIds, :ids), #updatedAt = :now ADD #batchVersion :one',
-          ConditionExpression: '#batchStatus = :closingStatus AND size(#requestIds) < :target',
+          // Never twice: a member that left (cancelled and reopened) stays out of this batch.
+          ConditionExpression: '#batchStatus = :closingStatus AND size(#requestIds) < :target AND NOT contains(#requestIds, :requestId)',
           ExpressionAttributeNames: {
             '#requestIds': 'requestIds', '#updatedAt': 'updatedAt', '#batchVersion': 'batchVersion', '#batchStatus': 'batchStatus',
           },
-          ExpressionAttributeValues: { ':ids': [requestId], ':now': now, ':one': 1, ':closingStatus': 'closing', ':target': target },
+          ExpressionAttributeValues: {
+            ':ids': [requestId], ':requestId': requestId, ':now': now, ':one': 1, ':closingStatus': 'closing', ':target': target,
+          },
         },
       },
     ],
@@ -416,7 +419,9 @@ export async function closeBulkMailBatch(batchId, { count } = {}, { deadline = D
   const passedOver = {
     outsideUs: open.filter((r) => r.fulfillmentMethod === 'mail' && !r.bulkMailBatchId && !isDomesticMail(r)).length,
   };
-  const candidates = open.filter((r) => isDomesticMail(r) && !r.bulkMailBatchId).sort(oldestFirst);
+  // A request already on the list that left the batch (cancelled and reopened) does not rejoin it.
+  const listed = new Set(item.requestIds ?? []);
+  const candidates = open.filter((r) => isDomesticMail(r) && !r.bulkMailBatchId && !listed.has(r.id)).sort(oldestFirst);
 
   let members = (item.requestIds ?? []).length;
   const now = new Date().toISOString();
@@ -471,7 +476,7 @@ export async function getBulkMailBatch(batchId) {
   const tagged = await taggedRequests(batchId);
   const byId = new Map(tagged.map((r) => [r.id, r]));
   // Once closed, the frozen list is the batch; while closing, whatever is tagged so far.
-  const ids = batch.requestIds.length > 0 ? batch.requestIds : tagged.map((r) => r.id);
+  const ids = [...new Set(batch.requestIds.length > 0 ? batch.requestIds : tagged.map((r) => r.id))];
   const requests = ids.map((id) => byId.get(id)).filter(Boolean).sort(oldestFirst);
   const counts = { open: 0, handled: 0, cancelled: 0, waitlisted: 0, leftBatch: ids.length - requests.length };
   for (const r of requests) counts[r.requestStatus] = (counts[r.requestStatus] ?? 0) + 1;

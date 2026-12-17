@@ -539,4 +539,54 @@ describe('review fixes', () => {
     expect(await closeBulkMailBatch(batchB, {})).toMatchObject({ complete: true, batch: { requestIds: [id(3)], shortfall: 0 } });
     table.current.send = realSend;
   });
+
+  it('a member cancelled and reopened while its batch is closing never rejoins it, so no address is listed twice', async () => {
+    for (let n = 1; n <= 4; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    let ticks = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (ticks++ === 0 ? 0 : 2000));
+    expect(await closeBulkMailBatch(batchA, {}, { deadline: 1000 })).toMatchObject({ complete: false, assigned: 1 });
+    clock.mockRestore();
+
+    // Request 1 is taken out of the batch while it is still closing.
+    await call('POST', `/requests/${id(1)}/statuses`, { body: { status: 'cancelled' } });
+    await call('POST', `/requests/${id(1)}/statuses`, { body: { status: 'open' } });
+    expect(request(1).bulkMailBatchId).toBeUndefined();
+
+    const done = await closeBulkMailBatch(batchA, {});
+    expect(done.complete).toBe(true);
+    const ids = done.batch.requestIds;
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual([id(1), id(2)]);
+    expect(request(1).bulkMailBatchId).toBeUndefined();
+
+    const res = await call('GET', `/requests/bulk-mail/${batchA}/addresses`);
+    expect(res.body.rows.map((r: any) => r.recordId)).toEqual([id(2)]);
+    expect(res.body.excluded).toEqual([{ id: id(1), reason: 'left the batch (reopened)' }]);
+    const recordIds = res.body.csv.trim().split('\r\n').slice(1).map((line: string) => line.split(',')[1]);
+    expect(new Set(recordIds).size).toBe(recordIds.length);
+  });
+
+  it('the reservation itself refuses a request already on the list', async () => {
+    for (let n = 1; n <= 2; n += 1) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    await closeBulkMailBatch(batchA, {}, { deadline: 0 });
+    // Request 1 is on the list but untagged; a stale read offers it again.
+    table.current.store.get(`bulkmail#${batchA}`).requestIds = [id(1)];
+    const realSend = table.current.send;
+    let stale = true;
+    table.current.send = async (command: any) => {
+      const out = await realSend(command);
+      // The first batch read after the scan is stale too, so the candidate filter can't catch it.
+      if (stale && command._type === 'GetCommand' && command.input.Key.requestId === `bulkmail#${batchA}`) {
+        stale = false;
+        return { Item: { ...out.Item, requestIds: [] } };
+      }
+      return out;
+    };
+    const done = await closeBulkMailBatch(batchA, {});
+    table.current.send = realSend;
+    expect(done.batch.requestIds).toEqual([id(1), id(2)]);
+    expect(request(1).bulkMailBatchId).toBeUndefined();
+  });
 });
