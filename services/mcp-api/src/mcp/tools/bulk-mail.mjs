@@ -83,18 +83,25 @@ async function resolveBatch(backends, id, statuses, action) {
  * Full Name, First Name, Last Name, Address 1, Address 2, City, State, ZIP,
  * ZIP+4) with a file name to save it under, rows to fix, and notes for the shop.
  */
-async function exportAddresses(backends, id) {
-  const out = await backends.request('okra', { path: `/requests/bulk-mail/${id}/addresses` });
+const pageOffset = z.int().min(0).max(5000).optional().describe('Use next_offset from the previous page.');
+
+async function exportAddresses(backends, id, offset = 0) {
+  const out = await backends.request('okra', { path: `/requests/bulk-mail/${id}/addresses`, query: { offset } });
   return {
     batch: summary(out.batch),
     pieces: out.total,
-    filename: out.filename,
+    pagePieces: out.rows?.length,
+    next_offset: out.nextOffset ?? null,
+    ...(out.nextOffset != null || offset > 0 ? {
+      pageInstructions: 'Each CSV page has a header. Append data rows only. Continue with export_bulk_mail_addresses until next_offset is null.',
+    } : {}),
+    filename: out.nextOffset != null || offset ? out.filename.replace(/\.csv$/, '-offset-' + offset + '.csv') : out.filename,
     csv: out.csv,
     issues: out.issues ?? [],
     excluded: out.excluded ?? [],
     notes: out.notes ?? [],
     howToUse:
-      'Save csv as filename and give it to the mail shop. Each row is one piece, oldest request first; Record ID matches ' +
+      'Collect all pages and verify the combined piece count before sharing with the mail shop. Each row is one piece, oldest request first; Record ID matches ' +
       'it back to the request. ZIPs are text: if the file is opened and re-saved in a spreadsheet, keep the ZIP columns as text ' +
       'so leading zeros survive. The shop will still standardise (CASS), forward-update (NCOA) and presort the list. ' +
       'Rows in issues may need fixing first.'
@@ -209,12 +216,13 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       description:
         'One batch: its counts, and the requests set aside for it (oldest first) with where each stands ' +
         '(open = not yet marked sent; handled = sent; cancelled or leftBatch = dropped since it closed).',
-      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.') }),
+      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.'), offset: pageOffset }),
       annotations: READ
     },
-    guarded(async ({ batch_id }) => {
-      const out = await backends.request('okra', { path: `/requests/bulk-mail/${batch_id}`, query: { compact: 'true' } });
+    guarded(async ({ batch_id, offset }) => {
+      const out = await backends.request('okra', { path: `/requests/bulk-mail/${batch_id}`, query: { compact: 'true', offset } });
       return {
+        next_offset: out.nextOffset ?? null,
         batch: summary(out.batch),
         counts: out.counts,
         requests: (out.requests ?? []).map((q) => ({
@@ -348,10 +356,10 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       description:
         'The mail shop mailing list of a closed batch again (CSV file, oldest request first; see close_bulk_mail_batch). ' +
         'Requests cancelled or reopened since it closed are left out and listed in excluded.',
-      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.') }),
+      inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.'), offset: pageOffset }),
       annotations: READ
     },
-    guarded(async ({ batch_id }) => exportAddresses(backends, batch_id), logger),
+    guarded(async ({ batch_id, offset }) => exportAddresses(backends, batch_id, offset), logger),
     okra
   );
 
@@ -364,7 +372,9 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         'would (counts the packets, records the cost, and puts "seeds sent" pins on the map at city level where the requester ' +
         'may have one). Requests cancelled since the batch closed are skipped and listed. Safe to repeat: nothing is marked ' +
         'twice. A big batch may take more than one call: if complete is false, call again.',
-      inputSchema: z.object({ batch_id: batchId, mailing: z.object({
+      inputSchema: z.object({ batch_id: batchId,
+        record_missing_terms: z.boolean().optional().describe('Record missing terms only on an already started batch. No requests will be sent.'),
+        mailing: z.object({
         vendor: z.string(), induction: z.iso.date(), postage_class: z.string(), permit: z.string(),
         rate_mills: z.int().nonnegative().describe('Thousandths of a dollar per piece'),
         postage_cents: z.int().nonnegative(), service_cents: z.int().nonnegative(),
@@ -372,12 +382,20 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       }).optional().describe('Actual terms, frozen on the first send call.') }),
       annotations: WRITE
     },
-    guarded(async ({ batch_id, mailing }) => {
+    guarded(async ({ batch_id, mailing, record_missing_terms }) => {
       const id = await resolveBatch(backends, batch_id, ['ready', 'sending'], 'marked sent');
       if (!id) throw new ToolError('No batch is ready to mark sent. Close one first (close_bulk_mail_batch).');
       const started = now();
-      const detail = await backends.request('okra', { path: `/requests/bulk-mail/${id}`, query: { compact: 'true' } });
+      if (record_missing_terms) {
+        if (!mailing || !batch_id) throw new ToolError('Supply batch_id and mailing to record missing terms.');
+        const out = await backends.request('okra', { method: 'POST', path: '/requests/bulk-mail/' + id + '/sends',
+          body: { mailing, record_missing_terms } });
+        return { termsRecorded: true, batch: summary(out.batch) };
+      }
+      const detail = await backends.request('okra', { path: `/requests/bulk-mail/${id}`, query: { compact: 'true', pending: 'true' } });
       if (detail.batch.status === 'sent') {
+        if (mailing) await backends.request('okra', { method: 'POST', path: '/requests/bulk-mail/' + id + '/sends',
+          body: { mailing, finalize_only: true } });
         return { complete: true, note: 'This batch was already marked sent.', batch: summary(detail.batch) };
       }
       let pending = (detail.requests ?? []).filter((q) => q.requestStatus === 'open');
@@ -426,7 +444,7 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         pending = pending.filter((q) => !done.has(q.id));
       }
       // Nothing open is left to mark: complete the batch with a call that can mark nothing.
-      if (pending.length === 0 && !last?.complete && now() - started < WORK_BUDGET_MS) {
+      if (detail.nextOffset == null && pending.length === 0 && !last?.complete && now() - started < WORK_BUDGET_MS) {
         last = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/sends`, body: { mailing, finalize_only: true } });
       }
 
@@ -435,7 +453,7 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
         complete,
         batch: summary(last?.batch ?? detail.batch),
         markedNow: marked.length,
-        remaining: last?.remaining ?? pending.length,
+        remaining: last?.remaining ?? detail.counts?.open ?? pending.length,
         skipped,
         ...(leftBatch > 0 ? { leftBatch: { count: leftBatch, note: 'Reopened since the batch closed, so taken out of it; not marked.' } } : {}),
         ...(pinsMissing.length > 0

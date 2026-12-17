@@ -624,6 +624,23 @@ describe('mail house reconciliation', () => {
     expect((await post(path, { rows: [{ id: id(2), seq: 2, status: 'returned' }] })).statusCode).toBe(400);
   });
 
+  it('rejects conflicting retries and only fills missing terms on explicit request', async () => {
+    seed(1); seed(2);
+    await openBatch(batchA, { envelopes_prepared: 2 });
+    await post(batchA + '/close', {});
+    const path = batchA + '/sends';
+    await post(path, { request_ids: [id(1)] });
+    const terms = { ...mailing, nonprofit: false };
+    expect((await post(path, { mailing: terms })).statusCode).toBe(409);
+    expect((await post(path, { mailing: terms, record_missing_terms: true })).body.batch.mailing).toEqual(terms);
+    expect(request(2).requestStatus).toBeUndefined();
+    const conflict = { ...terms, service_cents: 300 };
+    expect((await post(path, { mailing: conflict })).statusCode).toBe(409);
+    expect((await post(path, { mailing: terms })).body.complete).toBe(true);
+    expect((await post(path, { mailing: conflict, record_missing_terms: true })).statusCode).toBe(409);
+    expect((await post(path, { mailing: terms })).body.alreadySent).toBe(true);
+  });
+
   it('uses progress totals, preserves the stocktake on replay and holds flagged requests open', async () => {
     seed(1); seed(2); seed(3);
     const stock = { revision: 1, envelopes: 1, cards: 2, sachets: 3 };
@@ -642,19 +659,58 @@ describe('mail house reconciliation', () => {
   });
 });
 
-it('exports 4400 frozen members and keeps the compact send payload below the Lambda limit', async () => {
-  const ids = Array.from({ length: 4400 }, (_, i) => id(i + 1));
-  for (let i = 1; i <= ids.length; i++) seed(i, { bulkMailBatchId: batchA, message: 'x'.repeat(1200) });
+it('resumes a real 4400-piece close with bounded transactions and no repeat scan', async () => {
+  for (let i = 1; i <= 4400; i++) seed(i);
+  await openBatch(batchA, { envelopes_prepared: 4400 });
+  let ticks = 0;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ticks++ * 100);
+  const partial = await closeBulkMailBatch(batchA, {}, { deadline: 500 });
+  clock.mockRestore();
+  expect(partial).toMatchObject({ complete: false, assigned: 450 });
+  const done = await closeBulkMailBatch(batchA, {}, { deadline: Infinity });
+  expect(done.batch.requestCount).toBe(4400);
+  expect(new Set(done.batch.requestIds).size).toBe(4400);
+  const log = table.current.log;
+  expect(log.filter((op: any) => op.type === 'ScanCommand')).toHaveLength(1);
+  const transactions = log.filter((op: any) => op.type === 'TransactWriteCommand');
+  expect(transactions).toHaveLength(49);
+  // Upper estimate for the transactional batch-item writes, allowing 4 KiB
+  // for metadata plus 40 bytes per UUID list entry.
+  let units = 0;
+  let assigned = 0;
+  for (const { input } of transactions) {
+    expect(input.TransactItems.length).toBeLessThanOrEqual(91);
+    assigned += input.TransactItems.length - 1;
+    units += 2 * Math.ceil((4096 + assigned * 40) / 1024);
+  }
+  expect(units).toBeLessThan(10000);
+}, 30000);
+
+it('pages long escaped multibyte fields for default, compact and CSV responses', async () => {
+  const ids = Array.from({ length: 5000 }, (_, i) => id(i + 1));
+  const long = '街"'.repeat(100);
+  for (let i = 1; i <= ids.length; i++) seed(i, {
+    bulkMailBatchId: batchA, name: long, message: 'x'.repeat(1200),
+    shippingAddress: { line1: long, line2: long, city: long.slice(0, 120), region: long.slice(0, 120),
+      postalCode: '1'.repeat(20), country: 'US' },
+  });
   table.current.store.set('bulkmail#' + batchA, {
     entityType: 'bulk_mail_batch', batchId: batchA, batchStatus: 'ready', requestIds: ids,
   });
   const path = '/requests/bulk-mail/' + batchA;
+  const detail = await call('GET', path);
   const compact = await call('GET', path, { query: { compact: 'true' } });
-  expect(compact.body.requests).toHaveLength(4400);
+  expect(detail.body.requests).toHaveLength(100);
   expect(compact.body.requests[0]).not.toHaveProperty('message');
   const exported = await call('GET', path + '/addresses');
-  expect(exported.body.total).toBe(4400);
-  for (const res of [compact, exported]) {
+  expect(exported.body.total).toBe(5000);
+  expect(exported.body.rows).toHaveLength(100);
+  for (const res of [detail, compact, exported]) {
+    expect(res.body.nextOffset).toBe(100);
     expect(Buffer.byteLength(JSON.stringify({ body: JSON.stringify(res.body) }))).toBeLessThan(6 * 1024 * 1024);
   }
+  const last = await call('GET', path + '/addresses', { query: { offset: '4900' } });
+  expect(last.body.rows[0].sequence).toBe(4901);
+  expect(last.body.nextOffset).toBeNull();
+  expect((await call('GET', path, { query: { offset: '-1' } })).statusCode).toBe(400);
 }, 30000);

@@ -5,6 +5,7 @@ import { parseMapLocation } from '../services/seed-shipment-pins.mjs';
 import { SeedRequestTransitionError } from '../services/seed-request-admin.mjs';
 import {
   mailOperations, saveMailSetting, importMailRows,
+  MAIL_PAGE_SIZE,
   BULK_MAIL_BATCH_STATUSES,
   MAX_BULK_MAIL_BATCH_SIZE,
   MAX_BULK_MAIL_COUNT,
@@ -78,6 +79,11 @@ function parseFields(specs) {
 
 function adminSub(ctx) {
   return ctx.event.requestContext?.authorizer?.sub ?? null;
+}
+
+function pageOffset(ctx) {
+  const value = ctx.event.queryStringParameters?.offset ?? '0';
+  return /^\d{1,4}$/.test(value) && Number(value) <= MAX_BULK_MAIL_BATCH_SIZE ? Number(value) : null;
 }
 
 function batchIdParam(ctx) {
@@ -195,7 +201,14 @@ export function registerBulkMailAdminRoutes(app) {
     const batchId = batchIdParam(ctx);
     if (!batchId) return errorResponse(404, 'NOT_FOUND', 'Bulk mail batch not found');
     return run('GET /admin/requests/bulk-mail/:id', { batchId }, async () => {
+      const offset = pageOffset(ctx);
+      if (offset === null) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Invalid offset');
       const detail = await getBulkMailBatch(batchId);
+      // Send retries should always see the next open members, even when
+      // earlier pages are entirely handled.
+      const all = ctx.event.queryStringParameters?.pending === 'true'
+        ? detail.requests.filter((q) => q.requestStatus === 'open') : detail.requests;
+      detail.requests = all.slice(offset, offset + MAIL_PAGE_SIZE);
       // Keep large batch reads within Lambda's synchronous response limit.
       if (ctx.event.queryStringParameters?.compact === 'true') {
         detail.requests = detail.requests.map((q) => ({
@@ -204,6 +217,15 @@ export function registerBulkMailAdminRoutes(app) {
           addressCheck: { status: q.addressCheck?.status }, addressQuality: q.addressQuality, mailResult: q.mailResult,
         }));
       }
+      // Bound even legacy records with large free-text or submission metadata.
+      let bytes = 0;
+      const limit = detail.requests.findIndex((q) => {
+        bytes += Buffer.byteLength(JSON.stringify(JSON.stringify(q)));
+        return bytes > 2 * 1024 * 1024;
+      });
+      if (limit > 0) detail.requests.length = limit;
+      const end = offset + detail.requests.length;
+      detail.nextOffset = end < all.length ? end : null;
       return detail;
     });
   });
@@ -258,7 +280,9 @@ export function registerBulkMailAdminRoutes(app) {
   app.get('/requests/bulk-mail/:id/addresses', async (ctx) => {
     const batchId = batchIdParam(ctx);
     if (!batchId) return errorResponse(404, 'NOT_FOUND', 'Bulk mail batch not found');
-    return run('GET /admin/requests/bulk-mail/:id/addresses', { batchId }, () => bulkMailBatchAddresses(batchId));
+    const offset = pageOffset(ctx);
+    if (offset === null) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Invalid offset');
+    return run('GET /admin/requests/bulk-mail/:id/addresses', { batchId }, () => bulkMailBatchAddresses(batchId, offset));
   });
 
   // The batch was mailed: mark its open requests done. Optional request_ids
@@ -272,6 +296,10 @@ export function registerBulkMailAdminRoutes(app) {
 
     if (body.finalize_only !== undefined && typeof body.finalize_only !== 'boolean') {
       return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'finalize_only must be true or false');
+    }
+    if (body.record_missing_terms !== undefined && (typeof body.record_missing_terms !== 'boolean'
+      || (body.record_missing_terms && (!body.mailing || body.request_ids || body.map_locations || body.finalize_only)))) {
+      return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Record missing terms separately with mailing only');
     }
     const terms = mailingSchema.optional().safeParse(body.mailing);
     if (!terms.success) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Invalid mailing terms');
@@ -305,7 +333,7 @@ export function registerBulkMailAdminRoutes(app) {
     const sub = adminSub(ctx);
     if (!sub) return errorResponse(403, 'FORBIDDEN', 'Admin user not found');
     return run('POST /admin/requests/bulk-mail/:id/sends', { batchId }, () =>
-      sendBulkMailBatch(batchId, sub, { requestIds, mapLocations, finalizeOnly, mailing: terms.data }, { deadline: Date.now() + WORK_BUDGET_MS }));
+      sendBulkMailBatch(batchId, sub, { requestIds, mapLocations, finalizeOnly, mailing: terms.data, recordMissing: body.record_missing_terms }, { deadline: Date.now() + WORK_BUDGET_MS }));
   });
 
   app.post('/requests/bulk-mail/:id/cancel', async (ctx) => {

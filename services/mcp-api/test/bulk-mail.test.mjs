@@ -312,3 +312,28 @@ it('resumes a large CSV at the first uncommitted row', async () => {
   assert.deepEqual(calls.map((rows) => rows.length), [50, 1]);
   assert.equal(calls[1][0].seq, 51);
 });
+
+it('passes through export cursors and validates explicit terms on sent retries', async () => {
+  const tools = new Map();
+  const calls = [];
+  const batch = { id: BATCH, status: 'sent' };
+  const backends = { request: async (_, opts) => {
+    calls.push(opts);
+    if (opts.path.endsWith('/addresses')) {
+      return { batch, rows: [{}], filename: 'list.csv', total: 201, nextOffset: 200 };
+    }
+    return { batch };
+  } };
+  registerBulkMailTools({ register(name, _, handler) { tools.set(name, handler); } }, { backends, logger: quiet });
+  const page = await tools.get('export_bulk_mail_addresses')({ batch_id: BATCH, offset: 100 });
+  assert.equal(calls[0].query.offset, 100);
+  assert.equal(page.structuredContent.next_offset, 200);
+  assert.equal(page.structuredContent.filename, 'list-offset-100.csv');
+  const send = tools.get('mark_bulk_mail_batch_sent');
+  const mailing = { vendor: 'Shop' };
+  await send({ batch_id: BATCH, mailing });
+  assert.equal(calls[1].query.pending, 'true');
+  assert.deepEqual(calls[2].body, { mailing, finalize_only: true });
+  await send({ batch_id: BATCH, mailing, record_missing_terms: true });
+  assert.deepEqual(calls[3].body, { mailing, record_missing_terms: true });
+});

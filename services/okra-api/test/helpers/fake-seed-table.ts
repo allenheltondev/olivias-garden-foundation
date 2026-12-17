@@ -87,8 +87,8 @@ function checkCondition(item: any, input: any): boolean {
   }
   if (':closingStatus' in vals) {
     // Bulk mail reservation, batch side: still closing, with room.
-    return item?.batchStatus === 'closing' && Array.isArray(item.requestIds) && item.requestIds.length < vals[':target']
-      && !item.requestIds.includes(vals[':requestId']);
+    return item?.batchStatus === 'closing' && Array.isArray(item.requestIds) && item.requestIds.length === vals[':members']
+      && item.targetCount === vals[':target'];
   }
   if (':untagBatchId' in vals) {
     return item?.bulkMailBatchId === vals[':untagBatchId'] && item.requestStatus !== vals[':handledStatus'];

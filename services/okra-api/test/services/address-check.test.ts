@@ -217,8 +217,27 @@ describe('checkSeedRequestAddress', () => {
     expect(send.mock.calls[0][0].input).toEqual({ TableName: 'seed-requests', Key: { requestId: 'r1' }, ConsistentRead: true });
     const update = send.mock.calls[1][0].input;
     expect(update.Key).toEqual({ requestId: 'r1' });
-    expect(update.ConditionExpression).toBe('attribute_exists(createdAt)');
+    expect(update.ConditionExpression).toBe('attribute_exists(createdAt) AND shippingAddress = :checkedAddress');
+    expect(update.ExpressionAttributeValues[':checkedAddress']).toEqual(austin);
     expect(update.ExpressionAttributeValues[':check']).toEqual(verdict);
+  });
+
+  it('discards a geocode if the mail house corrected the address during lookup', async () => {
+    const current = { createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
+    send.mockImplementation(async ({ input }) => {
+      if (!input.UpdateExpression) return { Item: structuredClone(current) };
+      expect(input.ExpressionAttributeValues[':checkedAddress']).toEqual(austin);
+      if (input.ConditionExpression.includes('shippingAddress = :checkedAddress')
+        && current.shippingAddress.line1 !== input.ExpressionAttributeValues[':checkedAddress'].line1) {
+        throw Object.assign(new Error(), { name: 'ConditionalCheckFailedException' });
+      }
+      throw new Error('stale verdict written');
+    });
+    geocode.mockImplementation(async () => {
+      current.shippingAddress = { ...austin, line1: '99 New Street' };
+      return geocodeResult();
+    });
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
   });
 
   it('skips in-person and missing requests without a lookup', async () => {

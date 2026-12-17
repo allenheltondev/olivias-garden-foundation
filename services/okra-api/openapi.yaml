@@ -995,6 +995,8 @@ paths:
       tags:
         - admin
       parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 5000 }, description: Resume at nextOffset. A null nextOffset indicates the final page. }
+        - { name: pending, in: query, schema: { type: boolean }, description: Only open members }
         - { name: compact, in: query, schema: { type: boolean }, description: Return only fields needed by the mailing tools }
         - name: id
           in: path
@@ -1180,7 +1182,7 @@ paths:
       operationId: getBulkMailBatchAddresses
       summary: The mailing list of a closed batch for a nonprofit mail shop
       description: >-
-        One row per piece, oldest request first. CSV (RFC 4180, CRLF) columns:
+        Up to 100 entries per page. Each CSV has a header and global sequence numbers. One row per piece, oldest request first. CSV (RFC 4180, CRLF) columns:
         Seq, Record ID, Full Name, First Name, Last Name, Address 1, Address 2,
         City, State (USPS two-letter code), ZIP, ZIP+4. Cells that a
         spreadsheet would read as a formula are prefixed with an apostrophe.
@@ -1192,6 +1194,7 @@ paths:
       tags:
         - admin
       parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 5000 }, description: Resume at nextOffset. A null nextOffset indicates the final page. }
         - name: id
           in: path
           required: true
@@ -1298,6 +1301,9 @@ paths:
                     postage_cents: { type: integer, minimum: 0 }
                     service_cents: { type: integer, minimum: 0 }
                     nonprofit: { type: boolean }
+                record_missing_terms:
+                  type: boolean
+                  description: Fill absent terms on a sending or sent batch without sending anything. Requires mailing. Conflicting terms return 409.
                 finalize_only:
                   type: boolean
       responses:
