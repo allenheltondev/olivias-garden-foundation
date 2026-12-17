@@ -183,8 +183,8 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `release_seed_waitlist` | `queues:write` | Move the oldest waitlisted requests into the open queue, through a named request (`through_id`, safe to retry) or the next `count`. |
 | `list_bulk_mail_batches` / `get_bulk_mail_batch` | `queues:read` | Batches of seed requests mailed together: packets and envelopes ready, the requests set aside and where each stands. See "Mailing seeds in bulk". |
 | `record_bulk_mail_progress` | `queues:write` | "I have 500 in seed packets", "300 in envelopes": sets (or adds to) the counts of the batch being prepared, starting one if none is. Marks nothing sent. |
-| `close_bulk_mail_batch` | `queues:write` | Done preparing: sets aside the oldest open mailed requests (as many as envelopes, else packets, or a `count`) and returns their addresses as CSV. They stay open. |
-| `export_bulk_mail_addresses` | `queues:read` | A closed batch's address CSV again. |
+| `close_bulk_mail_batch` | `queues:write` | Done preparing: sets aside the oldest open mailed US requests (as many as envelopes, else packets, or a `count`) and returns the mailing list as a CSV file for a nonprofit mail shop. They stay open. |
+| `export_bulk_mail_addresses` | `queues:read` | A closed batch's mailing list again. |
 | `mark_bulk_mail_batch_sent` | `queues:write` | The batch went in the mail: marks each request in it done, as `mark_seed_request_done` would (packet count, cost, city-level map pin). Safe to repeat. |
 | `cancel_bulk_mail_batch` | `queues:write` | Drop a batch not yet marked sent; its requests go back to the open queue. |
 | `add_seed_request_map_pin` | `queues:write` | Pin a done request that has none: one done before pins existed, or whose city could not be found. |
@@ -246,16 +246,30 @@ batches (okra API `/admin/requests/bulk-mail`,
    (it starts one the first time). Totals are set, so saying the same total
    twice changes nothing; "more" adds.
 2. **Close.** *"I'm done with this batch."* `close_bulk_mail_batch` sets aside
-   the oldest open mailed requests, as many as there are envelopes (else
-   packets, or a count you give), and returns their addresses oldest first as
-   CSV for labels. Requests already in another batch, in-person requests and
-   waitlisted ones are passed over. If there are fewer open requests than
-   envelopes, `shortfall` says so; `addressWarnings` lists addresses that failed
-   the address check. The requests are **still open**.
+   the oldest open mailed **US** requests, as many as there are envelopes (else
+   packets, or a count you give), and returns a mailing list to hand to a
+   nonprofit mail shop (see below). Requests already in another batch,
+   in-person and waitlisted requests, and addresses outside the US are passed
+   over (nonprofit bulk mail is domestic only; `passedOver.outsideUs` counts
+   the ones left open to mail one by one). If there are fewer open requests
+   than envelopes, `shortfall` says so. The requests are **still open**.
 3. **Sent.** *"Batch sent."* Only now does `mark_bulk_mail_batch_sent` mark each
    request in it done, through the same path as `mark_seed_request_done`:
    packet count, cost snapshot and a city-level map pin where the requester may
    have one. Requests cancelled since the batch closed are skipped and listed.
+
+The mailing list (`services/okra-api/src/services/mailing-list.mjs`) is a CSV
+file, with a suggested file name, in the shape mail shops import: one row per
+piece, oldest request first, with the columns `Seq, Record ID, Full Name,
+First Name, Last Name, Address 1, Address 2, City, State, ZIP, ZIP+4`. States
+are two-letter USPS codes ("Texas" becomes `TX`), the ZIP and ZIP+4 are
+separate text columns (leading zeros kept), lines end in CRLF, and `Record ID`
+matches the shop's output back to the request. First and last name are split
+from the one name field on a best-effort basis; Full Name is what was entered.
+`issues` lists rows the shop may need to fix (state or ZIP not recognised, or
+the address check failed), and `notes` warns when the batch is under the USPS
+Marketing Mail minimum of 200 pieces. The shop still CASS-certifies,
+NCOA-updates and presorts the list.
 
 A batch can be cancelled until it is marked sent; its requests go back to the
 open queue in their place. Reopening a request that was sent in a batch takes

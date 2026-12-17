@@ -66,21 +66,26 @@ async function resolveBatch(backends, id, statuses, action) {
   );
 }
 
-/** Mailing addresses whose check failed: worth a look before printing a label. */
-function addressWarnings(rows) {
-  return rows
-    .filter((r) => ['not_found', 'street_not_found', 'mismatch'].includes(r.addressCheck))
-    .map((r) => ({ request_id: r.request_id, name: r.name, city: r.city, state: r.state, addressCheck: r.addressCheck }));
-}
-
+/**
+ * The batch's mailing list for a nonprofit mail shop: CSV (Seq, Record ID,
+ * Full Name, First Name, Last Name, Address 1, Address 2, City, State, ZIP,
+ * ZIP+4) with a file name to save it under, rows to fix, and notes for the shop.
+ */
 async function exportAddresses(backends, id) {
   const out = await backends.request('okra', { path: `/requests/bulk-mail/${id}/addresses` });
   return {
     batch: summary(out.batch),
-    total: out.total,
+    pieces: out.total,
+    filename: out.filename,
     csv: out.csv,
+    issues: out.issues ?? [],
     excluded: out.excluded ?? [],
-    addressWarnings: addressWarnings(out.rows ?? [])
+    notes: out.notes ?? [],
+    howToUse:
+      'Save csv as filename and give it to the mail shop. Each row is one piece, oldest request first; Record ID matches ' +
+      'it back to the request. ZIPs are text: if the file is opened and re-saved in a spreadsheet, keep the ZIP columns as text ' +
+      'so leading zeros survive. The shop will still standardise (CASS), forward-update (NCOA) and presort the list. ' +
+      'Rows in issues may need fixing first.'
   };
 }
 
@@ -201,12 +206,14 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
     {
       title: 'Close a bulk mail batch and export its addresses',
       description:
-        'The operator is done preparing a batch: set aside the oldest open mailed seed requests for it, as many as ' +
-        'the envelopes stuffed (else the packets, or pass count), and return their mailing addresses, oldest first, as CSV ' +
-        '(name, address lines, city, state, postal code, country, request id) for labels. The requests stay open: ' +
+        'The operator is done preparing a batch: set aside the oldest open mailed US seed requests for it, as many as ' +
+        'the envelopes stuffed (else the packets, or pass count), and return the mailing list a nonprofit mail shop imports: ' +
+        'a CSV file (filename + csv; one row per piece, oldest first: Seq, Record ID, Full Name, First Name, Last Name, ' +
+        'Address 1, Address 2, City, State, ZIP, ZIP+4). Give the operator the file. Only US addresses are taken (nonprofit ' +
+        'bulk mail is domestic only); passedOver.outsideUs counts requests left open to mail one by one. The requests stay open: ' +
         'they are marked done only by mark_bulk_mail_batch_sent. shortfall says if there were fewer open requests than ' +
-        'envelopes; addressWarnings lists addresses that failed the address check. Safe to call again: a closed batch ' +
-        'just exports its list again. If complete is false, call again to finish.',
+        'envelopes; issues lists rows the shop may need fixed; notes has advice for the shop (e.g. under the 200-piece ' +
+        'minimum). Safe to call again: a closed batch just exports its list again. If complete is false, call again to finish.',
       inputSchema: z.object({
         batch_id: batchId,
         count: z.number().int().min(1).max(1000).optional()
@@ -234,6 +241,7 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
       return {
         complete: true,
         ...(out.alreadyClosed ? { note: 'This batch was already closed; here is its list again.' } : {}),
+        ...(out.passedOver ? { passedOver: out.passedOver } : {}),
         ...await exportAddresses(backends, id)
       };
     }, logger),
@@ -245,8 +253,8 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
     {
       title: 'Export a bulk mail batch\'s addresses',
       description:
-        'The mailing list of a closed batch again, oldest request first, as CSV. Requests cancelled or reopened ' +
-        'since it closed are left out and listed in excluded.',
+        'The mail shop mailing list of a closed batch again (CSV file, oldest request first; see close_bulk_mail_batch). ' +
+        'Requests cancelled or reopened since it closed are left out and listed in excluded.',
       inputSchema: z.object({ batch_id: z.uuid().describe('The batch id.') }),
       annotations: READ
     },

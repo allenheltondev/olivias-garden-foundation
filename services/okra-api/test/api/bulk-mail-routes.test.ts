@@ -204,19 +204,37 @@ describe('closing a batch', () => {
     expect(done).toMatchObject({ complete: true, batch: { status: 'ready', requestIds: [id(1), id(2), id(3), id(4)] } });
   });
 
-  it('exports the addresses oldest first as CSV, defusing spreadsheet formulas', async () => {
-    seed(1, { name: '=HYPERLINK("http://x")', shippingAddress: { line1: '1 Main St, Apt 2', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' } });
+  it('takes only US addresses, leaving Canadian requests open to mail on their own', async () => {
+    seed(1, { shippingAddress: { line1: '1 Rue Main', city: 'Ottawa', region: 'ON', postalCode: 'K1A 0B1', country: 'CA' } });
     await openBatch(batchA, { envelopes_prepared: 2 });
+    const res = await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+    expect(res.body.batch.requestIds).toEqual([id(2), id(3)]);
+    expect(res.body.passedOver).toEqual({ outsideUs: 1 });
+    expect(request(1).bulkMailBatchId).toBeUndefined();
+  });
+
+  it('exports a mail shop list: oldest first, USPS states, split ZIPs, CRLF CSV, formulas defused', async () => {
+    seed(1, { name: '=HYPERLINK("http://x")', shippingAddress: { line1: '1 Main St', line2: 'Apt 2, Rear', city: 'Austin', region: 'Texas', postalCode: '78701-1234', country: 'US' } });
+    seed(2, { name: 'Ana  María de la Cruz Jr.', shippingAddress: { line1: '2 Elm St', city: 'Boston', region: 'ma', postalCode: '02108', country: 'US' }, addressCheck: { status: 'not_found' } });
+    await openBatch(batchA, { label: 'December run!', envelopes_prepared: 2 });
     await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
 
     const res = await call('GET', `/requests/bulk-mail/${batchA}/addresses`);
     expect(res.statusCode).toBe(200);
     expect(res.body.total).toBe(2);
-    expect(res.body.rows.map((r: any) => r.request_id)).toEqual([id(1), id(2)]);
-    const lines = res.body.csv.split('\n');
-    expect(lines[0]).toBe('name,address_line1,address_line2,city,state,postal_code,country,request_id,requested_at');
-    expect(lines[1]).toBe(`"'=HYPERLINK(""http://x"")","1 Main St, Apt 2",,Austin,TX,78701,US,${id(1)},2026-12-01T15:00:00.000Z`);
-    expect(lines[2]).toBe(`Requester 2,2 Main St,,Austin,TX,78701,US,${id(2)},2026-12-02T15:00:00.000Z`);
+    expect(res.body.filename).toMatch(/^bulk-mail-\d{4}-\d{2}-\d{2}-december-run-2-pieces\.csv$/);
+    expect(res.body.rows[1]).toMatchObject({
+      sequence: 2, recordId: id(2), fullName: 'Ana María de la Cruz Jr.', firstName: 'Ana', lastName: 'Cruz Jr.',
+      state: 'MA', zip5: '02108', zip4: '',
+    });
+    expect(res.body.issues).toEqual([{ recordId: id(2), name: 'Ana María de la Cruz Jr.', sequence: 2, issues: ['address check: not_found'] }]);
+    expect(res.body.notes[0]).toMatch(/under the USPS Marketing Mail minimum of 200/);
+
+    const lines = res.body.csv.split('\r\n');
+    expect(lines[0]).toBe('Seq,Record ID,Full Name,First Name,Last Name,Address 1,Address 2,City,State,ZIP,ZIP+4');
+    expect(lines[1]).toBe(`1,${id(1)},"'=HYPERLINK(""http://x"")","'=HYPERLINK(""http://x"")",,1 Main St,"Apt 2, Rear",Austin,TX,78701,1234`);
+    expect(lines[2]).toBe(`2,${id(2)},Ana María de la Cruz Jr.,Ana,Cruz Jr.,2 Elm St,,Boston,MA,02108,`);
+    expect(lines[3]).toBe('');
   });
 
   it('cancelling a ready batch frees its requests for the next one', async () => {

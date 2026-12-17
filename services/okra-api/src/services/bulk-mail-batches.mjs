@@ -9,6 +9,7 @@ import {
   scanAll,
   toQueueItem,
 } from './seed-request-admin.mjs';
+import { MARKETING_MAIL_MIN_PIECES, isDomesticMail, mailingListCsv, mailingRow } from './mailing-list.mjs';
 
 /**
  * Bulk mail batches: sending open mailed seed requests in partial batches.
@@ -309,10 +310,14 @@ export function defaultCloseCount(item) {
 }
 
 /**
- * Close a batch: set aside the oldest open mailed requests, `count` of them
+ * Close a batch: set aside the oldest open mailed US requests, `count` of them
  * (default: envelopes, else packets), and freeze the list. Stops at
  * `deadline` with `complete: false`; call again to carry on. Closing a batch
  * that is already ready (or later) returns it as it is.
+ *
+ * Only US addresses are taken: nonprofit bulk mail is domestic only. Other
+ * mailed requests (Canada) stay open, to be sent one by one, and are counted
+ * in `passedOver.outsideUs`.
  */
 export async function closeBulkMailBatch(batchId, { count } = {}, { deadline = Date.now() + 6000 } = {}) {
   let item = await requireBatchItem(batchId);
@@ -343,8 +348,11 @@ export async function closeBulkMailBatch(batchId, { count } = {}, { deadline = D
   const open = await listSeedRequests('open');
   const taken = open.filter((r) => r.bulkMailBatchId === batchId);
   const candidates = open
-    .filter((r) => r.fulfillmentMethod === 'mail' && !r.bulkMailBatchId)
+    .filter((r) => isDomesticMail(r) && !r.bulkMailBatchId)
     .sort(oldestFirst);
+  const passedOver = {
+    outsideUs: open.filter((r) => r.fulfillmentMethod === 'mail' && !r.bulkMailBatchId && !isDomesticMail(r)).length,
+  };
 
   const newlyTagged = [];
   const now = new Date().toISOString();
@@ -356,6 +364,7 @@ export async function closeBulkMailBatch(batchId, { count } = {}, { deadline = D
         complete: false,
         assigned: taken.length + newlyTagged.length,
         target,
+        passedOver,
         batch: toBatch(item),
       };
     }
@@ -380,8 +389,8 @@ export async function closeBulkMailBatch(batchId, { count } = {}, { deadline = D
     return { complete: true, alreadyClosed: true, batch: toBatch(latest) };
   }
 
-  log('info', 'Bulk mail batch ready', { batchId, requestCount: members.length, target, shortfall });
-  return { complete: true, alreadyClosed: false, batch: toBatch(updated) };
+  log('info', 'Bulk mail batch ready', { batchId, requestCount: members.length, target, shortfall, outsideUs: passedOver.outsideUs });
+  return { complete: true, alreadyClosed: false, passedOver, batch: toBatch(updated) };
 }
 
 /** A batch, with the requests set aside for it (oldest first) and how many are in each status. */
@@ -398,19 +407,12 @@ export async function getBulkMailBatch(batchId) {
   return { batch, counts, requests };
 }
 
-const CSV_COLUMNS = ['name', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'request_id', 'requested_at'];
-
-function csvCell(value) {
-  const text = value === null || value === undefined ? '' : String(value);
-  // Quote anything a spreadsheet could misread; neutralise formula starts.
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\n\r]/.test(safe) || safe !== text ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
 /**
- * The mailing list for a closed batch, oldest request first, as rows and as
- * CSV. Requests cancelled or reopened since it closed are left out and listed
- * in `excluded`.
+ * The mailing list for a closed batch, oldest request first, in the format a
+ * nonprofit mail shop imports (mailing-list.mjs): rows, CSV, a file name and
+ * notes for the shop. Requests cancelled or reopened since it closed, and any
+ * address outside the US, are left out and listed in `excluded`; rows the
+ * shop may need to fix are listed in `issues`.
  */
 export async function bulkMailBatchAddresses(batchId) {
   const { batch, requests } = await getBulkMailBatch(batchId);
@@ -420,27 +422,39 @@ export async function bulkMailBatchAddresses(batchId) {
   const present = new Set(requests.map((r) => r.id));
   const excluded = batch.requestIds.filter((id) => !present.has(id)).map((id) => ({ id, reason: 'left the batch (reopened)' }));
   const rows = [];
+  const issues = [];
   for (const r of requests) {
     if (!['open', 'handled'].includes(r.requestStatus)) {
       excluded.push({ id: r.id, name: r.name, reason: `request is ${r.requestStatus}` });
       continue;
     }
-    const a = r.shippingAddress ?? {};
-    rows.push({
-      name: r.name ?? '',
-      address_line1: a.line1 ?? '',
-      address_line2: a.line2 ?? '',
-      city: a.city ?? '',
-      state: a.region ?? '',
-      postal_code: a.postalCode ?? '',
-      country: a.country ?? '',
-      request_id: r.id,
-      requested_at: r.createdAt ?? '',
-      addressCheck: r.addressCheck?.status ?? null,
-    });
+    if (!isDomesticMail(r)) {
+      excluded.push({ id: r.id, name: r.name, reason: 'not a US address: nonprofit bulk mail is domestic only; mail it on its own' });
+      continue;
+    }
+    const { row, issues: rowIssues } = mailingRow(r, rows.length + 1);
+    rows.push(row);
+    if (rowIssues.length > 0) issues.push({ recordId: r.id, name: row.fullName, sequence: row.sequence, issues: rowIssues });
   }
-  const csv = [CSV_COLUMNS.join(','), ...rows.map((row) => CSV_COLUMNS.map((c) => csvCell(row[c])).join(','))].join('\n');
-  return { batch, total: rows.length, rows, excluded, csv };
+  const day = (batch.readyAt ?? new Date().toISOString()).slice(0, 10);
+  const slug = String(batch.label ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const notes = [];
+  if (rows.length < MARKETING_MAIL_MIN_PIECES) {
+    notes.push(
+      `${rows.length} pieces is under the USPS Marketing Mail minimum of ${MARKETING_MAIL_MIN_PIECES} pieces (or 50 lb) per mailing; ` +
+      'ask the shop whether to combine it with another batch or send it First-Class.'
+    );
+  }
+  return {
+    batch,
+    total: rows.length,
+    filename: `bulk-mail-${day}${slug ? `-${slug}` : ''}-${rows.length}-pieces.csv`,
+    rows,
+    issues,
+    excluded,
+    notes,
+    csv: mailingListCsv(rows),
+  };
 }
 
 /**

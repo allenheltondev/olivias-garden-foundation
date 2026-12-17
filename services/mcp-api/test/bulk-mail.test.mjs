@@ -55,13 +55,14 @@ function fakeOkra(state) {
       batch.status = 'ready';
       batch.requestIds = state.requests.slice(0, batch.envelopesPrepared).map((q) => q.id);
       batch.requestCount = batch.requestIds.length;
-      return ok({ complete: true, alreadyClosed: false, batch });
+      return ok({ complete: true, alreadyClosed: false, passedOver: { outsideUs: 2 }, batch });
     }
     if (parts[3] === 'addresses') {
       const rows = batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)).map((q) => ({
         name: q.name, city: q.shippingAddress.city, state: 'TX', request_id: q.id, addressCheck: q.addressCheck?.status ?? null
       }));
-      return ok({ batch, total: rows.length, rows, excluded: [], csv: `name\n${rows.map((x) => x.name).join('\n')}` });
+      const issues = rows.filter((x) => x.addressCheck).map((x) => ({ recordId: x.request_id, issues: [`address check: ${x.addressCheck}`] }));
+      return ok({ batch, total: rows.length, filename: 'bulk-mail-2026-12-16-3-pieces.csv', rows, issues, excluded: [], notes: ['under 200'], csv: `name\n${rows.map((x) => x.name).join('\n')}` });
     }
     if (event.httpMethod === 'GET' && parts.length === 3) {
       return ok({ batch, counts: {}, requests: batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)) });
@@ -147,9 +148,13 @@ describe('bulk mail tools', () => {
     const out = await t.call('close_bulk_mail_batch', {});
     assert.equal(out.complete, true);
     assert.equal(t.state.closeCalls, 2);
-    assert.equal(out.total, 3);
+    assert.equal(out.pieces, 3);
+    assert.equal(out.filename, 'bulk-mail-2026-12-16-3-pieces.csv');
     assert.equal(out.csv, 'name\nPerson 1\nPerson 2\nPerson 3');
-    assert.deepEqual(out.addressWarnings.map((w) => w.request_id), [uuidFor(2)]);
+    assert.deepEqual(out.issues.map((w) => w.recordId), [uuidFor(2)]);
+    assert.deepEqual(out.passedOver, { outsideUs: 2 });
+    assert.deepEqual(out.notes, ['under 200']);
+    assert.match(out.howToUse, /mail shop/);
     // Closing marks nothing done.
     assert.equal(t.state.sends.length, 0);
     assert.ok(t.state.requests.every((q) => q.requestStatus === 'open'));
