@@ -760,10 +760,9 @@ const testNewsletterListAndDetail = withNewsletterEnv(async () => {
       return jsonReply(200, {
         subscribers: [
           { email: 'old@example.com', addedAt: '2026-01-01T00:00:00Z', engagementCount: 4 },
-          { email: 'new@example.com', addedAt: '2026-12-01T00:00:00Z', suspectedBot: true },
-          { firstName: 'No email' }
+          { email: 'new@example.com', addedAt: '2026-12-01T00:00:00Z', suspectedBot: true }
         ],
-        total: 3
+        total: 2
       });
     }
     return jsonReply(404, { message: 'Subscriber not found' });
@@ -1009,6 +1008,74 @@ const testNewsletterRejectsUnexpectedShapes = withNewsletterEnv(async () => {
   await assert.rejects(() => overviewWith({ count: {}, growth: {}, engagement: {} }), /Newsletter service request failed/);
 });
 
+const testNewsletterRejectsMalformedRowsAndScopes404 = withNewsletterEnv(async () => {
+  const unexpected = /Newsletter service request failed \(unexpected response\)/;
+  const reply = (body) => async () => jsonReply(200, body);
+
+  // A nonempty array of malformed rows is an error, never an empty list.
+  for (const subscribers of [[{}], [{ email: '' }], [{ email: 'a@example.com' }, { firstName: 'No email' }], [null], ['a@example.com']]) {
+    await assert.rejects(() => listNewsletterSubscribers(adminEvent, { fetchImpl: reply({ subscribers }) }), unexpected);
+  }
+
+  const overviewWith = (bodies) => getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => {
+      if (url.includes('/subscribers/count')) return jsonReply(200, bodies.count ?? { totalSubscribers: 5 });
+      if (url.includes('/subscribers/trends')) return jsonReply(200, bodies.growth ?? { points: [{ issueNumber: 3, subscribers: 5 }] });
+      if (url.includes('/issues/trends')) return jsonReply(200, bodies.engagement ?? { issues: [{ id: '3', metrics: {} }], aggregates: {} });
+      if (url.includes('/subscribers/health')) return jsonReply(200, bodies.health ?? { bootstrap: true });
+      throw new Error(`unexpected url ${url}`);
+    }
+  });
+
+  for (const points of [[{}], [{ issueNumber: 3 }], [{ issueNumber: '3', subscribers: 5 }], [{ issueNumber: 3, subscribers: null }]]) {
+    const result = await overviewWith({ growth: { points } });
+    assert.equal(result.growth, null);
+    assert.ok(result.unavailable.includes('growth'), JSON.stringify(points));
+  }
+
+  for (const issues of [[{}], [{ id: 3, metrics: {} }], [{ id: 'abc', metrics: {} }], [{ id: '3' }]]) {
+    const result = await overviewWith({ engagement: { issues, aggregates: {} } });
+    assert.equal(result.engagement, null);
+    assert.ok(result.unavailable.includes('engagement'), JSON.stringify(issues));
+  }
+
+  // Counts must be real numbers, not strings or nulls that coerce.
+  for (const count of [{ totalSubscribers: '5' }, { totalSubscribers: null }, { totalSubscribers: -1 }, { totalSubscribers: 2.5 }]) {
+    const result = await overviewWith({ count });
+    assert.equal(result.totalSubscribers, null);
+    assert.deepEqual(result.unavailable, ['totalSubscribers'], JSON.stringify(count));
+  }
+
+  const cohort = { count: 1, percentage: 50 };
+  for (const cohorts of [
+    { highlyEngaged: cohort, occasional: cohort, dormant: { count: '0', percentage: 0 }, total: 2 },
+    { highlyEngaged: cohort, occasional: cohort, dormant: { count: 0 }, total: 2 },
+    { highlyEngaged: cohort, occasional: cohort, dormant: { count: 0, percentage: 0 } }
+  ]) {
+    const result = await overviewWith({ health: { cohorts } });
+    assert.equal(result.health, null);
+    assert.deepEqual(result.unavailable, ['health'], JSON.stringify(cohorts));
+  }
+
+  // Valid nonempty rows still normalize.
+  const valid = await overviewWith({});
+  assert.deepEqual(valid.unavailable, []);
+  assert.equal(valid.engagement.issues[0].issueNumber, 3);
+
+  // A 404 means "no such subscriber" only on the detail lookup.
+  const notFound = async () => jsonReply(404, { message: 'Not Found' });
+  await assert.rejects(() => getNewsletterSubscriber(adminEvent, 'a@example.com', { fetchImpl: notFound }), /Newsletter subscriber not found/);
+  await assert.rejects(
+    () => listNewsletterSubscribers(adminEvent, { fetchImpl: notFound }),
+    (error) => error.message === 'Newsletter service request failed (404)' && error.status === 502
+  );
+  assert.equal(mapApiError(new Error('Newsletter service request failed (404)'), 'c-1').statusCode, 502);
+  const overview404 = await getNewsletterOverview(adminEvent, {
+    fetchImpl: async (url) => (url.includes('/subscribers/count') ? jsonReply(200, { totalSubscribers: 5 }) : notFound())
+  });
+  assert.deepEqual(overview404.unavailable, ['growth', 'engagement', 'health']);
+});
+
 await testAuthorizer();
 testNewsletterNormalizers();
 await testNewsletterRequiresAdminAndConfig();
@@ -1017,6 +1084,7 @@ await testNewsletterOverview();
 await testNewsletterDeadlinesAndSanitizedErrors();
 await testNewsletterRoutesAreNotCached();
 await testNewsletterRejectsUnexpectedShapes();
+await testNewsletterRejectsMalformedRowsAndScopes404();
 testSiteAnnouncementValidation();
 await testSaveSiteAnnouncementRequiresAdmin();
 testImpactHelpers();

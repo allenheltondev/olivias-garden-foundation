@@ -78,7 +78,13 @@ async function withDeadline(work, timeoutMs, controller) {
   }
 }
 
-async function newsletterGet(path, { correlationId, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+// `notFoundError` is only passed by the subscriber detail lookup, where a 404
+// means "no such subscriber". Anywhere else a 404 means the route or base URL
+// is wrong, which is an upstream failure like any other status.
+async function newsletterGet(
+  path,
+  { correlationId, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, notFoundError = null } = {}
+) {
   const { baseUrl, apiKey } = getConfig();
   const controller = new AbortController();
 
@@ -98,8 +104,8 @@ async function newsletterGet(path, { correlationId, fetchImpl = fetch, timeoutMs
       throw upstreamFailure('network error');
     }
 
-    if (response.status === 404) {
-      throw new NewsletterUpstreamError('Newsletter subscriber not found', 404);
+    if (response.status === 404 && notFoundError) {
+      throw notFoundError;
     }
 
     if (!response.ok) {
@@ -134,21 +140,31 @@ function expectShape(valid) {
   };
 }
 
-const isCohort = (value) => isObject(value) && Number.isFinite(Number(value.count));
+// Rows are checked too: a nonempty array of malformed rows would otherwise be
+// filtered down to nothing during normalization and read as empty.
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+const isWholeNumber = (value) => Number.isInteger(value) && value >= 0;
+const isEmail = (value) => typeof value === 'string' && value.trim() !== '';
+const isIssueId = (value) => typeof value === 'string' && /^\d+$/.test(value);
+const isCohort = (value) => isObject(value) && isWholeNumber(value.count) && isNumber(value.percentage);
+const everyRow = (rows, valid) => Array.isArray(rows) && rows.every(valid);
 
-export const expectSubscriberList = expectShape((p) => isObject(p) && Array.isArray(p.subscribers));
-export const expectSubscriberDetail = expectShape((p) => isObject(p) && typeof p.email === 'string' && p.email.trim() !== '');
-export const expectSubscriberCount = expectShape(
-  (p) => isObject(p) && p.totalSubscribers !== null && p.totalSubscribers !== '' && Number.isFinite(Number(p.totalSubscribers))
-);
-export const expectGrowth = expectShape((p) => isObject(p) && Array.isArray(p.points));
-export const expectEngagement = expectShape((p) => isObject(p) && Array.isArray(p.issues));
+const isSubscriberRow = (row) => isObject(row) && isEmail(row.email);
+const isGrowthPoint = (row) => isObject(row) && isWholeNumber(row.issueNumber) && isWholeNumber(row.subscribers);
+const isIssueRow = (row) => isObject(row) && isIssueId(row.id) && isObject(row.metrics);
+
+export const expectSubscriberList = expectShape((p) => isObject(p) && everyRow(p.subscribers, isSubscriberRow));
+export const expectSubscriberDetail = expectShape((p) => isSubscriberRow(p));
+export const expectSubscriberCount = expectShape((p) => isObject(p) && isWholeNumber(p.totalSubscribers));
+export const expectGrowth = expectShape((p) => isObject(p) && everyRow(p.points, isGrowthPoint));
+export const expectEngagement = expectShape((p) => isObject(p) && everyRow(p.issues, isIssueRow));
 export const expectHealth = expectShape(
   (p) => isObject(p) && (p.bootstrap === true || (
     isObject(p.cohorts)
     && isCohort(p.cohorts.highlyEngaged)
     && isCohort(p.cohorts.occasional)
     && isCohort(p.cohorts.dormant)
+    && isWholeNumber(p.cohorts.total)
   ))
 );
 
@@ -218,7 +234,10 @@ export async function getNewsletterSubscriber(event, email, options = {}) {
   if (!EMAIL_PATTERN.test(normalized)) {
     throw new Error('email must be a valid email address');
   }
-  const payload = await newsletterGet(`/subscribers/${encodeURIComponent(normalized)}`, options);
+  const payload = await newsletterGet(`/subscribers/${encodeURIComponent(normalized)}`, {
+    ...options,
+    notFoundError: new NewsletterUpstreamError('Newsletter subscriber not found', 404)
+  });
   return normalizeSubscriberDetail(expectSubscriberDetail(payload));
 }
 
