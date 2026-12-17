@@ -1,0 +1,34 @@
+$kind: http-request
+name: Create Crop-Linked Care Reminder
+description: Link a care reminder to one of the grower's own crops.
+method: POST
+url: '{{baseUrl}}/reminders'
+order: 7100
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Water basil",
+      "reminderType": "watering",
+      "cadenceDays": 2,
+      "startDate": "2026-07-02",
+      "timezone": "UTC",
+      "growerCropId": "{{careCropId}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test("Reminder carries the explicit crop association", function () {
+          const reminder = pm.response.json();
+          pm.expect(reminder).to.have.property("growerCropId", pm.collectionVariables.get("careCropId"));
+          pm.collectionVariables.set("careReminderId", reminder.id);
+      });

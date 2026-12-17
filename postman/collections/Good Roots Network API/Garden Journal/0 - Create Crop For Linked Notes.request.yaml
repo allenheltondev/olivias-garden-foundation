@@ -1,0 +1,32 @@
+$kind: http-request
+name: Create Crop For Crop-Linked Journal
+description: Create a private user-defined crop that crop-linked notes can reference.
+method: POST
+url: '{{baseUrl}}/crops'
+order: 500
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "crop_name": "Journal contract okra",
+      "status": "growing",
+      "visibility": "private",
+      "surplus_enabled": false
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test("Crop is captured for crop-linked journal checks", function () {
+          const crop = pm.response.json();
+          pm.expect(crop).to.have.property("id");
+          pm.collectionVariables.set("journalCropId", crop.id);
+      });

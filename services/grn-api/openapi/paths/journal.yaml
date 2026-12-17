@@ -31,6 +31,12 @@
   post:
     tags: [Journal, Idempotent]
     summary: Add a journal note
+    description: |
+      Saves a private note, optionally with a photo. Pass `growerCropId` to
+      link the note to one of your own crops so it appears in that crop's
+      history; omit it for a garden-wide note. Linking a crop you do not own
+      is a 400. Retrying with the same `Idempotency-Key` but a different
+      `growerCropId` is a 409.
     operationId: createJournalNote
     parameters:
       - in: header
@@ -58,6 +64,8 @@
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
       '401':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '409':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
       '500':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
 
@@ -72,6 +80,9 @@
   delete:
     tags: [Journal]
     summary: Delete a journal note
+    description: |
+      Removes the note and its photo from the garden journal and from any
+      crop history it was linked to.
     operationId: deleteJournalNote
     responses:
       '204':
@@ -107,6 +118,43 @@
       '400':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
       '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '500':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+
+/crops/{cropLibraryId}/journal:
+  parameters:
+    - in: path
+      name: cropLibraryId
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    tags: [Journal, Idempotent]
+    summary: Read one crop's history
+    description: |
+      Returns the private history of one of your crops across all seasons,
+      newest first: when it was added or planted, its harvests, care reminder
+      completions recorded against it, and journal notes and photos linked to
+      it. Only records explicitly linked to the crop are included; nothing is
+      matched by name, and garden-wide notes are left out. Each source returns
+      at most its 200 most recent records. When a crop is deleted, its linked
+      notes, photos, reminders and completions are unlinked and stay in the
+      garden-wide journal.
+    operationId: getCropJournal
+    responses:
+      '200':
+        description: The crop's history
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/journal.yaml#/CropJournalResponse'
+      '400':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '404':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
       '500':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'

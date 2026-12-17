@@ -1,0 +1,28 @@
+$kind: http-request
+name: Reject Reminder With Invalid Crop Id
+description: A reminder crop link must be a UUID, not a crop name.
+method: POST
+url: '{{baseUrl}}/reminders'
+order: 7300
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Water basil",
+      "reminderType": "watering",
+      "cadenceDays": 2,
+      "startDate": "2026-07-02",
+      "growerCropId": "basil"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });

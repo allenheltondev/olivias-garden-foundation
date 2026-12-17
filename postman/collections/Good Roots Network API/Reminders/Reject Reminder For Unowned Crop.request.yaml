@@ -1,0 +1,31 @@
+$kind: http-request
+name: Reject Reminder For Unowned Crop
+description: A reminder cannot be linked to a crop outside the caller's library.
+method: POST
+url: '{{baseUrl}}/reminders'
+order: 7200
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Water someone else's basil",
+      "reminderType": "watering",
+      "cadenceDays": 2,
+      "startDate": "2026-07-02",
+      "growerCropId": "{{$guid}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+      pm.test("Error names the crop link", function () {
+          pm.expect(pm.response.json().error).to.include("growerCropId");
+      });

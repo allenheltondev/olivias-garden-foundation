@@ -1,0 +1,39 @@
+$kind: http-request
+name: Complete Crop-Linked Care Reminder
+description: Completing a crop-linked reminder records care history against the crop.
+method: PUT
+url: '{{baseUrl}}/reminders/:reminderId'
+order: 7400
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{careCompletionKey}}'
+pathVariables:
+  - key: reminderId
+    value: '{{careReminderId}}'
+body:
+  type: json
+  content: |-
+    {
+      "status": "completed"
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.collectionVariables.set("careCompletionKey", `care-completion-${Date.now()}`);
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Completion keeps the crop association", function () {
+          const reminder = pm.response.json();
+          pm.expect(reminder).to.have.property("growerCropId", pm.collectionVariables.get("careCropId"));
+          pm.expect(reminder.lastRunAt).to.be.a("string").and.not.empty;
+          pm.collectionVariables.set("careCompletionLastRunAt", reminder.lastRunAt);
+      });

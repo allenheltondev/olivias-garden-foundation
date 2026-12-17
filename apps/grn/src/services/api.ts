@@ -969,6 +969,8 @@ export interface JournalEntry {
   isPrivate: boolean;
   manual: boolean;
   photoUrl: string | null;
+  /** Explicit crop link recorded on the source; null for garden-wide entries. */
+  growerCropId?: string | null;
 }
 
 export interface JournalSummary {
@@ -995,6 +997,13 @@ export interface CreateJournalNoteRequest {
   title: string;
   body?: string;
   photoKey?: string;
+  /** Links the note to one of the grower's own crops. Omit for a garden-wide note. */
+  growerCropId?: string;
+}
+
+export interface CropJournalResponse {
+  growerCropId: string;
+  entries: JournalEntry[];
 }
 
 export interface JournalPhotoUploadIntent {
@@ -1144,6 +1153,10 @@ export async function requestBackgroundUploadUrl(
 
 export async function getGardenJournal(season: number): Promise<JournalResponse> {
   return apiFetch<JournalResponse>(`/journal?season=${encodeURIComponent(String(season))}`);
+}
+
+export async function getCropJournal(growerCropId: string): Promise<CropJournalResponse> {
+  return apiFetch<CropJournalResponse>(`/crops/${encodeURIComponent(growerCropId)}/journal`);
 }
 
 export async function createJournalNote(
@@ -1308,6 +1321,7 @@ export interface ReminderItem {
   nextRunAt: string;
   lastRunAt: string | null;
   createdAt: string;
+  growerCropId?: string | null;
 }
 
 export interface ReminderListResponse {
@@ -1320,6 +1334,7 @@ export interface CreateReminderRequest {
   cadenceDays: number;
   startDate: string;
   timezone?: string;
+  growerCropId?: string;
 }
 
 export interface WeeklyPlanRecommendation {

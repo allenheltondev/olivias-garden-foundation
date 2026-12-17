@@ -227,6 +227,55 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
     Ok(response_with_correlation)
 }
 
+async fn route_crop_request(
+    event: &Request,
+    correlation_id: &str,
+    rest: &str,
+) -> Result<Response<Body>, lambda_http::Error> {
+    if let Some((crop_library_id, harvest_id)) = rest.split_once("/harvests/") {
+        let result = match event.method().as_str() {
+            "PUT" => crop::update_harvest(event, correlation_id, crop_library_id, harvest_id).await,
+            "DELETE" => {
+                crop::delete_harvest(event, correlation_id, crop_library_id, harvest_id).await
+            }
+            _ => method_not_allowed(),
+        };
+        return handle(result);
+    }
+
+    if let Some(crop_library_id) = rest.strip_suffix("/journal") {
+        let result = match event.method().as_str() {
+            "GET" => {
+                Box::pin(journal::list_crop_history(
+                    event,
+                    correlation_id,
+                    crop_library_id,
+                ))
+                .await
+            }
+            _ => method_not_allowed(),
+        };
+        return handle(result);
+    }
+
+    if let Some(crop_library_id) = rest.strip_suffix("/harvests") {
+        let result = match event.method().as_str() {
+            "GET" => crop::list_harvests(event, correlation_id, crop_library_id).await,
+            "POST" => crop::record_harvest(event, correlation_id, crop_library_id).await,
+            _ => method_not_allowed(),
+        };
+        return handle(result);
+    }
+
+    let result = match event.method().as_str() {
+        "GET" => crop::get_my_crop(event, correlation_id, rest).await,
+        "PUT" => crop::update_my_crop(event, correlation_id, rest).await,
+        "DELETE" => crop::delete_my_crop(event, correlation_id, rest).await,
+        _ => method_not_allowed(),
+    };
+    handle(result)
+}
+
 async fn route_dynamic_routes(
     event: &Request,
     correlation_id: &str,
@@ -237,35 +286,7 @@ async fn route_dynamic_routes(
     }
 
     if let Some(rest) = request_path.strip_prefix("/crops/") {
-        if let Some((crop_library_id, harvest_id)) = rest.split_once("/harvests/") {
-            let result = match event.method().as_str() {
-                "PUT" => {
-                    crop::update_harvest(event, correlation_id, crop_library_id, harvest_id).await
-                }
-                "DELETE" => {
-                    crop::delete_harvest(event, correlation_id, crop_library_id, harvest_id).await
-                }
-                _ => method_not_allowed(),
-            };
-            return handle(result);
-        }
-
-        if let Some(crop_library_id) = rest.strip_suffix("/harvests") {
-            let result = match event.method().as_str() {
-                "GET" => crop::list_harvests(event, correlation_id, crop_library_id).await,
-                "POST" => crop::record_harvest(event, correlation_id, crop_library_id).await,
-                _ => method_not_allowed(),
-            };
-            return handle(result);
-        }
-
-        let result = match event.method().as_str() {
-            "GET" => crop::get_my_crop(event, correlation_id, rest).await,
-            "PUT" => crop::update_my_crop(event, correlation_id, rest).await,
-            "DELETE" => crop::delete_my_crop(event, correlation_id, rest).await,
-            _ => method_not_allowed(),
-        };
-        return handle(result);
+        return route_crop_request(event, correlation_id, rest).await;
     }
 
     if let Some(result) = route_garden_designer_request(event, correlation_id, request_path).await {
@@ -591,6 +612,7 @@ fn is_journal_validation_message(message: &str) -> bool {
         || message.contains("occurredOn")
         || message.contains("body must be")
         || message.contains("photoKey must")
+        || message.contains("growerCropId must")
         || message.contains("noteId must")
         || message.contains("Idempotency-Key header is required")
 }
@@ -879,6 +901,13 @@ mod tests {
         let error = lambda_http::Error::from("Insufficient quantity remaining".to_string());
         let response = map_api_error_to_response(&error).unwrap();
         assert_eq!(response.status().as_u16(), 409);
+    }
+
+    #[test]
+    fn map_api_error_maps_journal_crop_link_validation_to_400() {
+        let error = lambda_http::Error::from("growerCropId must be a valid UUID".to_string());
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 400);
     }
 
     #[test]

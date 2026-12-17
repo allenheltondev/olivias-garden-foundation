@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject History For Unowned Crop
+description: Reading the history of a crop the grower does not own returns 404 without leaking records.
+method: GET
+url: '{{baseUrl}}/crops/{{$guid}}/journal'
+order: 4800
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 404", function () {
+          pm.response.to.have.status(404);
+      });

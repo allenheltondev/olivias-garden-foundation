@@ -1,0 +1,19 @@
+$kind: http-request
+name: Delete Crop With Linked Journal Notes
+description: Deleting a crop unlinks its notes instead of deleting them.
+method: DELETE
+url: '{{baseUrl}}/crops/:cropLibraryId'
+order: 8100
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+pathVariables:
+  - key: cropLibraryId
+    value: '{{journalCropId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 204", function () {
+          pm.response.to.have.status(204);
+      });

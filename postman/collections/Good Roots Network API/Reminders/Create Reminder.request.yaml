@@ -34,5 +34,6 @@ scripts:
           pm.expect(reminder).to.have.property("reminderType", "watering");
           pm.expect(reminder).to.have.property("cadenceDays", 3);
           pm.expect(reminder).to.have.property("status", "active");
+          pm.expect(reminder, "reminders from older clients stay garden-wide").to.have.property("growerCropId", null);
           pm.collectionVariables.set("reminderId", reminder.id);
       });

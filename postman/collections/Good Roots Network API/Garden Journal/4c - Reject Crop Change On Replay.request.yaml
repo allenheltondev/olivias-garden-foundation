@@ -1,0 +1,28 @@
+$kind: http-request
+name: Reject Crop Link Change On Journal Replay
+description: Reusing an idempotency key without the original crop link conflicts instead of rewriting the note.
+method: POST
+url: '{{baseUrl}}/journal/notes'
+order: 4300
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{journalCropNoteKey}}'
+body:
+  type: json
+  content: |-
+    {
+      "occurredOn": "2026-07-15",
+      "title": "First okra pods",
+      "body": "Crop-linked contract-test observation."
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });

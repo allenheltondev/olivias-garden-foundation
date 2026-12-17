@@ -1,0 +1,32 @@
+$kind: http-request
+name: Create Crop For Care Reminder
+description: Create a private user-defined crop that a care reminder can be linked to.
+method: POST
+url: '{{baseUrl}}/crops'
+order: 7000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "crop_name": "Care history contract basil",
+      "status": "growing",
+      "visibility": "private",
+      "surplus_enabled": false
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test("Crop is captured for care history checks", function () {
+          const crop = pm.response.json();
+          pm.expect(crop).to.have.property("id");
+          pm.collectionVariables.set("careCropId", crop.id);
+      });
