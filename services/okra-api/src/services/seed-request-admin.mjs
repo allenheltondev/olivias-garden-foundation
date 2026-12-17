@@ -115,6 +115,8 @@ export function toQueueItem(item) {
     // Derived, for review: whether the mailing address exists
     // (address-check.mjs); null until checked, and for in-person requests.
     addressCheck: item.addressCheck ?? null,
+    addressQuality: item.addressQuality ?? null,
+    mailResult: item.mailResult ?? null,
     // Where the request came from (submission-context.mjs); null for
     // requests made before it was recorded.
     source: item.submissionContext ?? null,
@@ -492,13 +494,13 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
       ...(fromHandled
         ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
         : ['#cancelledAt', '#cancelledBy', '#cancelledFrom']),
-      '#bulkBatch', '#bulkAssignedAt',
+      '#bulkBatch', '#bulkAssignedAt', '#mailResult',
     ],
     names: {
       '#reopenedAt': 'reopenedAt',
       '#reopenedBy': 'reopenedByCognitoSub',
       '#bulkBatch': 'bulkMailBatchId',
-      '#bulkAssignedAt': 'bulkMailAssignedAt',
+      '#bulkAssignedAt': 'bulkMailAssignedAt', '#mailResult': 'mailResult',
       ...(reviewNotes !== undefined ? { '#notes': 'reviewNotes' } : {}),
       ...(fromHandled
         ? {

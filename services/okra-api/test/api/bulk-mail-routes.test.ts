@@ -590,3 +590,71 @@ describe('review fixes', () => {
     expect(request(1).bulkMailBatchId).toBeUndefined();
   });
 });
+
+describe('mail house reconciliation', () => {
+  const root = '/requests/bulk-mail';
+  const post = (path: string, body: unknown) => call('POST', root + '/' + path, { body });
+  const authorization = { application: '123', crid: '01234567', bmeu_zip: '01234' };
+  const mailing = { vendor: 'Shop', induction: '2026-02-10', postage_class: 'Marketing', permit: 'A',
+    rate_mills: 141, postage_cents: 42, service_cents: 200, nonprofit: true };
+
+  it('snapshots approval and actual terms, counts later returns once and rejects a foreign row atomically', async () => {
+    for (let n = 1; n <= 4; n++) seed(n);
+    await openBatch(batchA, { envelopes_prepared: 3 });
+    await post(batchA + '/close', {});
+    expect((await post('authorization', authorization)).body.authorization).toEqual(authorization);
+    expect((await post(batchA + '/sends', { mailing })).statusCode).toBe(409);
+    await post('authorization', { ...authorization, number: '900', approved: '2026-01-15' });
+    const sent = await post(batchA + '/sends', { mailing });
+    expect(sent.body.batch).toMatchObject({ authorization: { number: '900' }, mailing, results: { mailed: 3 } });
+    const address = { line1: '12 A', city: 'Boston', region: 'MA', postalCode: '02111', country: 'US' };
+    const rows = [{ id: id(1), seq: 1, status: 'corrected', address },
+      { id: id(2), seq: 2, status: 'dropped', reason: 'Vacant' }];
+    const path = batchA + '/results';
+    expect((await post(path, { rows: [...rows, { id: id(4), seq: 3, status: 'mailed' }] })).statusCode).toBe(409);
+    expect(request(1).shippingAddress.city).toBe('Austin');
+    expect((await post(path, { rows })).body).toMatchObject({ changed: 2, results: { mailed: 2, corrected: 1, dropped: 1 } });
+    expect(request(1).shippingAddress).toMatchObject(address);
+    expect(request(2).mailResult.reason).toBe('Vacant');
+    const returns = [{ id: id(1), seq: 1, status: 'returned', reason: 'Moved' }];
+    await post(path, { rows: returns });
+    expect((await post(path, { rows: returns })).body).toMatchObject({ changed: 0, results: { mailed: 2, returned: 1 } });
+    expect((await post(path, { rows })).body.changed).toBe(0);
+    expect((await call('GET', root + '/operations')).body.authorization).toMatchObject({ lastUsed: mailing.induction, useBy: '2028-02-10' });
+    expect((await post(path, { rows: [{ id: id(2), seq: 2, status: 'returned' }] })).statusCode).toBe(400);
+  });
+
+  it('uses progress totals, preserves the stocktake on replay and holds flagged requests open', async () => {
+    seed(1); seed(2); seed(3);
+    const stock = { revision: 1, envelopes: 1, cards: 2, sachets: 3 };
+    await post('supplies', stock);
+    await openBatch(batchA, { packets_prepared: 2, envelopes_prepared: 1 });
+    expect((await post('supplies', stock)).body.supplies).toMatchObject({
+      onHand: { envelopes: 0, cards: 1, sachets: 1 }, shortages: { envelopes: 2, cards: 1 },
+    });
+    const quality = { status: 'bad', source: 'audit', date: '2026-01-01' };
+    expect((await post('audit', { rows: [{ id: id(1), quality }] })).statusCode).toBe(200);
+    const closed = await post(batchA + '/close', { count: 4400, hold_flagged: true });
+    expect(closed.body.batch).toMatchObject({ requestIds: [id(2), id(3)], heldBack: 1 });
+    expect(request(1).bulkMailBatchId).toBeUndefined();
+    expect((await call('GET', root + '/' + batchA + '/addresses')).body.csv).not.toContain(id(1));
+    expect((await call('POST', root + '/audit', { sub: '', body: {} })).statusCode).toBe(403);
+  });
+});
+
+it('exports 4400 frozen members and keeps the compact send payload below the Lambda limit', async () => {
+  const ids = Array.from({ length: 4400 }, (_, i) => id(i + 1));
+  for (let i = 1; i <= ids.length; i++) seed(i, { bulkMailBatchId: batchA, message: 'x'.repeat(1200) });
+  table.current.store.set('bulkmail#' + batchA, {
+    entityType: 'bulk_mail_batch', batchId: batchA, batchStatus: 'ready', requestIds: ids,
+  });
+  const path = '/requests/bulk-mail/' + batchA;
+  const compact = await call('GET', path, { query: { compact: 'true' } });
+  expect(compact.body.requests).toHaveLength(4400);
+  expect(compact.body.requests[0]).not.toHaveProperty('message');
+  const exported = await call('GET', path + '/addresses');
+  expect(exported.body.total).toBe(4400);
+  for (const res of [compact, exported]) {
+    expect(Buffer.byteLength(JSON.stringify({ body: JSON.stringify(res.body) }))).toBeLessThan(6 * 1024 * 1024);
+  }
+}, 30000);

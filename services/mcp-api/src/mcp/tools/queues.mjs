@@ -155,6 +155,9 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
           ? seedRequestPage(backends, { status: 'open', page: 1, limit: Math.max(preview, 1), order: 'oldest' })
             .then((o) => ({ open: o.total, oldest: take(o.data) }))
           : null,
+        mail_operations: backends.has('okra')
+          ? backends.request('okra', { path: '/requests/bulk-mail/operations' })
+          : null,
         bulk_mail_batches: backends.has('okra')
           ? backends.request('okra', { path: '/requests/bulk-mail' })
             .then((o) => {

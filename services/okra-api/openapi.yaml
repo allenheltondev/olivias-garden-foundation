@@ -881,6 +881,113 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /admin/requests/bulk-mail/operations:
+    get:
+      operationId: getMailOperations
+      summary: Authorization and use deadline, stock on hand and shortages against unassigned domestic mail.
+      tags: [admin]
+      responses:
+        '200': { description: Mail operations summary or import counts }
+        '400': { description: Invalid input }
+        '403': { description: Forbidden }
+        '404': { description: Record missing }
+        '409': { description: State conflict }
+
+  /admin/requests/bulk-mail/authorization:
+    post:
+      operationId: setNonprofitAuthorization
+      summary: Replace application or authorization. Supply number and approved together.
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [crid, bmeu_zip]
+              properties:
+                crid: { type: string }
+                bmeu_zip: { type: string }
+                application: { type: string }
+                submitted: { type: string }
+                number: { type: string }
+                approved: { type: string }
+                lastUsed: { type: string }
+      responses:
+        '200': { description: Mail operations summary or import counts }
+        '400': { description: Invalid input }
+        '403': { description: Forbidden }
+        '404': { description: Record missing }
+        '409': { description: State conflict }
+
+  /admin/requests/bulk-mail/supplies:
+    post:
+      operationId: setBulkMailSupplies
+      summary: Physical stocktake. Start at revision 1 and advance once per new count.
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, envelopes, sachets, cards]
+              properties:
+                revision: { type: integer }
+                envelopes: { type: integer }
+                sachets: { type: integer }
+                cards: { type: integer }
+      responses:
+        '200': { description: Mail operations summary or import counts }
+        '400': { description: Invalid input }
+        '403': { description: Forbidden }
+        '404': { description: Record missing }
+        '409': { description: State conflict }
+
+  /admin/requests/bulk-mail/audit:
+    post:
+      operationId: setBulkMailAddressQuality
+      summary: Audit unassigned requests. Each row has id and quality (status verified, suspect or bad, source and date).
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows: { type: array, minItems: 1, maxItems: 50, items: { type: object } }
+      responses:
+        '200': { description: Mail operations summary or import counts }
+        '400': { description: Invalid input }
+        '403': { description: Forbidden }
+        '404': { description: Record missing }
+        '409': { description: State conflict }
+
+  /admin/requests/bulk-mail/{id}/results:
+    post:
+      operationId: importBulkMailResults
+      summary: Reconcile sent requests atomically by id, seq and status. Include reason for dropped or returned and US address for corrected.
+      tags: [admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows: { type: array, minItems: 1, maxItems: 50, items: { type: object } }
+      responses:
+        '200': { description: Mail operations summary or import counts }
+        '400': { description: Invalid input }
+        '403': { description: Forbidden }
+        '404': { description: Record missing }
+        '409': { description: State conflict }
+
   /admin/requests/bulk-mail/{id}:
     get:
       operationId: getBulkMailBatch
@@ -888,6 +995,7 @@ paths:
       tags:
         - admin
       parameters:
+        - { name: compact, in: query, schema: { type: boolean }, description: Return only fields needed by the mailing tools }
         - name: id
           in: path
           required: true
@@ -1020,10 +1128,11 @@ paths:
             schema:
               type: object
               properties:
+                hold_flagged: { type: boolean, default: false }
                 count:
                   type: integer
                   minimum: 1
-                  maximum: 1000
+                  maximum: 5000
       responses:
         '200':
           description: Closed, or progress so far
@@ -1177,6 +1286,18 @@ paths:
                   description: Request id → { lat, lng, precision? } at city level.
                   additionalProperties:
                     type: object
+                mailing:
+                  type: object
+                  required: [vendor, induction, postage_class, permit, rate_mills, postage_cents, service_cents, nonprofit]
+                  properties:
+                    vendor: { type: string }
+                    induction: { type: string, format: date }
+                    postage_class: { type: string }
+                    permit: { type: string }
+                    rate_mills: { type: integer, minimum: 0 }
+                    postage_cents: { type: integer, minimum: 0 }
+                    service_cents: { type: integer, minimum: 0 }
+                    nonprofit: { type: boolean }
                 finalize_only:
                   type: boolean
       responses:

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { FakeBackends } from '../src/mcp/backends.mjs';
-import { GEOCODE_BUDGET_MS, registerBulkMailTools, WORK_BUDGET_MS } from '../src/mcp/tools/bulk-mail.mjs';
+import { parseMailResults, GEOCODE_BUDGET_MS, registerBulkMailTools, WORK_BUDGET_MS } from '../src/mcp/tools/bulk-mail.mjs';
 
 const OPERATOR = { sub: '11111111-2222-4333-8444-555555555555', username: 'op-user', email: 'op@example.org' };
 const quiet = { info() {}, warn() {}, error() {} };
@@ -279,4 +279,36 @@ describe('bulk mail tools', () => {
     assert.equal(out.batch.status, 'cancelled');
     assert.equal(out.released, 3);
   });
+});
+
+it('reads quoted addresses and text ZIPs without reflecting malformed PII', () => {
+  const header = 'Seq,Record ID,Status,Address 1,Address 2,City,State,ZIP,ZIP+4\r\n';
+  const row = '1,' + uuidFor(1) + ',corrected,"10 B, Unit 2",,Boston,MA,02111,0001\r\n';
+  const [out] = parseMailResults(header + row);
+  assert.equal(out.address.line1, '10 B, Unit 2');
+  assert.equal(out.address.postalCode, '02111-0001');
+  assert.throws(() => parseMailResults(header + row + row), /duplicate/);
+  assert.throws(() => parseMailResults(header + '"private'), /^Error: Invalid CSV|Invalid CSV structure/);
+});
+
+it('resumes a large CSV at the first uncommitted row', async () => {
+  const calls = [];
+  const backends = { request: async (service, options) => {
+    assert.equal(service, 'okra');
+    assert.equal(options.path, '/requests/bulk-mail/' + BATCH + '/results');
+    calls.push(options.body.rows);
+    return { results: { mailed: 51 } };
+  } };
+  let action;
+  let clock = 0;
+  registerBulkMailTools({ register(name, _, handler) {
+    if (name === 'import_bulk_mail_results') action = handler;
+  } }, { backends, logger: quiet, now: () => clock += WORK_BUDGET_MS });
+  const csv = 'Seq,Record ID,Status\n' + Array.from({ length: 51 }, (_, i) => [i + 1, uuidFor(i), 'mailed'].join(',')).join('\n');
+  const first = await action({ csv, batch_id: BATCH });
+  assert.equal(first.structuredContent.next_offset, 50);
+  const last = await action({ csv, batch_id: BATCH, offset: 50 });
+  assert.equal(last.structuredContent.complete, true);
+  assert.deepEqual(calls.map((rows) => rows.length), [50, 1]);
+  assert.equal(calls[1][0].seq, 51);
 });
