@@ -1182,7 +1182,7 @@ paths:
       operationId: getBulkMailBatchAddresses
       summary: The mailing list of a closed batch for a nonprofit mail shop
       description: >-
-        Up to 100 entries per page. Each CSV has a header and global sequence numbers. One row per piece, oldest request first. CSV (RFC 4180, CRLF) columns:
+        Up to 100 entries per page. Each CSV has a header and stable membership positions with gaps for exclusions. One row per piece, oldest request first. CSV (RFC 4180, CRLF) columns:
         Seq, Record ID, Full Name, First Name, Last Name, Address 1, Address 2,
         City, State (USPS two-letter code), ZIP, ZIP+4. Cells that a
         spreadsheet would read as a formula are prefixed with an apostrophe.
@@ -1194,6 +1194,10 @@ paths:
       tags:
         - admin
       parameters:
+        - name: revision
+          in: query
+          description: Required for nonzero offsets. Repeat the first page revision or restart the entire export on 409.
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 5000 }, description: Resume at nextOffset. A null nextOffset indicates the final page. }
         - name: id
           in: path
@@ -1214,6 +1218,8 @@ paths:
                     $ref: '#/components/schemas/BulkMailBatch'
                   total:
                     type: integer
+                  revision: { type: string }
+                  nextOffset: { type: integer, nullable: true }
                   filename:
                     type: string
                   rows:
@@ -1241,7 +1247,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: The batch is not closed
+          description: Batch not closed or revision missing or changed
           content:
             application/json:
               schema:

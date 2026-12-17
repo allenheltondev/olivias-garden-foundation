@@ -10,6 +10,7 @@ vi.mock('../../scripts/db-client.mjs', () => ({
 vi.mock('@aws-sdk/client-dynamodb', () => ({ DynamoDBClient: vi.fn(() => ({})) }));
 vi.mock('@aws-sdk/lib-dynamodb', () => ({
   DynamoDBDocumentClient: { from: vi.fn(() => ({ send: (command: any) => table.current.send(command) })) },
+  BatchGetCommand: vi.fn((input: any) => ({ input, _type: 'BatchGetCommand' })),
   GetCommand: vi.fn((input: any) => ({ input, _type: 'GetCommand' })),
   ScanCommand: vi.fn((input: any) => ({ input, _type: 'ScanCommand' })),
   TransactWriteCommand: vi.fn((input: any) => ({ input, _type: 'TransactWriteCommand' })),
@@ -709,8 +710,84 @@ it('pages long escaped multibyte fields for default, compact and CSV responses',
     expect(res.body.nextOffset).toBe(100);
     expect(Buffer.byteLength(JSON.stringify({ body: JSON.stringify(res.body) }))).toBeLessThan(6 * 1024 * 1024);
   }
-  const last = await call('GET', path + '/addresses', { query: { offset: '4900' } });
+  const last = await call('GET', path + '/addresses', { query: { offset: '4900', revision: exported.body.revision } });
   expect(last.body.rows[0].sequence).toBe(4901);
   expect(last.body.nextOffset).toBeNull();
   expect((await call('GET', path, { query: { offset: '-1' } })).statusCode).toBe(400);
 }, 30000);
+
+it('invalidates export continuation after cancellation and preserves the next slot on restart', async () => {
+  for (let i = 1; i <= 102; i++) seed(i, { createdAt: new Date(1700000000000 + i).toISOString() });
+  await openBatch(batchA, { envelopes_prepared: 102 });
+  await closeBulkMailBatch(batchA);
+  const path = '/requests/bulk-mail/' + batchA;
+  const first = await call('GET', path + '/addresses');
+  expect(first.body.nextOffset).toBe(100);
+  expect(first.body.revision).toMatch(/^[0-9a-f]{64}$/);
+  await call('POST', '/requests/' + id(1) + '/statuses', { body: { status: 'cancelled' } });
+  const next = (revision: string) => call('GET', path + '/addresses', { query: { offset: '100', revision } });
+  expect((await next(first.body.revision)).statusCode).toBe(409);
+  const fresh = await call('GET', path + '/addresses');
+  expect(fresh.body.total).toBe(101);
+  expect(fresh.body.rows[0]).toMatchObject({ sequence: 2, recordId: id(2) });
+  expect(fresh.body.excluded[0].id).toBe(id(1));
+  const last = await next(fresh.body.revision);
+  expect(last.body.rows.map((r: any) => r.recordId)).toEqual([id(101), id(102)]);
+  expect(last.body.nextOffset).toBeNull();
+  const pending = await call('GET', path, { query: { pending: 'true' } });
+  expect(pending.body.counts).toMatchObject({ cancelled: 1, open: 101 });
+  expect(pending.body.requests[0].id).toBe(id(2));
+  await call('POST', '/requests/' + id(1) + '/statuses', { body: { status: 'open' } });
+  expect((await next(fresh.body.revision)).statusCode).toBe(409);
+});
+
+it('sends 4400 members in 20-ID calls without scanning unrelated history or rereading completed requests', async () => {
+  for (let i = 1; i <= 10000; i++) seed(i, i <= 4400 ? {} : { requestStatus: 'handled' });
+  await openBatch(batchA, { envelopes_prepared: 4400 });
+  await closeBulkMailBatch(batchA, {}, { deadline: Infinity });
+  const log = table.current.log;
+  log.length = 0;
+  let sent = 0;
+  const path = '/requests/bulk-mail/' + batchA;
+  for (let page = 0; page < 44; page++) {
+    const detail = await call('GET', path, { query: { pending: 'true', compact: 'true' } });
+    expect(detail.body.counts.open).toBe(4400 - sent);
+    const ids = detail.body.requests.map((q: any) => q.id);
+    expect(ids.length).toBe(100);
+    for (let start = 0; start < 100; start += 20) {
+      const result = await sendBulkMailBatch(batchA, 'operator', { requestIds: ids.slice(start, start + 20) });
+      expect(result.marked).toHaveLength(20);
+      sent += 20;
+      expect(result.remaining).toBe(4400 - sent);
+      expect(result.complete).toBe(sent === 4400);
+    }
+  }
+  expect(packetsSent()).toBe(4400);
+  expect(log.filter((op: any) => op.type === 'ScanCommand')).toHaveLength(0);
+  const keys = log.filter((op: any) => op.type === 'BatchGetCommand')
+    .flatMap((op: any) => op.input.RequestItems['seed-requests'].Keys);
+  expect(keys.filter((key: any) => !key.requestId.startsWith('mail-status#'))).toHaveLength(8800);
+  expect(keys.length).toBeLessThan(21000);
+}, 60000);
+
+it('retries only unprocessed BatchGet keys without treating them as exclusions', async () => {
+  seed(1); seed(2);
+  await openBatch(batchA, { envelopes_prepared: 2 });
+  await closeBulkMailBatch(batchA);
+  const send = table.current.send;
+  const reads: number[] = [];
+  table.current.send = async (command: any) => {
+    const spec = command.input.RequestItems?.['seed-requests'];
+    if (spec?.Keys[0].requestId === id(1)) {
+      reads.push(spec.Keys.length);
+      if (reads.length === 1) return {
+        Responses: { 'seed-requests': [request(2)] },
+        UnprocessedKeys: { 'seed-requests': { Keys: [spec.Keys[0]] } },
+      };
+    }
+    return send(command);
+  };
+  const result = await call('GET', '/requests/bulk-mail/' + batchA + '/addresses');
+  expect(reads).toEqual([2, 1]);
+  expect(result.body.rows.map((r: any) => r.recordId)).toEqual([id(1), id(2)]);
+});

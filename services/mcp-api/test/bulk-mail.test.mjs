@@ -65,7 +65,9 @@ function fakeOkra(state) {
       return ok({ batch, total: rows.length, filename: 'bulk-mail-2026-12-16-3-pieces.csv', rows, issues, excluded: [], notes: ['under 200'], csv: `name\n${rows.map((x) => x.name).join('\n')}` });
     }
     if (event.httpMethod === 'GET' && parts.length === 3) {
-      return ok({ batch, counts: state.counts ?? {}, requests: batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)).filter(Boolean) });
+      const all = batch.requestIds.map((rid) => state.requests.find((q) => q.id === rid)).filter(Boolean);
+      const requests = event.queryStringParameters?.pending === 'true' ? all.filter((q) => q.requestStatus === 'open') : all;
+      return ok({ batch, counts: { cancelled: all.filter((q) => q.requestStatus === 'cancelled').length, ...state.counts }, requests });
     }
     if (parts[3] === 'sends') {
       state.sends.push(body);
@@ -253,7 +255,8 @@ describe('bulk mail tools', () => {
     const out = await t.call('mark_bulk_mail_batch_sent', {});
     assert.equal(out.complete, true);
     assert.equal(out.markedNow, 2);
-    assert.deepEqual(out.skipped, [{ id: uuidFor(2), name: 'Person 2', reason: 'request is cancelled' }]);
+    assert.deepEqual(out.skipped, []);
+    assert.deepEqual(out.skippedCounts, { cancelled: 1, leftBatch: 1, waitlisted: 0 });
     assert.equal(out.leftBatch.count, 1);
   });
 
@@ -325,8 +328,9 @@ it('passes through export cursors and validates explicit terms on sent retries',
     return { batch };
   } };
   registerBulkMailTools({ register(name, _, handler) { tools.set(name, handler); } }, { backends, logger: quiet });
-  const page = await tools.get('export_bulk_mail_addresses')({ batch_id: BATCH, offset: 100 });
+  const page = await tools.get('export_bulk_mail_addresses')({ batch_id: BATCH, offset: 100, revision: 'revision-1' });
   assert.equal(calls[0].query.offset, 100);
+  assert.equal(calls[0].query.revision, 'revision-1');
   assert.equal(page.structuredContent.next_offset, 200);
   assert.equal(page.structuredContent.filename, 'list-offset-100.csv');
   const send = tools.get('mark_bulk_mail_batch_sent');

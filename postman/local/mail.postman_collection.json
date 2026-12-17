@@ -147,6 +147,102 @@
           }
         }
       ]
+    },
+    {
+      "name": "Export revision",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:{{port}}/requests/bulk-mail/aaaaaaaa-0000-4000-8000-000000000001/addresses",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Correlation-Id",
+            "value": "mail-local-tests"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Export revision\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const data = pm.response.json();",
+              "  pm.expect(data.revision).to.match(/^[a-f0-9]{64}$/);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject stale continuation",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:{{port}}/requests/bulk-mail/aaaaaaaa-0000-4000-8000-000000000001/addresses?offset=100&revision=0000000000000000000000000000000000000000000000000000000000000000",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Correlation-Id",
+            "value": "mail-local-tests"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Reject stale continuation\", function () {",
+              "  pm.response.to.have.status(409);",
+              "  const data = pm.response.json();",
+              "  pm.expect(data.error.code).to.eql(\"INVALID_STATE\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pending totals",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:{{port}}/requests/bulk-mail/aaaaaaaa-0000-4000-8000-000000000001?pending=true",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Correlation-Id",
+            "value": "mail-local-tests"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Pending totals\", function () {",
+              "  pm.response.to.have.status(200);",
+              "  const data = pm.response.json();",
+              "  pm.expect(data.counts.handled).to.eql(1); pm.expect(data.requests).to.eql([]);",
+              "});"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

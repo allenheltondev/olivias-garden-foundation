@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   SeedRequestTransitionError,
   isConditionFailure,
   listSeedRequests,
   markSeedRequestHandled,
+  MAIL_STATUS_PAGE,
+  mailStatusKey,
   scanAll,
   toQueueItem,
 } from './seed-request-admin.mjs';
@@ -48,7 +50,7 @@ import { MARKETING_MAIL_MIN_PIECES, isDomesticMail, mailingListCsv, mailingRow }
 
 export const BULK_MAIL_BATCH_STATUSES = ['preparing', 'closing', 'ready', 'sending', 'sent', 'cancelled'];
 export const MAX_BULK_MAIL_BATCH_SIZE = 5000;
-export const MAIL_PAGE_SIZE = 100;
+export const MAIL_PAGE_SIZE = MAIL_STATUS_PAGE;
 export const MAX_BULK_MAIL_COUNT = 100_000;
 const KEY_PREFIX = 'bulkmail#';
 
@@ -273,16 +275,74 @@ export async function updateBulkMailBatch(batchId, { packetsPrepared, envelopesP
   }
 }
 
-/** Every request tagged with this batch, in any status, oldest first. */
-async function taggedRequests(batchId) {
-  const items = await scanAll({
-    TableName: tableName(),
-    ConsistentRead: true,
-    FilterExpression: 'attribute_exists(createdAt) AND #batch = :batchId',
-    ExpressionAttributeNames: { '#batch': 'bulkMailBatchId' },
-    ExpressionAttributeValues: { ':batchId': batchId },
+// BatchGet is unordered and may return a partial page even on success.
+// Never treat throttled keys as departures or advance past them.
+async function readKeys(ids, projection = {}) {
+  const table = tableName();
+  const found = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    let keys = ids.slice(i, i + 100).map((requestId) => ({ requestId }));
+    for (let attempt = 0; keys.length; attempt++) {
+      if (attempt >= 5) throw fail('INVALID_STATE', 'Mail page temporarily unavailable. Retry this page.');
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** attempt));
+      const result = await dynamo.send(new BatchGetCommand({
+        RequestItems: { [table]: { Keys: keys, ConsistentRead: true, ...projection } },
+      }));
+      for (const row of result.Responses?.[table] ?? []) found.set(row.requestId, row);
+      keys = result.UnprocessedKeys?.[table]?.Keys ?? [];
+    }
+  }
+  return found;
+}
+
+async function readMembers(batchId, ids) {
+  const found = await readKeys(ids);
+  return ids.map((id) => found.get(id)).filter((row) => row?.bulkMailBatchId === batchId).map(toQueueItem);
+}
+
+// Older closed batches have no slot records. Cache only a compact baseline
+// of statuses, never addresses. Transactional slot changes always override it.
+async function legacyBaseline(item) {
+  const key = { requestId: 'mail-baseline#' + item.batchId };
+  const saved = await dynamo.send(new GetCommand({ TableName: tableName(), Key: key, ConsistentRead: true }));
+  if (saved.Item?.states?.length === item.requestIds.length) return saved.Item.states;
+  const states = saved.Item?.states ?? [];
+  const deadline = Date.now() + 3000;
+  for (let i = states.length; i < item.requestIds.length; i += MAIL_PAGE_SIZE) {
+    const ids = item.requestIds.slice(i, i + MAIL_PAGE_SIZE);
+    const rows = await readKeys(ids, { ProjectionExpression: 'requestId, bulkMailBatchId, requestStatus' });
+    for (const id of ids) {
+      const row = rows.get(id);
+      states.push(row?.bulkMailBatchId === item.batchId ? row.requestStatus ?? 'open' : 'leftBatch');
+    }
+    if (Date.now() >= deadline) break;
+  }
+  if (item.batchStatus !== 'closing') {
+    await dynamo.send(new UpdateCommand({
+      TableName: tableName(), Key: key, UpdateExpression: 'SET #states = :states',
+      ExpressionAttributeNames: { '#states': 'states' }, ExpressionAttributeValues: { ':states': states },
+    }));
+  }
+  if (states.length < item.requestIds.length) throw fail('INVALID_STATE', 'Indexing this older mailing. Retry to continue.');
+  return states;
+}
+
+async function membership(item) {
+  const ids = item.requestIds ?? [];
+  const baseline = ids.length && !item.indexedMail ? await legacyBaseline(item) : [];
+  const pageKeys = [];
+  for (let i = 0; i < ids.length; i += MAIL_PAGE_SIZE) pageKeys.push(mailStatusKey(item.batchId, i));
+  const pages = await readKeys(pageKeys);
+  const counts = { open: 0, handled: 0, cancelled: 0, waitlisted: 0, leftBatch: 0 };
+  const pending = [];
+  const states = ids.map((id, slot) => {
+    const status = item.batchStatus === 'cancelled' && slot < (item.releaseCursor ?? 0)
+      ? 'leftBatch' : pages.get(mailStatusKey(item.batchId, slot))?.['s' + slot] ?? baseline[slot] ?? 'open';
+    counts[status]++;
+    if (status === 'open') pending.push(id);
+    return status;
   });
-  return items.map(toQueueItem).sort(oldestFirst);
+  return { counts, pending, states };
 }
 
 function oldestFirst(a, b) {
@@ -336,18 +396,18 @@ async function reserveRequests(ids, batchId, target, now, hold, members) {
 async function sendReservation(ids, batchId, target, now, hold, members) {
   await dynamo.send(new TransactWriteCommand({
     TransactItems: [
-      ...ids.map((requestId) => ({
+      ...ids.map((requestId, index) => ({
         Update: {
           TableName: tableName(),
           Key: { requestId },
-          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now',
+          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now, bulkMailSlot = :slot',
           ConditionExpression: 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :openStatus) '
             + 'AND attribute_not_exists(#batch)'
             + (hold ? ' AND (addressQuality.#code = :verified OR (attribute_not_exists(addressQuality) '
               + 'AND (attribute_not_exists(addressCheck.#code) OR addressCheck.#code = :verified)))' : ''),
           ExpressionAttributeNames: { '#batch': 'bulkMailBatchId', '#assignedAt': 'bulkMailAssignedAt', '#status': 'requestStatus',
             ...(hold ? { '#code': 'status' } : {}) },
-          ExpressionAttributeValues: { ':batchId': batchId, ':now': now, ':openStatus': 'open',
+          ExpressionAttributeValues: { ':batchId': batchId, ':now': now, ':openStatus': 'open', ':slot': members + index,
             ...(hold ? { ':verified': 'verified' } : {}) },
         },
       })),
@@ -377,7 +437,7 @@ async function untagRequest(requestId, batchId) {
     await dynamo.send(new UpdateCommand({
       TableName: tableName(),
       Key: { requestId },
-      UpdateExpression: 'REMOVE #batch, #assignedAt',
+      UpdateExpression: 'REMOVE #batch, #assignedAt, bulkMailSlot',
       ConditionExpression: '#batch = :untagBatchId AND (attribute_not_exists(#status) OR #status <> :handledStatus)',
       ExpressionAttributeNames: { '#batch': 'bulkMailBatchId', '#assignedAt': 'bulkMailAssignedAt', '#status': 'requestStatus' },
       ExpressionAttributeValues: { ':untagBatchId': batchId, ':handledStatus': 'handled' },
@@ -422,9 +482,9 @@ export async function closeBulkMailBatch(batchId, { count, hold = false } = {}, 
     }
     const now = new Date().toISOString();
     const updated = await updateBatch(batchId, ['preparing'], {
-      set: ['holdFlagged = :hold', '#batchStatus = :closing', '#targetCount = :target', '#closingAt = :now', '#requestIds = :empty'],
+      set: ['indexedMail = :indexed', 'holdFlagged = :hold', '#batchStatus = :closing', '#targetCount = :target', '#closingAt = :now', '#requestIds = :empty'],
       names: { '#targetCount': 'targetCount', '#closingAt': 'closingStartedAt', '#requestIds': 'requestIds' },
-      values: { ':hold': hold, ':closing': 'closing', ':target': target, ':now': now, ':empty': [] },
+      values: { ':indexed': true, ':hold': hold, ':closing': 'closing', ':target': target, ':now': now, ':empty': [] },
     }, now);
     item = updated ?? await requireBatchItem(batchId);
     if (item.batchStatus !== 'closing') return closeBulkMailBatch(batchId, { count }, { deadline });
@@ -525,17 +585,15 @@ export async function closeBulkMailBatch(batchId, { count, hold = false } = {}, 
 }
 
 /** A batch, with the requests set aside for it (oldest first) and how many are in each status. */
-export async function getBulkMailBatch(batchId) {
+export async function getBulkMailBatch(batchId, { offset = 0, pending = false } = {}) {
   const item = await requireBatchItem(batchId);
   const batch = toBatch(item);
-  const tagged = await taggedRequests(batchId);
-  const byId = new Map(tagged.map((r) => [r.id, r]));
-  // Once closed, the frozen list is the batch; while closing, whatever is tagged so far.
-  const ids = [...new Set(batch.requestIds.length > 0 ? batch.requestIds : tagged.map((r) => r.id))];
-  const requests = ids.map((id) => byId.get(id)).filter(Boolean).sort(oldestFirst);
-  const counts = { open: 0, handled: 0, cancelled: 0, waitlisted: 0, leftBatch: ids.length - requests.length };
-  for (const r of requests) counts[r.requestStatus] = (counts[r.requestStatus] ?? 0) + 1;
-  return { batch, counts, requests };
+  const index = await membership(item);
+  const ids = pending ? index.pending : batch.requestIds;
+  const slots = ids.slice(offset, offset + MAIL_PAGE_SIZE);
+  const requests = await readMembers(batchId, slots);
+  const end = offset + slots.length;
+  return { batch, counts: index.counts, requests, nextOffset: end < ids.length ? end : null, slots };
 }
 
 /**
@@ -545,16 +603,24 @@ export async function getBulkMailBatch(batchId) {
  * address outside the US, are left out and listed in `excluded`; rows the
  * shop may need to fix are listed in `issues`.
  */
-export async function bulkMailBatchAddresses(batchId, offset = 0) {
-  const { batch, requests } = await getBulkMailBatch(batchId);
+export async function bulkMailBatchAddresses(batchId, offset = 0, expectedRevision) {
+  const item = await requireBatchItem(batchId);
+  const batch = toBatch(item);
   if (!['ready', 'sending', 'sent'].includes(batch.status)) {
     throw fail('INVALID_STATE', `This batch is ${batch.status}; close it before exporting its addresses`);
   }
   if (batch.status === 'ready') batch.authorization = await setting('authorization');
+  const index = await membership(item);
+  const revision = createHash('sha256').update(JSON.stringify([batch.id, batch.version, index.states])).digest('hex');
+  if ((offset > 0 || expectedRevision) && expectedRevision !== revision) {
+    throw fail('INVALID_STATE', 'Export changed or revision missing. Discard earlier pages and restart at offset zero.');
+  }
+  const slots = batch.requestIds.slice(offset, offset + MAIL_PAGE_SIZE);
+  const requests = await readMembers(batchId, slots);
   const present = new Set(requests.map((r) => r.id));
-  const excluded = batch.requestIds.filter((id) => !present.has(id)).map((id) => ({ id, reason: 'left the batch (reopened)' }));
+  const excluded = slots.filter((id) => !present.has(id)).map((id) => ({ id, reason: 'left the batch (reopened)' }));
   const rows = [];
-  let total = 0;
+  const total = index.counts.open + index.counts.handled;
   const issues = [];
   for (const r of requests) {
     if (!['open', 'handled'].includes(r.requestStatus)) {
@@ -565,17 +631,19 @@ export async function bulkMailBatchAddresses(batchId, offset = 0) {
       excluded.push({ id: r.id, name: r.name, reason: 'not a US address: nonprofit bulk mail is domestic only; mail it on its own' });
       continue;
     }
-    total++;
-    if (total <= offset || total > offset + MAIL_PAGE_SIZE) continue;
-    const { row, issues: rowIssues } = mailingRow(r, total);
+    const { row, issues: rowIssues } = mailingRow(r, offset + slots.indexOf(r.id) + 1);
     if (flagged(r) && r.addressQuality) rowIssues.push('address audit: ' + r.addressQuality.status);
     if (!r.addressQuality && r.addressCheck?.status === 'uncertain') rowIssues.push('address check: uncertain');
     rows.push(row);
     if (rowIssues.length > 0) issues.push({ recordId: r.id, name: row.fullName, sequence: row.sequence, issues: rowIssues });
   }
-  // Page the combined export, keeping global sequence numbers and totals.
-  const nextOffset = offset + MAIL_PAGE_SIZE < total + excluded.length ? offset + MAIL_PAGE_SIZE : null;
-  const pageExcluded = excluded.slice(Math.max(0, offset - total), Math.max(0, offset + MAIL_PAGE_SIZE - total));
+  // Recheck the current page and batch after reading the addresses.
+  // A change on an earlier page invalidates the continuation too.
+  const latest = await requireBatchItem(batchId);
+  if (latest.batchVersion !== item.batchVersion || JSON.stringify((await membership(latest)).states) !== JSON.stringify(index.states)) {
+    throw fail('INVALID_STATE', 'Export changed. Discard earlier pages and restart at offset zero.');
+  }
+  const nextOffset = offset + slots.length < batch.requestCount ? offset + slots.length : null;
   const day = (batch.readyAt ?? new Date().toISOString()).slice(0, 10);
   const slug = String(batch.label ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   const notes = [];
@@ -591,7 +659,8 @@ export async function bulkMailBatchAddresses(batchId, offset = 0) {
     filename: `bulk-mail-${day}${slug ? `-${slug}` : ''}-${total}-pieces.csv`,
     rows,
     issues,
-    excluded: pageExcluded,
+    excluded,
+    revision,
     notes,
     nextOffset,
     csv: mailingListCsv(rows),
@@ -642,14 +711,14 @@ export async function sendBulkMailBatch(batchId, cognitoSub, { requestIds, mapLo
 
   const members = Array.isArray(item.requestIds) ? item.requestIds : [];
   const memberSet = new Set(members);
-  const tagged = new Map((await taggedRequests(batchId)).map((r) => [r.id, r]));
   // finalizeOnly marks nothing: it only completes a batch with no open request left.
-  const wanted = finalizeOnly ? [] : requestIds ? requestIds.filter((id) => memberSet.has(id)) : members;
+  const wanted = finalizeOnly ? [] : requestIds ? [...new Set(requestIds.filter((id) => memberSet.has(id)))]
+    : members.length <= MAIL_PAGE_SIZE ? members : (await membership(item)).pending.slice(0, MAIL_PAGE_SIZE);
+  const tagged = new Map((await readMembers(batchId, wanted)).map((r) => [r.id, r]));
   const notMembers = requestIds ? requestIds.filter((id) => !memberSet.has(id)) : [];
 
   const marked = [];
   const skipped = notMembers.map((id) => ({ id, reason: 'not in this batch' }));
-  const done = new Set();
   let paused = false;
   for (const id of wanted) {
     const request = tagged.get(id);
@@ -671,16 +740,15 @@ export async function sendBulkMailBatch(batchId, cognitoSub, { requestIds, mapLo
         expectedBulkMailBatchId: batchId,
       });
       marked.push({ id, name: request.name, mapPin: result.mapPin });
-      done.add(id);
     } catch (err) {
       if (!(err instanceof SeedRequestTransitionError)) throw err;
       skipped.push({ id, name: request.name, reason: err.message });
     }
   }
 
-  // What is still to send: open members we have not just marked.
-  const remaining = members.filter((id) => tagged.get(id)?.requestStatus === 'open' && !done.has(id)).length;
-  const sentCount = members.filter((id) => tagged.get(id)?.requestStatus === 'handled' || done.has(id)).length;
+  const { counts } = await membership(item);
+  const remaining = counts.open;
+  const sentCount = counts.handled;
 
   if (remaining === 0 && !paused) {
     const sentAt = new Date().toISOString();
@@ -699,6 +767,7 @@ export async function sendBulkMailBatch(batchId, cognitoSub, { requestIds, mapLo
     marked,
     skipped,
     remaining,
+    counts,
     batch: toBatch(item),
   };
 }

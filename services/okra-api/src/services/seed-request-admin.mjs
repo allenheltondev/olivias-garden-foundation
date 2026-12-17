@@ -326,6 +326,32 @@ export function isConditionFailure(err) {
   return err?.name === 'ConditionalCheckFailedException' || err?.name === 'TransactionCanceledException';
 }
 
+// Each status page covers 100 immutable membership slots. Missing slots
+// are open. Write the slot in the same transaction as the request so a
+// retry can never double-count a send, cancellation or departure.
+export const MAIL_STATUS_PAGE = 100;
+export const mailStatusKey = (batchId, slot) => 'mail-status#' + batchId + '#' + Math.floor(slot / MAIL_STATUS_PAGE);
+
+async function mailStatusWrites(current, status) {
+  const batchId = current.bulkMailBatchId;
+  if (!batchId) return [];
+  let slot = current.bulkMailSlot;
+  if (slot == null) {
+    // Older reservations predate bulkMailSlot.
+    const out = await dynamo.send(new GetCommand({
+      TableName: getSeedRequestsTableName(), Key: { requestId: 'bulkmail#' + batchId }, ConsistentRead: true,
+    }));
+    slot = out.Item?.requestIds?.indexOf(current.requestId) ?? -1;
+    if (slot < 0) return [];
+  }
+  return [{ Update: {
+    TableName: getSeedRequestsTableName(), Key: { requestId: mailStatusKey(batchId, slot) },
+    UpdateExpression: 'SET #slot = :state',
+    ExpressionAttributeNames: { '#slot': 's' + slot },
+    ExpressionAttributeValues: { ':state': status },
+  } }];
+}
+
 async function runTransition(transactItems) {
   try {
     await dynamo.send(new TransactWriteCommand({ TransactItems: transactItems }));
@@ -399,7 +425,7 @@ export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes,
       ...(recordActual ? { ':actualCost': actualCostCents } : {}),
     },
   });
-  await runTransition([update, counterUpdate(1, handledAt)]);
+  await runTransition([update, counterUpdate(1, handledAt), ...await mailStatusWrites(current, 'handled')]);
 
   // Derive the pin from the state we just committed, at its version.
   const pin = buildSeedShipmentPin(
@@ -441,16 +467,20 @@ export async function cancelSeedRequest(requestId, cognitoSub, reviewNotes) {
       '#status = :cancelled', '#cancelledAt = :cancelledAt', '#cancelledBy = :cancelledBy', '#notes = :notes',
       '#cancelledFrom = :cancelledFrom',
     ],
+    // A reservation can race this read without changing statusVersion.
+    conditions: [current.bulkMailBatchId ? '#bulkBatch = :expectedBatch' : 'attribute_not_exists(#bulkBatch)'],
     names: {
+      '#bulkBatch': 'bulkMailBatchId',
       '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledByCognitoSub', '#notes': 'reviewNotes',
       '#cancelledFrom': 'cancelledFromStatus',
     },
     values: {
       ':cancelled': 'cancelled', ':cancelledAt': cancelledAt, ':cancelledBy': cognitoSub, ':notes': reviewNotes ?? null,
       ':cancelledFrom': statusOf(current),
+      ...(current.bulkMailBatchId ? { ':expectedBatch': current.bulkMailBatchId } : {}),
     },
   });
-  await runTransition([update]);
+  await runTransition([update, ...await mailStatusWrites(current, 'cancelled')]);
 
   return {
     id: requestId,
@@ -494,13 +524,13 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
       ...(fromHandled
         ? ['#handledAt', '#handledBy', '#estimatedCost', '#costVersion', '#actualCost']
         : ['#cancelledAt', '#cancelledBy', '#cancelledFrom']),
-      '#bulkBatch', '#bulkAssignedAt', '#mailResult',
+      '#bulkBatch', '#bulkAssignedAt', '#mailResult', '#bulkSlot',
     ],
     names: {
       '#reopenedAt': 'reopenedAt',
       '#reopenedBy': 'reopenedByCognitoSub',
       '#bulkBatch': 'bulkMailBatchId',
-      '#bulkAssignedAt': 'bulkMailAssignedAt', '#mailResult': 'mailResult',
+      '#bulkAssignedAt': 'bulkMailAssignedAt', '#mailResult': 'mailResult', '#bulkSlot': 'bulkMailSlot',
       ...(reviewNotes !== undefined ? { '#notes': 'reviewNotes' } : {}),
       ...(fromHandled
         ? {
@@ -516,7 +546,7 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
       ...(reviewNotes !== undefined ? { ':notes': reviewNotes ?? null } : {}),
     },
   });
-  const transactItems = [update];
+  const transactItems = [update, ...await mailStatusWrites(current, 'leftBatch')];
   if (fromHandled) transactItems.push(counterUpdate(-1, reopenedAt));
   await runTransition(transactItems);
 

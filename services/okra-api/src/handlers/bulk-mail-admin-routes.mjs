@@ -5,7 +5,6 @@ import { parseMapLocation } from '../services/seed-shipment-pins.mjs';
 import { SeedRequestTransitionError } from '../services/seed-request-admin.mjs';
 import {
   mailOperations, saveMailSetting, importMailRows,
-  MAIL_PAGE_SIZE,
   BULK_MAIL_BATCH_STATUSES,
   MAX_BULK_MAIL_BATCH_SIZE,
   MAX_BULK_MAIL_COUNT,
@@ -203,12 +202,9 @@ export function registerBulkMailAdminRoutes(app) {
     return run('GET /admin/requests/bulk-mail/:id', { batchId }, async () => {
       const offset = pageOffset(ctx);
       if (offset === null) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Invalid offset');
-      const detail = await getBulkMailBatch(batchId);
-      // Send retries should always see the next open members, even when
-      // earlier pages are entirely handled.
-      const all = ctx.event.queryStringParameters?.pending === 'true'
-        ? detail.requests.filter((q) => q.requestStatus === 'open') : detail.requests;
-      detail.requests = all.slice(offset, offset + MAIL_PAGE_SIZE);
+      const { slots, ...detail } = await getBulkMailBatch(batchId, {
+        offset, pending: ctx.event.queryStringParameters?.pending === 'true',
+      });
       // Keep large batch reads within Lambda's synchronous response limit.
       if (ctx.event.queryStringParameters?.compact === 'true') {
         detail.requests = detail.requests.map((q) => ({
@@ -223,9 +219,10 @@ export function registerBulkMailAdminRoutes(app) {
         bytes += Buffer.byteLength(JSON.stringify(JSON.stringify(q)));
         return bytes > 2 * 1024 * 1024;
       });
-      if (limit > 0) detail.requests.length = limit;
-      const end = offset + detail.requests.length;
-      detail.nextOffset = end < all.length ? end : null;
+      if (limit > 0) {
+        detail.nextOffset = offset + slots.indexOf(detail.requests[limit].id);
+        detail.requests.length = limit;
+      }
       return detail;
     });
   });
@@ -282,7 +279,7 @@ export function registerBulkMailAdminRoutes(app) {
     if (!batchId) return errorResponse(404, 'NOT_FOUND', 'Bulk mail batch not found');
     const offset = pageOffset(ctx);
     if (offset === null) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Invalid offset');
-    return run('GET /admin/requests/bulk-mail/:id/addresses', { batchId }, () => bulkMailBatchAddresses(batchId, offset));
+    return run('GET /admin/requests/bulk-mail/:id/addresses', { batchId }, () => bulkMailBatchAddresses(batchId, offset, ctx.event.queryStringParameters?.revision));
   });
 
   // The batch was mailed: mark its open requests done. Optional request_ids

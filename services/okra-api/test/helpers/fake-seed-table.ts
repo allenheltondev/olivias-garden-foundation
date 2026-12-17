@@ -176,6 +176,12 @@ export function createFakeSeedTable() {
     } else {
       assertExpressionsUseAll(command.input);
     }
+    if (type === 'BatchGetCommand') {
+      const [table, spec] = Object.entries(command.input.RequestItems)[0] as [string, any];
+      if (spec.Keys.length > 100 || !spec.ConsistentRead) throw new Error('invalid batch read');
+      const rows = spec.Keys.map((key: any) => store.get(key.requestId)).filter(Boolean).reverse();
+      return { Responses: { [table]: structuredClone(rows) } };
+    }
     if (type === 'GetCommand') {
       const item = store.get(command.input.Key.requestId);
       return { Item: item ? structuredClone(item) : undefined };
