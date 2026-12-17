@@ -85,9 +85,19 @@ export function parseGeocodeResult(out, precision) {
   return { lat, lng, precision };
 }
 
+/**
+ * How long one lookup may take, SDK retries included. A lookup that runs out
+ * fails (and is not cached), so the request is marked without a pin and
+ * reported; add_seed_request_map_pin adds it later.
+ */
+export const LOOKUP_TIMEOUT_MS = 2500;
+
 /** `geocode(query)` → the provider's raw response. The default calls Amazon Location. */
-function amazonLocationGeocoder(client = new GeoPlacesClient({})) {
-  return (query) => client.send(new GeocodeCommand({ ...query, MaxResults: 1, IntendedUse: 'Storage' }));
+function amazonLocationGeocoder(client = new GeoPlacesClient({ maxAttempts: 2 })) {
+  return (query) => client.send(
+    new GeocodeCommand({ ...query, MaxResults: 1, IntendedUse: 'Storage' }),
+    { abortSignal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) }
+  );
 }
 
 /**

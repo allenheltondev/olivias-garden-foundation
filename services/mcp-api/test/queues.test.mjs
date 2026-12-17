@@ -238,6 +238,12 @@ describe('queue tools', () => {
     if (service !== 'okra') return { statusCode: 200, body: JSON.stringify({ items: [], total: 0 }) };
     if (event.httpMethod === 'GET' && event.path === '/requests') return okraRequestsRoute(requests, event);
     if (event.httpMethod === 'GET' && event.path === '/submissions') return { statusCode: 200, body: '{"data":[],"total":0}' };
+    if (event.httpMethod === 'GET' && event.path === '/requests/bulk-mail') {
+      return { statusCode: 200, body: JSON.stringify({ data: [
+        { id: uuidFor(900), status: 'ready', label: 'December', packetsPrepared: 40, envelopesPrepared: 40, requestCount: 40 },
+        { id: uuidFor(901), status: 'sent', packetsPrepared: 10, envelopesPrepared: 10, requestCount: 10 }
+      ] }) };
+    }
     const body = JSON.parse(event.body ?? '{}');
     const id = event.path.split('/')[2];
     const request = requests.find((r) => r.id === id);
@@ -298,6 +304,9 @@ describe('queue tools', () => {
     const oldest = [...requests].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, 3).map((r) => r.id);
     assert.equal(out.seed_requests.open, 30);
     assert.deepEqual(out.seed_requests.oldest.map((r) => r.id), oldest);
+    // Bulk mail batches in progress, not finished ones.
+    assert.equal(out.bulk_mail_batches.in_progress, 1);
+    assert.deepEqual(out.bulk_mail_batches.batches.map((b) => [b.id, b.status]), [[uuidFor(900), 'ready']]);
   });
 
   it('list_seed_requests can list oldest first', async () => {

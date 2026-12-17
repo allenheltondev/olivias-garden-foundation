@@ -44,6 +44,7 @@ export async function resolveOptionalContributor(event) {
         contributor: {
           sub: firstNonEmptyString(payload.sub),
           email: firstNonEmptyString(payload.email),
+          ...(payload.email_verified === true && { verifiedEmail: firstNonEmptyString(payload.email) }),
           name: firstNonEmptyString(payload.name, payload.given_name, payload.preferred_username, payload.email)
         }
       };

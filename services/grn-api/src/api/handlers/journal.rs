@@ -935,7 +935,7 @@ fn note_matches(row: &Row, normalized: &NormalizedNote) -> bool {
 /// A crop deletion unlinks the note (stored crop becomes null), so a replay that
 /// still supplies the original crop must keep matching.
 fn crop_matches(stored: Option<Uuid>, requested: Option<Uuid>) -> bool {
-    stored == requested || (stored.is_none() && requested.is_some())
+    stored.is_none() || stored == requested
 }
 
 fn parse_season(query: Option<&str>) -> Result<i32, lambda_http::Error> {
@@ -1005,8 +1005,14 @@ async fn emit_note_event_best_effort(
     grower_crop_id: Option<Uuid>,
     correlation_id: &str,
 ) {
-    if let Err(event) =
-        emit_note_event(detail_type, note_id, user_id, grower_crop_id, correlation_id).await
+    if let Err(event) = emit_note_event(
+        detail_type,
+        note_id,
+        user_id,
+        grower_crop_id,
+        correlation_id,
+    )
+    .await
     {
         error!(
             correlation_id = correlation_id,

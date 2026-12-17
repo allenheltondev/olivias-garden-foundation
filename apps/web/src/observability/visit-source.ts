@@ -86,3 +86,34 @@ export function getVisitSource(win: Pick<Window, 'sessionStorage'> = window): Vi
     return null;
   }
 }
+
+/**
+ * The UTM tags in a query string, as a query string ('' when there are none).
+ * Page views report the canonical URL, which has no query string; appending
+ * this lets analytics attribute a landing from a tagged link, such as the QR
+ * code on the printed seed-mailing thank-you card (#490). Other parameters
+ * (session ids, search terms) are left out.
+ */
+export function campaignQuery(search: string): string {
+  const params = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  for (const [param] of UTM_FIELDS) {
+    const value = params.get(param)?.trim();
+    if (value) kept.set(param, clip(value, MAX_TAG_LENGTH));
+  }
+  const query = kept.toString();
+  return query ? `?${query}` : '';
+}
+
+/**
+ * The first-touch campaign of this tab session as analytics event parameters,
+ * so a donation started or completed later in the visit can still be credited
+ * to the tagged link the visitor arrived from. Empty when nothing was tagged.
+ */
+export function campaignEventParams(source: VisitSource | null = getVisitSource()): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (source?.utmSource) params.first_touch_source = source.utmSource;
+  if (source?.utmMedium) params.first_touch_medium = source.utmMedium;
+  if (source?.utmCampaign) params.first_touch_campaign = source.utmCampaign;
+  return params;
+}

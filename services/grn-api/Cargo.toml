@@ -52,6 +52,7 @@ geohash = "0.13"
 sha2 = { workspace = true }
 hmac = "0.12"
 hex = { workspace = true }
+aws-sdk-dynamodb = "1"
 
 [dev-dependencies]
 serial_test = { workspace = true }

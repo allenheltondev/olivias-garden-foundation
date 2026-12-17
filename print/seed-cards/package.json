@@ -1,0 +1,21 @@
+{
+  "name": "@olivias/print-seed-cards",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Print-ready thank-you cards for free seed mailings (#490). Not deployed.",
+  "scripts": {
+    "generate": "node ./scripts/generate.mjs",
+    "extract:okra": "node ./scripts/extract-okra.mjs",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@fontsource/fira-sans": "^5.3.1",
+    "@fontsource/gelasio": "^5.3.1",
+    "jsqr": "^1.4.0",
+    "pdf-lib": "^1.17.1",
+    "playwright": "1.59.1",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.34.5"
+  }
+}

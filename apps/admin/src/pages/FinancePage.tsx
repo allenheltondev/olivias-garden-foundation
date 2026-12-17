@@ -12,6 +12,8 @@ import {
 import { Button, Card, EmptyState, FormFeedback, PageHeading } from '@olivias/ui';
 import { getFinanceRevenue, type FinanceBucket, type FinanceRevenueResponse } from '../api';
 import type { AdminSession } from '../auth/session';
+import { accountingRange } from './accounting-range';
+import { Ledger } from './Ledger';
 import { PayItForwardReport } from './PayItForwardReport';
 import { SponsorshipReport } from './SponsorshipReport';
 import { SeedFulfillmentReport } from './SeedFulfillmentReport';
@@ -43,25 +45,18 @@ function formatMoney(cents: number): string {
   }).format((cents ?? 0) / 100);
 }
 
-function formatBucketLabel(periodStart: string, granularity: Granularity): string {
+export function formatBucketLabel(periodStart: string, granularity: Granularity): string {
   const date = new Date(periodStart);
   if (Number.isNaN(date.valueOf())) return periodStart;
   if (granularity === 'day') {
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString(undefined, { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
   }
   if (granularity === 'week') {
-    return `Wk of ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+    return `Wk of ${date.toLocaleDateString(undefined, { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}`;
   }
-  return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  return date.toLocaleDateString(undefined, { timeZone: 'America/Chicago', month: 'short', year: 'numeric' });
 }
 
-function rangeBoundaries(days: number): { from: string; to: string } {
-  const to = new Date();
-  const from = new Date(to);
-  from.setUTCDate(from.getUTCDate() - days);
-  from.setUTCHours(0, 0, 0, 0);
-  return { from: from.toISOString(), to: to.toISOString() };
-}
 
 interface ChartRow {
   label: string;
@@ -108,7 +103,7 @@ export function FinancePage({ session }: FinancePageProps) {
   );
   const activeGranularity: Granularity = granularityOverride ?? activeRange.granularity;
   // One range for both reports, fixed when the range changes.
-  const { from, to } = useMemo(() => rangeBoundaries(activeRange.days), [activeRange.days]);
+  const { first, last, from, to } = useMemo(() => accountingRange(activeRange.days), [activeRange.days]);
 
   useEffect(() => {
     let active = true;
@@ -134,8 +129,8 @@ export function FinancePage({ session }: FinancePageProps) {
 
   return (
     <section className="admin-section admin-finance">
-      <PageHeading title="Revenue">
-        <p>Donations and merchandise revenue over time. Recurring donations are split out so you can see Garden Club versus one-time gifts.</p>
+      <PageHeading title="Finance">
+        <p>Reports cover {first} through {last} in Central time (America/Chicago).</p>
       </PageHeading>
 
       <div className="admin-finance__controls">
@@ -172,6 +167,8 @@ export function FinancePage({ session }: FinancePageProps) {
         </div>
       </div>
 
+      <Ledger token={session.accessToken} from={first} to={last} revenue={data?.totals.totalCents} />
+      <h2>Donations and merchandise</h2>
       {error ? <FormFeedback tone="error">{error}</FormFeedback> : null}
 
       <div className="admin-finance__totals" aria-busy={isLoading}>

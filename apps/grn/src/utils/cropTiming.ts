@@ -12,6 +12,7 @@ export function formatDate(iso: string | null): string | null {
   const parsed = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime())) return iso;
   return parsed.toLocaleDateString(undefined, {
+    timeZone: 'UTC',
     month: 'short',
     day: 'numeric',
     year: 'numeric',

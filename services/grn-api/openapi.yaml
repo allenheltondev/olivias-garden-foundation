@@ -55,7 +55,13 @@ tags:
     description: The grower's private garden journal
   - name: Admin
     description: Reviewer-only endpoints; non-admin callers receive 403
+  - name: Guidance
+    description: Grower-confirmed garden plan progress
 paths:
+  /guidance/plans/{planId}/progress:
+    $ref: 'openapi/paths/guidance.yaml#/~1guidance~1plans~1{planId}~1progress'
+  /guidance/plans/{planId}/objectives/{objectiveId}:
+    $ref: 'openapi/paths/guidance.yaml#/~1guidance~1plans~1{planId}~1objectives~1{objectiveId}'
   /me:
     $ref: 'openapi/paths/profile.yaml#/~1me'
   /me/entitlements:

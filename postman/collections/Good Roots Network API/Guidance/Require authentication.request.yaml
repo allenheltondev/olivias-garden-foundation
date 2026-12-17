@@ -1,0 +1,16 @@
+$kind: http-request
+name: Require authentication
+method: GET
+url: '{{baseUrl}}/guidance/plans/first-garden/progress'
+order: 8000
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Require authentication", () => {
+        pm.response.to.have.status(401);
+        const body = pm.response.json();
+        pm.expect(body.message || body.error).to.be.a("string");
+      });

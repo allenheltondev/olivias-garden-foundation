@@ -1,0 +1,24 @@
+$kind: http-request
+name: Check correction history
+method: GET
+url: '{{baseUrl}}/admin/finance/entries?from=2026-01-01&to=2026-01-31'
+order: 3211
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Check correction history", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.entries).to.be.an("array");
+          if (pm.variables.get("financeTestDatabase") === "true") {
+              const rows = body.entries.filter(e => e.id === "9fe2fcac-dbc5-47d9-bdf2-4c770d901260");
+              pm.expect(rows).to.have.length(1);
+              pm.expect(rows[0]).to.include({kind:"expense", amountCents:120, hasReceipt:true});
+              pm.expect(rows[0].voidedAt).to.be.a("string");
+              pm.expect(rows[0].voidedBy).to.be.a("string");
+              const replacement = body.entries.find(e => e.id === "9fe2fcac-dbc5-47d9-bdf2-4c770d901261");
+              pm.expect(replacement).to.include({entryDate:"2026-01-04", kind:"income", amountCents:1250, hasReceipt:false, voidedAt:null});
+              pm.expect(rows[0]).not.to.have.property("receipt");
+          }
+      });

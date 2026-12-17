@@ -274,7 +274,10 @@ async fn complete_reminder(
         .await
         .map_err(|event| db_error(&event))?;
     let inserted = transaction
-        .query_opt(RECORD_COMPLETION_SQL, &[&completion_id, &reminder_id, &user_id])
+        .query_opt(
+            RECORD_COMPLETION_SQL,
+            &[&completion_id, &reminder_id, &user_id],
+        )
         .await
         .map_err(|event| db_error(&event))?;
 

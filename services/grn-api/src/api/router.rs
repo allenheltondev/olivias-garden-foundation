@@ -1,7 +1,7 @@
 use crate::handlers::{
     agent_task, ai_copilot, analytics, annotation, api_access_request, api_key, bed, billing,
-    catalog, claim, claim_read, crop, feed, garden_canvas, garden_review, garden_share, journal,
-    listing, listing_discovery, reminder, request, user,
+    catalog, claim, claim_read, crop, feed, garden_canvas, garden_review, garden_share, guidance,
+    journal, listing, listing_discovery, reminder, request, user,
 };
 use crate::middleware::correlation::{
     add_correlation_id_to_response, extract_or_generate_correlation_id,
@@ -188,7 +188,9 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
 
         ("GET", "/catalog/crops") => handle(catalog::list_catalog_crops().await)?,
         _ => {
-            if let Some(result) =
+            if let Some(path) = request_path.strip_prefix("/guidance/plans/") {
+                handle(Box::pin(guidance::route(event, &correlation_id, path)).await)?
+            } else if let Some(result) =
                 Box::pin(route_journal_request(event, &correlation_id, request_path)).await
             {
                 handle(result)?
@@ -225,6 +227,55 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
     Ok(response_with_correlation)
 }
 
+async fn route_crop_request(
+    event: &Request,
+    correlation_id: &str,
+    rest: &str,
+) -> Result<Response<Body>, lambda_http::Error> {
+    if let Some((crop_library_id, harvest_id)) = rest.split_once("/harvests/") {
+        let result = match event.method().as_str() {
+            "PUT" => crop::update_harvest(event, correlation_id, crop_library_id, harvest_id).await,
+            "DELETE" => {
+                crop::delete_harvest(event, correlation_id, crop_library_id, harvest_id).await
+            }
+            _ => method_not_allowed(),
+        };
+        return handle(result);
+    }
+
+    if let Some(crop_library_id) = rest.strip_suffix("/journal") {
+        let result = match event.method().as_str() {
+            "GET" => {
+                Box::pin(journal::list_crop_history(
+                    event,
+                    correlation_id,
+                    crop_library_id,
+                ))
+                .await
+            }
+            _ => method_not_allowed(),
+        };
+        return handle(result);
+    }
+
+    if let Some(crop_library_id) = rest.strip_suffix("/harvests") {
+        let result = match event.method().as_str() {
+            "GET" => crop::list_harvests(event, correlation_id, crop_library_id).await,
+            "POST" => crop::record_harvest(event, correlation_id, crop_library_id).await,
+            _ => method_not_allowed(),
+        };
+        return handle(result);
+    }
+
+    let result = match event.method().as_str() {
+        "GET" => crop::get_my_crop(event, correlation_id, rest).await,
+        "PUT" => crop::update_my_crop(event, correlation_id, rest).await,
+        "DELETE" => crop::delete_my_crop(event, correlation_id, rest).await,
+        _ => method_not_allowed(),
+    };
+    handle(result)
+}
+
 async fn route_dynamic_routes(
     event: &Request,
     correlation_id: &str,
@@ -235,50 +286,7 @@ async fn route_dynamic_routes(
     }
 
     if let Some(rest) = request_path.strip_prefix("/crops/") {
-        if let Some((crop_library_id, harvest_id)) = rest.split_once("/harvests/") {
-            let result = match event.method().as_str() {
-                "PUT" => {
-                    crop::update_harvest(event, correlation_id, crop_library_id, harvest_id).await
-                }
-                "DELETE" => {
-                    crop::delete_harvest(event, correlation_id, crop_library_id, harvest_id).await
-                }
-                _ => method_not_allowed(),
-            };
-            return handle(result);
-        }
-
-        if let Some(crop_library_id) = rest.strip_suffix("/journal") {
-            let result = match event.method().as_str() {
-                "GET" => {
-                    Box::pin(journal::list_crop_history(
-                        event,
-                        correlation_id,
-                        crop_library_id,
-                    ))
-                    .await
-                }
-                _ => method_not_allowed(),
-            };
-            return handle(result);
-        }
-
-        if let Some(crop_library_id) = rest.strip_suffix("/harvests") {
-            let result = match event.method().as_str() {
-                "GET" => crop::list_harvests(event, correlation_id, crop_library_id).await,
-                "POST" => crop::record_harvest(event, correlation_id, crop_library_id).await,
-                _ => method_not_allowed(),
-            };
-            return handle(result);
-        }
-
-        let result = match event.method().as_str() {
-            "GET" => crop::get_my_crop(event, correlation_id, rest).await,
-            "PUT" => crop::update_my_crop(event, correlation_id, rest).await,
-            "DELETE" => crop::delete_my_crop(event, correlation_id, rest).await,
-            _ => method_not_allowed(),
-        };
-        return handle(result);
+        return route_crop_request(event, correlation_id, rest).await;
     }
 
     if let Some(result) = route_garden_designer_request(event, correlation_id, request_path).await {

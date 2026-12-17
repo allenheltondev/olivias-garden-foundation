@@ -20,6 +20,7 @@ import {
   createStoreProductImageUploadIntent
 } from '../services/store-images.mjs';
 import { listActivity } from '../services/activity.mjs';
+import { LedgerError, readEntries, saveEntry } from '../services/ledger.mjs';
 import { getRevenueSummary } from '../services/finance.mjs';
 import {
   listImpactMetrics,
@@ -318,6 +319,28 @@ app.put('/admin/site-announcement', async ({ event }) => {
   }
 });
 
+async function ledgerRoute({ event }) {
+  const correlationId = getCorrelationId(event);
+  const method = event.requestContext?.http?.method ?? event.httpMethod;
+  logRouteHit(method + ' /admin/finance/entries', event);
+  try {
+    const result = method === 'PUT'
+      ? await saveEntry(event, parseJsonBody(event))
+      : await readEntries(event);
+    const response = jsonResponse(200, result, correlationId);
+    response.headers['cache-control'] = 'private, no-store';
+    return response;
+  } catch (error) {
+    if (error instanceof LedgerError) return errorResponse(error.status, error.message, correlationId);
+    const response = mapApiError(error, correlationId);
+    if (response.statusCode !== 500) return response;
+    logger.error('Finance entry request failed', { correlationId, method, errorName: error.name });
+    return errorResponse(500, 'Unable to access finance entries.', correlationId);
+  }
+}
+
+app.get('/admin/finance/entries', ledgerRoute);
+app.put('/admin/finance/entries', ledgerRoute);
 app.get('/admin/finance/revenue', async ({ event }) => {
   const correlationId = getCorrelationId(event);
   logRouteHit('GET /admin/finance/revenue', event);

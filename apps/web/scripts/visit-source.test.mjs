@@ -7,6 +7,8 @@ const source = await readFile(new URL('../src/observability/visit-source.ts', im
 const {
   VISIT_SOURCE_STORAGE_KEY,
   buildVisitSource,
+  campaignEventParams,
+  campaignQuery,
   captureVisitSource,
   externalReferrer,
   getVisitSource,
@@ -76,4 +78,23 @@ test('getVisitSource tolerates missing, corrupt and unavailable storage', () => 
   const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
   assert.equal(getVisitSource({ sessionStorage: throwing }), null);
   assert.doesNotThrow(() => captureVisitSource(fakeWindow({ href: 'https://oliviasgarden.org/', storage: throwing })));
+});
+
+test('campaignQuery keeps only UTM tags, in a stable order', () => {
+  assert.equal(
+    campaignQuery('?session_id=cs_123&utm_campaign=free_seeds&utm_source=seed_card&q=okra&utm_medium=print'),
+    '?utm_source=seed_card&utm_medium=print&utm_campaign=free_seeds',
+  );
+  assert.equal(campaignQuery('?session_id=cs_123'), '');
+  assert.equal(campaignQuery(''), '');
+  assert.equal(campaignQuery('?utm_source=%20%20'), '');
+});
+
+test('campaignEventParams reports the first-touch campaign for donation events', () => {
+  assert.deepEqual(
+    campaignEventParams({ firstSeenAt: 'x', utmSource: 'seed_card', utmMedium: 'print', utmCampaign: 'free_seeds', utmTerm: 't' }),
+    { first_touch_source: 'seed_card', first_touch_medium: 'print', first_touch_campaign: 'free_seeds' },
+  );
+  assert.deepEqual(campaignEventParams({ firstSeenAt: 'x', referrer: 'https://example.com' }), {});
+  assert.deepEqual(campaignEventParams(null), {});
 });

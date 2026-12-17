@@ -1,0 +1,14 @@
+$kind: http-request
+name: Invalid range
+method: GET
+url: '{{baseUrl}}/admin/finance/entries?from=2026-02-30&to=2026-03-01'
+order: 3205
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Invalid range", function () {
+          pm.response.to.have.status(400);
+          const body = pm.response.json();
+          pm.expect(body.error).to.be.a("string");
+      });

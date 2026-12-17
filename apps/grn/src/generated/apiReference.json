@@ -91,6 +91,10 @@
     {
       "name": "Admin",
       "description": "Reviewer-only endpoints; non-admin callers receive 403"
+    },
+    {
+      "name": "Guidance",
+      "description": "Grower-confirmed garden plan progress"
     }
   ],
   "operations": [
@@ -1987,6 +1991,127 @@
         },
         {
           "status": "404",
+          "description": "Error payload",
+          "shape": "object"
+        }
+      ]
+    },
+    {
+      "path": "/guidance/plans/{planId}/objectives/{objectiveId}",
+      "method": "PUT",
+      "operationId": "updateGuidanceObjective",
+      "summary": "Record a confirmed garden plan answer",
+      "description": "Send only after the grower confirms the current proposal. Use the revision from GET and a fresh UUID. Replay the identical request to recover its original response. A changed payload or stale revision returns 409.",
+      "tags": [
+        "Guidance",
+        "Grower Only",
+        "Idempotent"
+      ],
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "type": "string",
+          "description": null
+        },
+        {
+          "name": "objectiveId",
+          "in": "path",
+          "required": true,
+          "type": "string",
+          "description": null
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "shape": "object"
+      },
+      "responses": [
+        {
+          "status": "200",
+          "description": "Grower plan progress",
+          "shape": "object"
+        },
+        {
+          "status": "400",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "401",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "403",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "404",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "409",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "503",
+          "description": "Error payload",
+          "shape": "object"
+        }
+      ]
+    },
+    {
+      "path": "/guidance/plans/{planId}/progress",
+      "method": "GET",
+      "operationId": "getGuidanceProgress",
+      "summary": "Read your garden plan progress",
+      "description": "Returns open objectives at revision zero before the first answer.",
+      "tags": [
+        "Guidance",
+        "Grower Only",
+        "Idempotent"
+      ],
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "type": "string",
+          "description": null
+        }
+      ],
+      "requestBody": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "Grower plan progress",
+          "shape": "object"
+        },
+        {
+          "status": "401",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "403",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "404",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "503",
           "description": "Error payload",
           "shape": "object"
         }

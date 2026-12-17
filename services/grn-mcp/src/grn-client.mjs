@@ -10,8 +10,6 @@
 
 export class ToolError extends Error {}
 
-const TIMEOUT_MS = 25_000;
-
 /** The message a GRN error body carries, in either shape the API uses. */
 export function errorMessage(body, fallback) {
   if (!body || typeof body !== 'object') return fallback;
@@ -52,7 +50,7 @@ export function buildRequest(operation, args = {}) {
   };
 }
 
-export function createGrnClient({ baseUrl, key, correlationId, fetch: fetcher = fetch, logger = console }) {
+export function createGrnClient({ baseUrl, key, correlationId, fetch: fetcher = fetch, logger = console, deadline, expiresAt, now }) {
   const root = baseUrl.replace(/\/+$/, '');
 
   /**
@@ -61,8 +59,12 @@ export function createGrnClient({ baseUrl, key, correlationId, fetch: fetcher = 
    * the path of get_shared_garden) or a grower's ids.
    */
   async function send(method, path, { headers = {}, body, label = { operation: null, route: null } } = {}) {
-    const started = Date.now();
+    const started = now();
+    if (started >= expiresAt) throw new ToolError('Access token refused. Sign in again.');
+    const remaining = deadline - started;
+    if (remaining <= 0) throw new ToolError('Request timed out before dispatch.');
     let response;
+    let text;
     try {
       response = await fetcher(`${root}${path}`, {
         method,
@@ -74,20 +76,20 @@ export function createGrnClient({ baseUrl, key, correlationId, fetch: fetcher = 
           ...headers
         },
         body,
-        signal: AbortSignal.timeout(TIMEOUT_MS)
+        signal: AbortSignal.timeout(remaining)
       });
+      text = await response.text();
     } catch (error) {
       logger.warn?.(JSON.stringify({ level: 'WARN', msg: 'GRN API unreachable', correlationId, method, ...label, error: error?.name }));
       throw new ToolError('The Good Roots Network API did not answer. Try again shortly.');
     }
-    const text = await response.text();
     let parsed = null;
     try {
       parsed = text ? JSON.parse(text) : null;
     } catch {
       parsed = null;
     }
-    logger.info?.(JSON.stringify({ level: 'INFO', msg: 'GRN API call', correlationId, method, ...label, status: response.status, ms: Date.now() - started }));
+    logger.info?.(JSON.stringify({ level: 'INFO', msg: 'GRN API call', correlationId, method, ...label, status: response.status, ms: now() - started }));
     return { status: response.status, body: parsed };
   }
 

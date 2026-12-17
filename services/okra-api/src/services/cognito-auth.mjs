@@ -123,6 +123,7 @@ export async function fetchContributorProfileFromAccessToken(token, payload) {
   const baseContributor = {
     sub: firstNonEmptyString(payload.sub),
     email: firstNonEmptyString(payload.email),
+    ...(payload.email_verified === true && { verifiedEmail: firstNonEmptyString(payload.email) }),
     name: firstNonEmptyString(
       payload.name,
       payload.given_name,
@@ -131,7 +132,7 @@ export async function fetchContributorProfileFromAccessToken(token, payload) {
     )
   };
 
-  if (baseContributor.email && baseContributor.name) {
+  if (baseContributor.verifiedEmail && baseContributor.name) {
     return baseContributor;
   }
 
@@ -144,6 +145,7 @@ export async function fetchContributorProfileFromAccessToken(token, payload) {
     return {
       sub: baseContributor.sub,
       email: firstNonEmptyString(attributes.email, baseContributor.email),
+      ...(attributes.email_verified === 'true' && { verifiedEmail: firstNonEmptyString(attributes.email) }),
       name: firstNonEmptyString(
         attributes.name,
         attributes.given_name,
@@ -153,7 +155,7 @@ export async function fetchContributorProfileFromAccessToken(token, payload) {
       )
     };
   } catch {
-    return baseContributor;
+    return { ...baseContributor, profileUnavailable: true };
   }
 }
 

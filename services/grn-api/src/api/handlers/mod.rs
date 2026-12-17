@@ -14,6 +14,7 @@ pub mod feed;
 pub mod garden_canvas;
 pub mod garden_review;
 pub mod garden_share;
+pub mod guidance;
 pub mod journal;
 pub mod listing;
 pub mod listing_discovery;

@@ -88,7 +88,7 @@ export async function getRevenueSummary({ from, to, granularity, queryFn = query
   const donationsResult = await queryFn(
     `
       select
-        date_trunc($3, coalesce(paid_at, received_at)) as period_start,
+        date_trunc($3, coalesce(paid_at, received_at), 'America/Chicago') as period_start,
         donation_mode,
         sum(amount_cents - refunded_amount_cents)::bigint as cents
       from donation_events
@@ -106,7 +106,7 @@ export async function getRevenueSummary({ from, to, granularity, queryFn = query
   const merchResult = await queryFn(
     `
       select
-        date_trunc($3, paid_at) as period_start,
+        date_trunc($3, paid_at, 'America/Chicago') as period_start,
         sum(items_total)::bigint as cents
       from (
         select

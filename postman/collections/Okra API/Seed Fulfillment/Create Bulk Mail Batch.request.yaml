@@ -1,0 +1,36 @@
+$kind: http-request
+name: Create Bulk Mail Batch
+description: Starts a bulk mail batch with a client-chosen id so a retry is safe. Never closed here, so it sets aside no real requests.
+method: POST
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail'
+order: 12000
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-create
+body:
+  mode: raw
+  raw: '{ "batch_id": "{{bulkMailBatchId}}", "label": "Postman contract test", "packets_prepared": 0 }'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.collectionVariables.set("bulkMailBatchId", require("uuid").v4());
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+
+      pm.test("The batch starts preparing with the given id", function () {
+          const body = pm.response.json();
+          pm.expect(body.created).to.eql(true);
+          pm.expect(body.batch.id).to.eql(pm.collectionVariables.get("bulkMailBatchId"));
+          pm.expect(body.batch.status).to.eql("preparing");
+          pm.expect(body.batch.packetsPrepared).to.eql(0);
+          pm.expect(body.batch.requestIds).to.eql([]);
+      });

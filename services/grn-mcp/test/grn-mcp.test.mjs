@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import generated from '../src/generated/operations.json' with { type: 'json' };
 import { EXCLUDED, buildCatalog, inputSchemaFor, toolName } from '../src/catalog.mjs';
-import { ToolError, buildRequest, errorMessage } from '../src/grn-client.mjs';
+import { ToolError, buildRequest, createGrnClient, errorMessage } from '../src/grn-client.mjs';
 import { bearerKey, grnMcpEndpoint } from '../src/handler.mjs';
 import { toRequest, toResult } from '../src/handlers/mcp.mjs';
 
@@ -47,6 +47,11 @@ describe('the catalog', () => {
     for (const operation of generated.operations.filter((o) => o.tags.includes('AI'))) {
       assert.ok(operation.operationId in EXCLUDED, operation.operationId);
     }
+  });
+
+  it('allows progress reads but never offers direct model writes', () => {
+    assert.ok(names.includes('get_guidance_progress'));
+    assert.ok(!names.includes('update_guidance_objective'));
   });
 
   it('never lets a key manage keys, nor reach admin endpoints', () => {
@@ -196,6 +201,7 @@ describe('the endpoint', () => {
     }));
     return { status: res.status, headers: res.headers, body: await res.json() };
   }
+  const accessToken = (seconds = 30) => 'header.' + Buffer.from(JSON.stringify({ exp: clock / 1000 + seconds })).toString('base64url') + '.sig';
   const call = async (name, args = {}) => (await rpc(KEY, 'tools/call', { name, arguments: args })).body.result;
 
   it('refuses no key, a malformed key and a revoked key, with a pointer to Settings', async () => {
@@ -206,8 +212,89 @@ describe('the endpoint', () => {
     const revoked = await rpc(OTHER_KEY, 'tools/list');
     assert.equal(revoked.status, 401);
     assert.match(revoked.body.error.message, /revoked/);
-    // A Cognito JWT is not accepted here: keys only.
-    assert.equal((await rpc('eyJhbGciOiJSUzI1NiJ9.e30.sig', 'tools/list')).status, 401);
+  });
+
+  it('delegates JWT validation and rechecks even a recently accepted token', async () => {
+    const jwt = accessToken();
+    routes['GET /me'] = () => [200, { id: 'alice' }];
+    routes['GET /beds'] = () => [200, []];
+    const result = await rpc(jwt, 'tools/call', { name: 'list_my_beds', arguments: {} }, { 'x-correlation-id': 'turn-1' });
+    assert.equal(result.status, 200);
+    assert.notEqual(result.body.result.isError, true);
+    assert.deepEqual(calls.map(c => c.path), ['/me', '/beds']);
+    for (const { init } of calls) {
+      assert.equal(init.headers.authorization, 'Bearer ' + jwt);
+      assert.equal(init.headers['x-correlation-id'], 'turn-1');
+    }
+    routes['GET /me'] = () => [403, { error: 'expired' }];
+    const expired = await rpc(jwt, 'tools/list');
+    assert.equal(expired.status, 401);
+    assert.match(expired.body.error.message, /Sign in/);
+    assert.equal(calls.length, 3);
+  });
+
+  it('shares the request deadline across a slow preflight and the tool', async (t) => {
+    const timeout = t.mock.method(AbortSignal, 'timeout');
+    routes['GET /me'] = () => {
+      clock += 10_000;
+      return [200, { id: 'alice' }];
+    };
+    routes['GET /beds'] = () => [200, []];
+    const { body } = await rpc(accessToken(), 'tools/call', { name: 'list_my_beds', arguments: {} });
+    assert.notEqual(body.result.isError, true);
+    assert.deepEqual(timeout.mock.calls.map(c => c.arguments[0]), [25_000, 15_000]);
+  });
+
+  it('never dispatches after the request budget is exhausted, including key cache misses', async () => {
+    routes['GET /me'] = () => {
+      clock += 25_000;
+      return [200, { id: 'alice' }];
+    };
+    for (const token of [accessToken(), KEY]) {
+      assert.equal((await rpc(token, 'tools/call', { name: 'list_my_beds', arguments: {} })).status, 503);
+    }
+    assert.deepEqual(calls.map(c => c.path), ['/me', '/me']);
+  });
+
+  it('refuses tools and discovery if the token expires during preflight', async () => {
+    routes['GET /me'] = () => {
+      clock += 1_000;
+      return [200, { id: 'alice' }];
+    };
+    for (const method of ['tools/call', 'tools/list']) {
+      const jwt = accessToken(1);
+      const result = await rpc(jwt, method, method === 'tools/call' ? { name: 'list_my_beds', arguments: {} } : {});
+      assert.equal(result.status, 401);
+    }
+    assert.deepEqual(calls.map(c => c.path), ['/me', '/me']);
+  });
+
+  it('checks expiry again at dispatch after preflight has succeeded', async (t) => {
+    const fetch = t.mock.fn(async () => Response.json({ id: 'alice' }));
+    const client = createGrnClient({
+      baseUrl: API, key: accessToken(1), correlationId: 'turn-1', fetch, logger: quiet,
+      now: () => clock, deadline: clock + 25_000, expiresAt: clock + 1_000
+    });
+    await client.send('GET', '/me');
+    clock += 1_000;
+    await assert.rejects(client.call(op('listMyBeds'), {}), /Sign in again/);
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+
+  it('rejects expired tokens even when the gateway still allows them', async () => {
+    const jwt = accessToken();
+    routes['GET /me'] = () => [200, { id: 'alice' }];
+    assert.equal((await rpc(jwt, 'tools/list')).status, 200);
+    clock += 30_000;
+    for (const invalid of [jwt, 'header.e30.sig', 'header.invalid.sig']) {
+      assert.equal((await rpc(invalid, 'tools/list')).status, 401);
+    }
+    assert.equal(calls.length, 1);
+  });
+
+  it('keeps JWT requests separate from cached API keys', async () => {
+    await rpc(KEY, 'tools/list');
+    assert.equal((await rpc(accessToken(), 'tools/list')).status, 401);
   });
 
   it('answers 503, not 401, when the API cannot be asked', async () => {
