@@ -24,6 +24,10 @@ scripts:
       });
 
       pm.test("Subscribers expose the summary fields", function () {
+          response.subscribers.forEach(function (row) {
+              pm.expect(row.email).to.be.a("string").and.not.empty;
+              pm.expect(Number.isInteger(row.engagementCount)).to.eql(true);
+          });
           if (response.subscribers.length === 0) return;
           const first = response.subscribers[0];
           ["email", "firstName", "lastName", "addedAt", "engagementCount", "lastEngagedIssue", "suspectedBot"].forEach(function (key) {

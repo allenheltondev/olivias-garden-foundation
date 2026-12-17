@@ -36,3 +36,19 @@ scripts:
           const numbers = response.growth.points.map(function (p) { return p.issueNumber; });
           pm.expect(numbers).to.eql(numbers.slice().sort(function (a, b) { return a - b; }));
       });
+
+      pm.test("Available sections have numeric counts and issue identifiers", function () {
+          if (response.totalSubscribers !== null) pm.expect(Number.isInteger(response.totalSubscribers)).to.eql(true);
+          if (response.growth) response.growth.points.forEach(function (point) {
+              pm.expect(Number.isInteger(point.issueNumber) && Number.isInteger(point.subscribers)).to.eql(true);
+          });
+          if (response.engagement) response.engagement.issues.forEach(function (issue) {
+              pm.expect(Number.isInteger(issue.issueNumber)).to.eql(true);
+          });
+          if (response.health && !response.health.bootstrap) {
+              ["highlyEngaged", "occasional", "dormant"].forEach(function (key) {
+                  pm.expect(Number.isInteger(response.health[key].count)).to.eql(true);
+                  pm.expect(Number.isFinite(response.health[key].percentage)).to.eql(true);
+              });
+          }
+      });
