@@ -1363,6 +1363,8 @@ export interface FinanceEntry {
   description: string;
   amountCents: number;
   hasReceipt: boolean;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
 }
 
 const entriesUrl = () => getAdminApiBaseUrl() + '/admin/finance/entries';
@@ -1371,10 +1373,16 @@ export function listEntries(token: string, from: string, to: string) {
   return requestJson<{ entries: FinanceEntry[] }>(entriesUrl() + '?' + new URLSearchParams({ from, to }), token);
 }
 
-export function saveEntry(token: string, entry: Omit<FinanceEntry, 'hasReceipt'> & { receipt?: string }) {
+export function saveEntry(token: string, entry: Omit<FinanceEntry, 'hasReceipt' | 'voidedAt' | 'voidedBy'> & { receipt?: string }) {
   return requestJson<{ id: string }>(entriesUrl(), token, { method: 'PUT', body: JSON.stringify(entry) });
 }
 
 export function getReceipt(token: string, receiptId: string) {
   return requestJson<{ receipt: string }>(entriesUrl() + '?' + new URLSearchParams({ receiptId }), token);
+}
+
+export function voidEntry(token: string, id: string) {
+  return requestJson<{ id: string; voided: true }>(entriesUrl(), token, {
+    method: 'PUT', body: JSON.stringify({ id, action: 'void' }),
+  });
 }

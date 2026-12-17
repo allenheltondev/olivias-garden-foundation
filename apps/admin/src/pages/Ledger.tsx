@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Card } from '@olivias/ui';
-import { getReceipt, listEntries, saveEntry, type FinanceEntry } from '../api';
+import { getReceipt, listEntries, saveEntry, voidEntry, type FinanceEntry } from '../api';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
@@ -52,15 +52,15 @@ function Receipt({ token, id }: { token: string; id: string }) {
 interface Props { token: string; from: string; to: string; revenue?: number }
 
 export function Ledger({ token, from, to, revenue }: Props) {
-  const now = new Date();
-  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const [entries, setEntries] = useState<FinanceEntry[]>();
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [id, setId] = useState(() => crypto.randomUUID());
   const [kind, setKind] = useState<FinanceEntry['kind']>('expense');
+  const [uncertain, setUncertain] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [voidError, setVoidError] = useState('');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -73,10 +73,38 @@ export function Ledger({ token, from, to, revenue }: Props) {
     return () => { active = false; };
   }, [token, from, to, refresh]);
 
+  function resetDraft() {
+    setKind('expense');
+    setId(crypto.randomUUID());
+    setUncertain(false);
+    setError('');
+    setNotice('');
+  }
+
+  async function cancelEntry(row: FinanceEntry) {
+    if (!window.confirm('Void ' + row.description + ' (' + usd.format(row.amountCents / 100)
+      + ')? The original and any receipt will remain in the history. Enter a replacement separately.')) return;
+    setSaving(true);
+    setNotice('');
+    setVoidError('');
+    try {
+      await voidEntry(token, row.id);
+      setNotice('Entry voided. You can now enter a replacement.');
+    } catch {
+      setVoidError('Could not confirm the void. Check the history before entering a replacement.');
+    } finally {
+      setRefresh(value => value + 1);
+      setSaving(false);
+    }
+  }
+
+  const committed = uncertain && entries?.find(row => row.id === id);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || committed) return;
     const form = event.currentTarget;
+    let sent = false;
     const fields = new FormData(form);
     setSaving(true);
     setNotice('');
@@ -85,17 +113,20 @@ export function Ledger({ token, from, to, revenue }: Props) {
       if (!navigator.onLine) throw new Error('Offline. Reconnect and save again.');
       const file = fields.get('receipt');
       const receipt = file instanceof File && file.size ? await resizeReceipt(file) : undefined;
+      sent = true;
       await saveEntry(token, {
         id, kind, receipt, entryDate: String(fields.get('date')),
         description: String(fields.get('description')).trim(),
         amountCents: Math.round(Number(fields.get('amount')) * 100),
       });
-      form.reset();
-      setKind('expense');
-      setId(crypto.randomUUID());
+      resetDraft();
       setNotice('Entry saved.');
       setRefresh(value => value + 1);
     } catch (err) {
+      if (sent) {
+        setUncertain(true);
+        setRefresh(value => value + 1);
+      }
       setError(err instanceof Error ? err.message : 'Could not save. Try again.');
     } finally {
       setSaving(false);
@@ -103,7 +134,7 @@ export function Ledger({ token, from, to, revenue }: Props) {
   }
 
   const sum = (type: FinanceEntry['kind']) => entries?.reduce((total, row) =>
-    total + (row.kind === type ? row.amountCents : 0), 0) ?? 0;
+    total + (!row.voidedAt && row.kind === type ? row.amountCents : 0), 0) ?? 0;
   const expenses = sum('expense');
   const income = revenue === undefined ? undefined : revenue + sum('income');
   const totals = { Income: income, Expenses: expenses, Net: income === undefined ? undefined : income - expenses };
@@ -118,18 +149,22 @@ export function Ledger({ token, from, to, revenue }: Props) {
     <Card>
       <h2>Manual entries</h2>
       <p>Income includes donations and merchandise shown below. Only add other income here. Record expenses once, including shipping and fees.</p>
-      <form onSubmit={submit}>
+      <form key={id} onSubmit={submit}>
         <label>Type<select disabled={saving} value={kind} onChange={e => setKind(e.target.value === 'income' ? 'income' : 'expense')}>
           <option value="expense">Expense</option><option value="income">Income</option>
         </select></label>
-        <label>Date<input disabled={saving} name="date" type="date" required min={from} max={to} defaultValue={today >= from && today <= to ? today : to} /></label>
+        <label>Date<input disabled={saving} name="date" type="date" required min={from} max={to} defaultValue={to} /></label>
         <label>Amount (USD)<input disabled={saving} name="amount" type="number" inputMode="decimal" min="0.01" max="21474836.47" step="0.01" required /></label>
         <label>Description<input disabled={saving} name="description" required maxLength={200} /></label>
         {kind === 'expense' && <label>Receipt (optional)<input disabled={saving} name="receipt" type="file" accept="image/jpeg,image/png,image/webp" /></label>}
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save entry'}</Button>
+        <Button type="submit" disabled={saving || !!committed}>{saving ? 'Saving…' : 'Save entry'}</Button>
+        {uncertain && <Button type="button" variant="secondary" disabled={saving} onClick={resetDraft}>Discard draft and start new</Button>}
       </form>
+      {committed ? <p role="status">Already recorded as {committed.description} ({usd.format(committed.amountCents / 100)}, {committed.entryDate}, {committed.kind}). Review the saved entry below before starting a new one.</p>
+        : uncertain && <p>Check the history before starting a new entry. Retrying this draft uses the same entry ID.</p>}
       {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && !committed && <p role="alert">{error}</p>}
+      {voidError && <p role="alert">{voidError}</p>}
       {failed ? <p role="alert">Unable to load entries. <Button onClick={() => setRefresh(n => n + 1)}>Retry</Button></p>
         : !entries ? <p role="status">Loading entries…</p>
         : !entries.length ? <p>No manual entries in this range.</p>
@@ -137,6 +172,9 @@ export function Ledger({ token, from, to, revenue }: Props) {
           <strong>{row.description}</strong>
           <strong>{usd.format(row.amountCents / 100)}</strong>
           <span>{row.entryDate} · {row.kind}</span>
+          {row.voidedAt
+            ? <span>Voided {new Date(row.voidedAt).toLocaleString()} by {row.voidedBy} · Excluded from totals</span>
+            : <Button size="sm" variant="secondary" disabled={saving} onClick={() => cancelEntry(row)}>Void entry</Button>}
           {row.hasReceipt && <Receipt token={token} id={row.id} />}
         </li>)}</ul>}
     </Card>

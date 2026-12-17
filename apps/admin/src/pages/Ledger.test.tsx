@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { listEntries, saveEntry, getReceipt } from '../api';
+import { listEntries, saveEntry, voidEntry, getReceipt } from '../api';
 import { Ledger } from './Ledger';
 
-vi.mock('../api', () => ({ listEntries: vi.fn(), saveEntry: vi.fn(), getReceipt: vi.fn() }));
+vi.mock('../api', () => ({ listEntries: vi.fn(), saveEntry: vi.fn(), voidEntry: vi.fn(), getReceipt: vi.fn() }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 const props = { token: 'admin', from: '2026-01-01', to: '2026-12-01', revenue: 1000 };
 
@@ -69,5 +69,50 @@ it('saves a resized receipt with the expense', async () => {
   } finally {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  }
+});
+
+it('reconciles a committed save after a disconnect and edited retry', async () => {
+  vi.mocked(listEntries).mockResolvedValueOnce({ entries: [] }).mockRejectedValueOnce(new Error('Offline'))
+    .mockImplementation(async () => ({ entries: [{
+      id: vi.mocked(saveEntry).mock.calls[0][1].id, entryDate: props.to, description: 'Seeds',
+      amountCents: 500, kind: 'expense', hasReceipt: false,
+    }] }));
+  vi.mocked(saveEntry).mockRejectedValueOnce(new Error('Disconnected')).mockRejectedValueOnce(new Error('Conflict'));
+  render(<Ledger {...props} />);
+  await screen.findByText('No manual entries in this range.');
+  const change = (value: string) => fireEvent.change(screen.getByLabelText(/Amount/), { target: { value } });
+  change('5');
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Seeds' } });
+  fireEvent.click(screen.getByText('Save entry'));
+  await screen.findByText('Retry');
+  change('50');
+  fireEvent.click(screen.getByText('Save entry'));
+  await screen.findByText(/Already recorded as Seeds/);
+  expect(vi.mocked(saveEntry).mock.calls[1][1].id).toBe(vi.mocked(saveEntry).mock.calls[0][1].id);
+  expect((screen.getByText('Save entry').closest('button') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText('Discard draft and start new'));
+  expect((screen.getByLabelText(/Amount/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByText('Save entry').closest('button') as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('excludes voided expenses and income while retaining original receipts', async () => {
+  const row = { id: 'a', entryDate: props.to, description: 'Soil', amountCents: 500, kind: 'expense' as const, hasReceipt: true };
+  const voided = { ...row, voidedAt: '2026-12-01T12:00:00Z', voidedBy: 'admin' };
+  vi.mocked(listEntries).mockResolvedValueOnce({ entries: [row] }).mockResolvedValue({
+    entries: [voided, { ...voided, id: 'b', kind: 'income', amountCents: 123, hasReceipt: false }],
+  });
+  vi.mocked(voidEntry).mockResolvedValue({ id: 'a', voided: true });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    render(<Ledger {...props} />);
+    fireEvent.click(await screen.findByText('Void entry'));
+    expect(await screen.findAllByText(/Excluded from totals/)).toHaveLength(2);
+    expect(voidEntry).toHaveBeenCalledWith('admin', 'a');
+    expect(screen.getAllByText('$10.00')).toHaveLength(2);
+    expect(screen.getByText('$0.00')).toBeTruthy();
+    expect(screen.getByText('View receipt')).toBeTruthy();
+  } finally {
+    confirm.mockRestore();
   }
 });

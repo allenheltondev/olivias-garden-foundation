@@ -19,3 +19,21 @@ assert.deepEqual(await saveEntry(event, entry, async () => ({
 })), { id: entry.id });
 assert.equal(calls, 2);
 await assert.rejects(readEntries({ ...event, queryStringParameters: { receiptId: entry.id } }, none), { status: 404 });
+
+const cancel = { action: 'void', id: entry.id };
+await assert.rejects(saveEntry(denied, cancel, none), /Forbidden/);
+await assert.rejects(saveEntry(event, cancel, none), { status: 404 });
+await assert.rejects(saveEntry(event, { ...entry, action: 'erase' }, none), { status: 400 });
+const audit = [];
+const voidQuery = async (sql, args) => {
+  if (sql.includes('insert')) {
+    if (audit.length) return none();
+    audit.push(args);
+  }
+  return { rows: [{ entry_id: entry.id }] };
+};
+for (const userId of ['first', 'second']) {
+  const admin = { requestContext: { authorizer: { isAdmin: true, userId } } };
+  assert.deepEqual(await saveEntry(admin, cancel, voidQuery), { id: entry.id, voided: true });
+}
+assert.deepEqual(audit, [[entry.id, 'first']]);

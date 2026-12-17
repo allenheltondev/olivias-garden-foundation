@@ -27,6 +27,18 @@ export async function saveEntry(event, payload, run = query) {
   requireAdmin(auth);
   const { id, kind, description, amountCents, receipt, entryDate } = payload ?? {};
   checkId(id);
+  if (payload.action === 'void') {
+    const result = await run(`
+      insert into finance_entry_voids (entry_id, voided_by)
+      select id, $2 from finance_entries where id=$1
+      on conflict (entry_id) do nothing returning entry_id`, [id, auth.userId]);
+    if (!result.rows.length) {
+      const existing = await run('select entry_id from finance_entry_voids where entry_id=$1', [id]);
+      if (!existing.rows.length) throw new LedgerError('Entry not found.', 404);
+    }
+    return { id, voided: true };
+  }
+  if (payload.action !== undefined) throw new LedgerError('Unknown entry action.');
   date(entryDate);
   if (!['expense', 'income'].includes(kind) || typeof description !== 'string'
     || !description.trim() || description.length > 200 || description.includes('\0')) {
@@ -71,8 +83,10 @@ export async function readEntries(event, run = query) {
   if (date(from) > date(to)) throw new LedgerError('Invalid date range.');
   const { rows } = await run(`
     select id, kind, to_char(entry_date,'YYYY-MM-DD') as "entryDate", description,
-      amount_cents as "amountCents", receipt is not null as "hasReceipt"
-    from finance_entries where entry_date between $1 and $2
+      amount_cents as "amountCents", receipt is not null as "hasReceipt",
+      v.voided_at as "voidedAt", v.voided_by as "voidedBy"
+    from finance_entries left join finance_entry_voids v on v.entry_id=id
+    where entry_date between $1 and $2
     order by entry_date desc, created_at desc`, [from, to]);
   return { entries: rows };
 }
