@@ -6,7 +6,8 @@
 # only the grn-mcp host for the grower's token.
 #
 # Required env: ENVIRONMENT, GRN_AGENT_STACK_NAME, GRN_STACK_NAME, GRN_MCP_STACK_NAME, AWS_REGION
-# Optional env: FOUNDATION_DOMAIN_NAME, DOMAIN_HOSTED_ZONE_ID, GUIDE_MODEL_ID, ENABLE_AGENT_MEMORY
+# Optional env: FOUNDATION_DOMAIN_NAME, DOMAIN_HOSTED_ZONE_ID, GUIDE_MODEL_ID, ENABLE_AGENT_MEMORY,
+#   GRANT_DEPLOY_ROLE_PERMISSIONS, AGENT_RUNTIME_VERSIONS_TO_KEEP
 # Run from the repository root.
 set -euo pipefail
 
@@ -78,6 +79,12 @@ if [ -n "${GUIDE_MODEL_ID:-}" ]; then
 fi
 if [ -n "${FOUNDATION_DOMAIN_NAME:-}" ] && [ -n "${DOMAIN_HOSTED_ZONE_ID:-}" ]; then
   PARAM_OVERRIDES+=("DomainName=$FOUNDATION_DOMAIN_NAME" "DomainHostedZoneId=$DOMAIN_HOSTED_ZONE_ID")
+fi
+# Let the stack grant the deploying role the AgentCore permissions it needs
+# (assumed-role/<name>/<session> -> <name>).
+if [ "${GRANT_DEPLOY_ROLE_PERMISSIONS:-false}" = "true" ]; then
+  DEPLOY_ROLE_NAME=$(aws sts get-caller-identity --query Arn --output text | cut -d/ -f2)
+  PARAM_OVERRIDES+=("DeployRoleName=$DEPLOY_ROLE_NAME")
 fi
 
 # A failed first create leaves ROLLBACK_COMPLETE, which can only be deleted.
