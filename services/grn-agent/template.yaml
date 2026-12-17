@@ -52,14 +52,52 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional Route 53 hosted zone id for DomainName.
+  DeployRoleName:
+    Type: String
+    Default: ""
+    Description: >
+      Name of the IAM role CI deploys this stack with. When set, the stack
+      grants that role the AgentCore permissions it needs to manage the
+      runtime (and memory), before creating them. Leave empty when the
+      deploying identity already has them.
 
 Conditions:
+  HasDeployRole: !Not [!Equals [!Ref DeployRoleName, ""]]
   DeployAgentMemory: !Equals [!Ref EnableAgentMemory, "true"]
   DeployCustomDomain: !And
     - !Not [!Equals [!Ref DomainName, ""]]
     - !Not [!Equals [!Ref DomainHostedZoneId, ""]]
 
 Resources:
+  # The deploy role may not manage AgentCore on its own, so the stack grants
+  # it that before creating the runtime and memory (and removes it after them
+  # on delete). The role is CI's, not an application role. The version prune
+  # in scripts/deploy.sh relies on the same grant.
+  DeployRoleAgentCorePolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: HasDeployRole
+    Properties:
+      RoleName: !Ref DeployRoleName
+      PolicyName: !Sub "${AWS::StackName}-agentcore"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: bedrock-agentcore:*
+            Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*"
+          - Effect: Allow
+            Action: iam:PassRole
+            Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-*"
+            Condition:
+              StringEquals:
+                iam:PassedToService: bedrock-agentcore.amazonaws.com
+          - Effect: Allow
+            Action: iam:CreateServiceLinkedRole
+            Resource: "*"
+            Condition:
+              StringLike:
+                iam:AWSServiceName: "*bedrock-agentcore.amazonaws.com"
+
   # Conversation snapshots and session config (@readysetcloud/agent single
   # table), plus each session's GUIDED_PLAN row. Everything expires with TTL.
   AgentChatTable:
@@ -83,6 +121,8 @@ Resources:
   AgentMemory:
     Type: AWS::BedrockAgentCore::Memory
     Condition: DeployAgentMemory
+    Metadata:
+      DeployRolePolicy: !If [HasDeployRole, !Ref DeployRoleAgentCorePolicy, ""]
     Properties:
       Name: !Sub ogf_grn_agent_memory_${EnvironmentName}
       Description: Cross-session memory for the Good Roots garden guide
@@ -205,6 +245,8 @@ Resources:
 
   AgentRuntime:
     Type: AWS::BedrockAgentCore::Runtime
+    Metadata:
+      DeployRolePolicy: !If [HasDeployRole, !Ref DeployRoleAgentCorePolicy, ""]
     Properties:
       AgentRuntimeName: !Sub ogf_grn_agent_${EnvironmentName}
       Description: Good Roots garden guide (guided plans)
