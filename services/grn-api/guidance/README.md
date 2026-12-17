@@ -108,9 +108,11 @@ Track these rollout requirements with #482 before accepting real user data:
 
 ## Recovering completion events
 
-Subscribe the on-call destination to the stack's `GuidanceAlertsArn` SNS topic
-and confirm delivery before enabling traffic. Publisher errors and iterator
-lag of five minutes trigger CloudWatch alarms. After five retries the stream
+Publisher errors and iterator lag of five minutes trigger the
+`GuidanceDeliveryFailures` and `GuidanceDeliveryLag` CloudWatch alarms. They
+have no notification action yet: check them in CloudWatch. To be paged, add an
+SNS topic as their `AlarmActions` and grant the deploy role the SNS permissions
+first. After five retries the stream
 can move on. A cleared alarm does not prove that missed events were delivered.
 
 After fixing the publisher, use Python 3.11 with boto3 and the target AWS

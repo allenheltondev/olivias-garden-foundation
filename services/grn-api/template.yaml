@@ -161,9 +161,6 @@ Resources:
               Filters:
                 - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"facts":{"S":[{"exists":true}]}}}}'
 
-  GuidanceAlerts:
-    Type: AWS::SNS::Topic
-
   GuidanceDeliveryFailures:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -179,7 +176,6 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
-      AlarmActions: [!Ref GuidanceAlerts]
 
   GuidanceDeliveryLag:
     Type: AWS::CloudWatch::Alarm
@@ -196,7 +192,6 @@ Resources:
       Threshold: 300000
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
-      AlarmActions: [!Ref GuidanceAlerts]
 
   EventBus:
     Type: AWS::Events::EventBus
@@ -852,8 +847,6 @@ Resources:
         EventBusArn: !GetAtt EventBus.Arn
 
 Outputs:
-  GuidanceAlertsArn:
-    Value: !Ref GuidanceAlerts
   GuidanceCoreTableName:
     Value: !Ref GuidanceCoreTable
   GuidancePublisherName:
