@@ -50,6 +50,19 @@ const navItems: AdminNavItem[] = [
     ),
   },
   {
+    id: 'newsletter',
+    path: '/newsletter',
+    label: 'Newsletter',
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path
+          d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2.4V17h16V7.4l-8 5.3-8-5.3ZM5.8 7 12 11.1 18.2 7H5.8Z"
+          fill="currentColor"
+        />
+      </svg>
+    ),
+  },
+  {
     id: 'seed-requests',
     path: '/seed-requests',
     label: 'Seed requests',

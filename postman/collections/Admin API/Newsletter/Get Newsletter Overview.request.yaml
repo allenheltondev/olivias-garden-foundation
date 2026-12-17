@@ -1,0 +1,54 @@
+$kind: http-request
+name: Get Newsletter Overview
+description: |-
+  Read-only newsletter stats for the admin console: list size, growth by
+  issue, recent issue engagement, and audience health. Returns 503 in
+  environments where the newsletter service is not configured.
+method: GET
+url: '{{baseUrl}}/admin/newsletter/overview'
+order: 3200
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 or 503 (not configured)", function () {
+          pm.expect([200, 503]).to.include(pm.response.code);
+      });
+
+      if (pm.response.code === 503) {
+          pm.test("Not-configured response has an error message", function () {
+              pm.expect(pm.response.json()).to.have.property("error");
+          });
+          return;
+      }
+
+      const response = pm.response.json();
+
+      pm.test("Overview exposes every section and the unavailable list", function () {
+          ["totalSubscribers", "latestIssueNumber", "growth", "engagement", "health", "unavailable"].forEach(function (key) {
+              pm.expect(response).to.have.property(key);
+          });
+          pm.expect(Array.isArray(response.unavailable)).to.eql(true);
+      });
+
+      pm.test("Growth points are ordered by issue number", function () {
+          if (!response.growth) return;
+          const numbers = response.growth.points.map(function (p) { return p.issueNumber; });
+          pm.expect(numbers).to.eql(numbers.slice().sort(function (a, b) { return a - b; }));
+      });
+
+      pm.test("Available sections have numeric counts and issue identifiers", function () {
+          if (response.totalSubscribers !== null) pm.expect(Number.isInteger(response.totalSubscribers)).to.eql(true);
+          if (response.growth) response.growth.points.forEach(function (point) {
+              pm.expect(Number.isInteger(point.issueNumber) && Number.isInteger(point.subscribers)).to.eql(true);
+          });
+          if (response.engagement) response.engagement.issues.forEach(function (issue) {
+              pm.expect(Number.isInteger(issue.issueNumber)).to.eql(true);
+          });
+          if (response.health && !response.health.bootstrap) {
+              ["highlyEngaged", "occasional", "dormant"].forEach(function (key) {
+                  pm.expect(Number.isInteger(response.health[key].count)).to.eql(true);
+                  pm.expect(Number.isFinite(response.health[key].percentage)).to.eql(true);
+              });
+          }
+      });
