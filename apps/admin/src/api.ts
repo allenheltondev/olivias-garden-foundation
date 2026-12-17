@@ -1355,3 +1355,26 @@ export function createMcpKey(
 export async function revokeMcpKey(accessToken: string, id: string): Promise<void> {
   await mcpKeysRequest<void>(`/${encodeURIComponent(id)}`, accessToken, { method: 'DELETE' });
 }
+
+export interface FinanceEntry {
+  id: string;
+  kind: 'income' | 'expense';
+  entryDate: string;
+  description: string;
+  amountCents: number;
+  hasReceipt: boolean;
+}
+
+const entriesUrl = () => getAdminApiBaseUrl() + '/admin/finance/entries';
+
+export function listEntries(token: string, from: string, to: string) {
+  return requestJson<{ entries: FinanceEntry[] }>(entriesUrl() + '?' + new URLSearchParams({ from, to }), token);
+}
+
+export function saveEntry(token: string, entry: Omit<FinanceEntry, 'hasReceipt'> & { receipt?: string }) {
+  return requestJson<{ id: string }>(entriesUrl(), token, { method: 'PUT', body: JSON.stringify(entry) });
+}
+
+export function getReceipt(token: string, receiptId: string) {
+  return requestJson<{ receipt: string }>(entriesUrl() + '?' + new URLSearchParams({ receiptId }), token);
+}

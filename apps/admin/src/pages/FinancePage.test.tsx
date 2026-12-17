@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getFinanceRevenue, getPayItForwardReport, type FinanceRevenueResponse, type PayItForwardReport } from '../api';
 import { FinancePage } from './FinancePage';
 vi.mock('../api', () => ({
+  listEntries: vi.fn(() => new Promise(() => {})),
   getFinanceRevenue: vi.fn(),
   getPayItForwardReport: vi.fn(),
   getSponsorshipReport: vi.fn(() => new Promise(() => {})),
@@ -26,7 +27,7 @@ describe('finance data states', () => {
     const pending = deferred<FinanceRevenueResponse>();
     vi.mocked(getFinanceRevenue).mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('Service unavailable')).mockResolvedValueOnce(empty);
     render(<FinancePage session={session} />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Revenue' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Finance' })).toBeTruthy();
     expect(screen.getAllByText('Loading…')).toHaveLength(4);
     expect(screen.queryByText('$0.00')).toBeNull();
     await act(async () => pending.resolve(empty));

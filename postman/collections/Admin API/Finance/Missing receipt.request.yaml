@@ -1,0 +1,14 @@
+$kind: http-request
+name: Missing receipt
+method: GET
+url: '{{baseUrl}}/admin/finance/entries?receiptId=00000000-0000-0000-0000-000000000000'
+order: 3206
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Missing receipt", function () {
+          pm.response.to.have.status(404);
+          const body = pm.response.json();
+          pm.expect(body.error).to.be.a("string");
+      });

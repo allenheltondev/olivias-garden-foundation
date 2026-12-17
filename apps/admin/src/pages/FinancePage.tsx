@@ -12,6 +12,7 @@ import {
 import { Button, Card, EmptyState, FormFeedback, PageHeading } from '@olivias/ui';
 import { getFinanceRevenue, type FinanceBucket, type FinanceRevenueResponse } from '../api';
 import type { AdminSession } from '../auth/session';
+import { Ledger } from './Ledger';
 import { PayItForwardReport } from './PayItForwardReport';
 import { SponsorshipReport } from './SponsorshipReport';
 import { SeedFulfillmentReport } from './SeedFulfillmentReport';
@@ -134,7 +135,7 @@ export function FinancePage({ session }: FinancePageProps) {
 
   return (
     <section className="admin-section admin-finance">
-      <PageHeading title="Revenue">
+      <PageHeading title="Finance">
         <p>Donations and merchandise revenue over time. Recurring donations are split out so you can see Garden Club versus one-time gifts.</p>
       </PageHeading>
 
@@ -172,6 +173,8 @@ export function FinancePage({ session }: FinancePageProps) {
         </div>
       </div>
 
+      <Ledger token={session.accessToken} from={from.slice(0, 10)} to={to.slice(0, 10)} revenue={data?.totals.totalCents} />
+      <h2>Donations and merchandise</h2>
       {error ? <FormFeedback tone="error">{error}</FormFeedback> : null}
 
       <div className="admin-finance__totals" aria-busy={isLoading}>

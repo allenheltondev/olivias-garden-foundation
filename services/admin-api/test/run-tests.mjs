@@ -678,3 +678,4 @@ await testGetRevenueSummary();
 await testStoreHelpers();
 await testStoreImageHelpers();
 console.log('admin api tests passed');
+await import('./ledger.mjs');
