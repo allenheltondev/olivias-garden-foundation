@@ -72,9 +72,11 @@ export function usePlantRecord(crop: GrowerCropItem) {
     onError: (error) => logger.error('Plant observation could not be saved', error instanceof Error ? error : undefined),
   });
   /** Call when the draft changes so an edited draft is saved as new content. */
-  const startNewObservation = (photoChanged = false) => {
+  const startNewObservation = () => {
     observationKey.current = uuidv4();
-    if (photoChanged) uploadedPhotoKey.current = null;
+    // A lost response may leave the old note owning its photo. Deleting
+    // that note must never delete the new observation's photo.
+    uploadedPhotoKey.current = null;
   };
   return { harvests, history, notes, observation, startNewObservation };
 }

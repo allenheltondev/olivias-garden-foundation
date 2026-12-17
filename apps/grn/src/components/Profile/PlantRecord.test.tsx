@@ -185,6 +185,39 @@ describe('PlantRecord', () => {
     expect(second[1]).toBe(first[1]);
   });
 
+  it('keeps the edited photo after deleting a note whose save response was lost', async () => {
+    const objects = new Set<string>();
+    const notes = new Map<string, string>();
+    vi.mocked(requestJournalPhotoUpload).mockImplementation(async () => {
+      const photoKey = 'journal-photos/grower/' + objects.size;
+      return { uploadUrl: 'https://upload.example/' + photoKey, method: 'PUT' as const,
+        headers: { 'Content-Type': 'image/png' }, photoKey, expiresInSeconds: 900 };
+    });
+    vi.mocked(uploadJournalPhoto).mockImplementation(async intent => { objects.add(intent.photoKey); });
+    vi.mocked(createJournalNote).mockImplementation(async (input, key) => {
+      notes.set(key!, input.photoKey!);
+      if (notes.size === 1) throw new Error('Response lost after commit');
+      return journalEntry({ title: input.title });
+    });
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Add observation' }));
+    await userEvent.type(screen.getByLabelText('What did you notice?'), 'Buds');
+    const photo = new File(['png'], 'leaf.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('Photo (optional, private)'), photo);
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    await screen.findByRole('alert');
+    await userEvent.type(screen.getByLabelText('What did you notice?'), ' opening');
+    await userEvent.click(screen.getByRole('button', { name: 'Save observation' }));
+    await screen.findByText('Observation saved.');
+    expect(requestJournalPhotoUpload).toHaveBeenCalledTimes(2);
+    expect(requestJournalPhotoUpload).toHaveBeenLastCalledWith(photo);
+    const [original, edited] = [...notes.keys()];
+    // Model delete_note removing the original note and its S3 object.
+    objects.delete(notes.get(original)!);
+    notes.delete(original);
+    expect(objects.has(notes.get(edited)!)).toBe(true);
+  });
+
   it('uses a new idempotency key when an observation draft is edited after a failure', async () => {
     vi.mocked(createJournalNote).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(journalEntry({}));
     setup();

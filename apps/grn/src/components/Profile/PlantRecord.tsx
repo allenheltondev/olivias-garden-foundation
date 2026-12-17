@@ -113,7 +113,7 @@ export function PlantRecord({ crop, onOpenHarvests, onShareHarvest, writesBlocke
       <section aria-labelledby={`plant-observe-${crop.id}`}>
         <div className="grn-plant-record__heading">
           <h3 id={`plant-observe-${crop.id}`}>Dated observations</h3>
-          {!observing ? <Button variant="ghost" size="sm" disabled={!online || writesBlocked} onClick={() => { resetObservation(); startNewObservation(true); setObserving(true); setObservationSaved(false); }}>Add observation</Button> : null}
+          {!observing ? <Button variant="ghost" size="sm" disabled={!online || writesBlocked} onClick={() => { resetObservation(); startNewObservation(); setObserving(true); setObservationSaved(false); }}>Add observation</Button> : null}
         </div>
         {observing ? (
           <form onSubmit={(event) => { event.preventDefault(); void saveObservation(); }}>
@@ -124,7 +124,7 @@ export function PlantRecord({ crop, onOpenHarvests, onShareHarvest, writesBlocke
             <label htmlFor={`plant-observe-body-${crop.id}`}>Details (optional)</label>
             <textarea id={`plant-observe-body-${crop.id}`} value={observationBody} maxLength={2000} rows={3} disabled={observation.isPending} onChange={(event) => { setObservationBody(event.target.value); startNewObservation(); }} />
             <label htmlFor={`plant-observe-photo-${crop.id}`}>Photo (optional, private)</label>
-            <input id={`plant-observe-photo-${crop.id}`} type="file" accept={PHOTO_TYPES.join(',')} disabled={observation.isPending} onChange={(event) => { setPhoto(event.target.files?.[0] ?? null); startNewObservation(true); }} />
+            <input id={`plant-observe-photo-${crop.id}`} type="file" accept={PHOTO_TYPES.join(',')} disabled={observation.isPending} onChange={(event) => { setPhoto(event.target.files?.[0] ?? null); startNewObservation(); }} />
             {observationError ? <p role="alert">{observationError}</p> : null}
             <div className="grn-plant-record__actions">
               <Button type="submit" disabled={!online || observation.isPending || writesBlocked}>{observation.isPending ? 'Saving…' : 'Save observation'}</Button>
