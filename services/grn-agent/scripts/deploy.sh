@@ -92,6 +92,17 @@ if [ "$STACK_STATUS" = "ROLLBACK_COMPLETE" ]; then
   aws cloudformation wait stack-delete-complete --stack-name "$GRN_AGENT_STACK_NAME" --region "$AWS_REGION"
 fi
 
+# Each deploy publishes a new runtime version and the account caps how many
+# there can be, so clear out old ones first. A failure here only warns.
+RUNTIME_ARN=$(aws cloudformation describe-stacks \
+  --stack-name "$GRN_AGENT_STACK_NAME" \
+  --region "$AWS_REGION" \
+  --query "Stacks[0].Outputs[?OutputKey=='AgentRuntimeArn'].OutputValue | [0]" \
+  --output text 2>/dev/null || true)
+if [ -n "$RUNTIME_ARN" ] && [ "$RUNTIME_ARN" != "None" ]; then
+  node services/grn-agent/scripts/prune-runtime-versions.mjs "${RUNTIME_ARN##*/}" --keep "${AGENT_RUNTIME_VERSIONS_TO_KEEP:-3}"
+fi
+
 sam deploy \
   --template-file services/grn-agent/template.yaml \
   --stack-name "$GRN_AGENT_STACK_NAME" \
