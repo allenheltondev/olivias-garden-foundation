@@ -1,0 +1,25 @@
+$kind: http-request
+name: Replace with corrected income
+method: PUT
+url: '{{baseUrl}}/admin/finance/entries'
+order: 3210
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"9fe2fcac-dbc5-47d9-bdf2-4c770d901261","entryDate":"2026-01-04","amountCents":1250,"kind":"income","description":"Corrected fixture"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Replace with corrected income", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.id).to.eql("9fe2fcac-dbc5-47d9-bdf2-4c770d901261");
+      });

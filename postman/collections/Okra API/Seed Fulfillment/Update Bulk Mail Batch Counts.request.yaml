@@ -1,0 +1,30 @@
+$kind: http-request
+name: Update Bulk Mail Batch Counts
+description: Sets the packet count and adds to the envelope count while preparing.
+method: PATCH
+url: '{{okraAdminBaseUrl}}/requests/bulk-mail/{{bulkMailBatchId}}'
+order: 12100
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-bulk-mail-update
+body:
+  mode: raw
+  raw: '{ "packets_prepared": 500, "add_envelopes": 3 }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Counts are recorded", function () {
+          const batch = pm.response.json().batch;
+          pm.expect(batch.packetsPrepared).to.eql(500);
+          pm.expect(batch.envelopesPrepared).to.eql(3);
+          pm.expect(batch.status).to.eql("preparing");
+      });

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { foundationOrganization } from './organization';
 import type { AppRoute } from './routes';
 import { facebookUrl, instagramUrl, siteUrl, socialShareImage } from './routes';
+import { campaignQuery } from '../observability/visit-source';
 
 const socialShareImageAlt = "Olivia's Garden Foundation social sharing image.";
 
@@ -130,7 +131,7 @@ export function useRouteSeo(route: AppRoute, pathname: string) {
     const gtag = (window as Window & { gtag?: GtagCommand }).gtag;
     gtag?.('event', 'page_view', {
       page_title: pageTitle,
-      page_location: pageUrl,
+      page_location: `${pageUrl}${campaignQuery(window.location.search)}`,
       page_path: pathname,
     });
   }, [pathname, route]);
@@ -264,7 +265,7 @@ export function applyWorkshopSeo(workshop: WorkshopSeoInput, pathname: string) {
   const gtag = (window as Window & { gtag?: GtagCommand }).gtag;
   gtag?.('event', 'page_view', {
     page_title: pageTitle,
-    page_location: pageUrl,
+    page_location: `${pageUrl}${campaignQuery(window.location.search)}`,
     page_path: pathname,
   });
 }

@@ -1,0 +1,25 @@
+$kind: http-request
+name: Acknowledge Seed Offer
+description: Use a staging test grower. Run after Claim First Garden Seed Offer with the same dedicated test grower. No seed request is submitted.
+method: PUT
+url: '{{okraBaseUrl}}/me/first-garden/seed-offer/presented'
+order: 6130
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Idempotency-Key
+    value: postman-first-garden-1
+  - key: X-Correlation-Id
+    value: postman-okra-seed-offer
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Seed offer response is private and correlated", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.headers.get('x-correlation-id')).to.eql('postman-okra-seed-offer');
+          const body = pm.response.json();
+          pm.expect(body).to.have.all.keys('decision');
+          pm.expect(body.decision).to.eql('hidden');
+          pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');
+      });

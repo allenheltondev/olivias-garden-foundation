@@ -25,7 +25,7 @@ function live() {
 }
 
 export async function handler(event) {
-  return toResult(await live()(toRequest(event)));
+  return toResult(await live()(toRequest(event), event.requestContext?.requestTimeEpoch));
 }
 
 function headerValue(headers, name) {

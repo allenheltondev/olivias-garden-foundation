@@ -1,0 +1,29 @@
+$kind: http-request
+name: Reject invalid status
+method: PUT
+url: '{{baseUrl}}/guidance/plans/first-garden/objectives/choose-spot'
+order: 6000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "{{$guid}}",
+      "expectedRevision": {{guidanceRevision}},
+      "confirmed": true,
+      "status": "open",
+      "captured": { "locationType": "{{guidanceSpot}}" }
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reject invalid status", () => {
+        pm.response.to.have.status(400);
+        const body = pm.response.json();
+        pm.expect(body.error).to.be.a("string");
+      });

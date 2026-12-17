@@ -47,6 +47,17 @@ describe('resolveOptionalContributor', () => {
     expect(mockGetBearerToken).toHaveBeenCalled();
   });
 
+  it('uses only a verified ID token email for guest matching', async () => {
+    mockGetBearerToken.mockReturnValue('token');
+    const verify = vi.fn();
+    mockGetIdVerifier.mockReturnValue({ verify });
+    for (const flag of [true, false, 'false', undefined]) {
+      verify.mockResolvedValueOnce({ sub: 'alice', email: 'alice@example.org', email_verified: flag });
+      const result = await resolveOptionalContributor({ headers: {} });
+      expect(result.contributor.verifiedEmail).toBe(flag === true ? 'alice@example.org' : undefined);
+    }
+  });
+
   it('extracts sub directly from a valid ID token', async () => {
     const verifyId = vi.fn().mockResolvedValue({
       sub: 'id-sub-123',

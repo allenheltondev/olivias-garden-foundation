@@ -1,0 +1,4 @@
+.artifact/
+.artifact.zip
+dist/
+.aws-sam/

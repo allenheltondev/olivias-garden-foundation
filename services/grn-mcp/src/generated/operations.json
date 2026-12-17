@@ -1486,6 +1486,35 @@
       "body": null
     },
     {
+      "operationId": "getGuidanceProgress",
+      "method": "GET",
+      "path": "/guidance/plans/{planId}/progress",
+      "summary": "Read your garden plan progress",
+      "description": "Returns open objectives at revision zero before the first answer.",
+      "tags": [
+        "Guidance",
+        "Grower Only",
+        "Idempotent"
+      ],
+      "public": false,
+      "parameters": [
+        {
+          "name": "planId",
+          "argument": "planId",
+          "in": "path",
+          "required": true,
+          "description": null,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "first-garden"
+            ]
+          }
+        }
+      ],
+      "body": null
+    },
+    {
       "operationId": "getJournal",
       "method": "GET",
       "path": "/journal",
@@ -2432,6 +2461,89 @@
                 "string",
                 "null"
               ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "operationId": "updateGuidanceObjective",
+      "method": "PUT",
+      "path": "/guidance/plans/{planId}/objectives/{objectiveId}",
+      "summary": "Record a confirmed garden plan answer",
+      "description": "Send only after the grower confirms the current proposal. Use the revision from GET and a fresh UUID. Replay the identical request to recover its original response. A changed payload or stale revision returns 409.",
+      "tags": [
+        "Guidance",
+        "Grower Only",
+        "Idempotent"
+      ],
+      "public": false,
+      "parameters": [
+        {
+          "name": "planId",
+          "argument": "planId",
+          "in": "path",
+          "required": true,
+          "description": null,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "first-garden"
+            ]
+          }
+        },
+        {
+          "name": "objectiveId",
+          "argument": "objectiveId",
+          "in": "path",
+          "required": true,
+          "description": null,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": {
+        "required": true,
+        "contentType": "application/json",
+        "description": null,
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requestId",
+            "expectedRevision",
+            "confirmed",
+            "status"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Nonzero UUID unique per grower and plan"
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "confirmed": {
+              "type": "boolean",
+              "enum": [
+                true
+              ],
+              "description": "Explicit confirmation of this answer by the grower"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "done",
+                "skipped",
+                "n/a"
+              ]
+            },
+            "captured": {
+              "type": "object",
+              "description": "For done, provide exactly the field declared by the objective. Use a positive chip value where defined. A plantingWindow includes the confirmed crop, method and local start date (YYYY-MM-DD), with optional end. Omit captures for skipped and n/a. Neither status completes a milestone."
             }
           }
         }

@@ -39,6 +39,10 @@ on:
         required: false
         type: string
         default: 'false'
+      grn_agent:
+        required: false
+        type: string
+        default: 'false'
       stripe_event_bus_name_staging:
         required: false
         type: string
@@ -1778,6 +1782,60 @@ jobs:
           FOUNDATION_DOMAIN_NAME: ${{ vars.FOUNDATION_WEB_DOMAIN_NAME_STAGING || '' }}
         run: ./services/grn-mcp/scripts/deploy.sh
 
+  deploy-staging-grn-agent:
+    name: Deploy Good Roots Agent Runtime Staging
+    runs-on: ubuntu-latest
+    # Reads the guidance derived table from the GRN stack and the MCP url from
+    # the grn-mcp stack, so it deploys after both.
+    needs: [deploy-staging-backend, deploy-staging-grn-mcp]
+    if: |
+      always() && !cancelled()
+      && (inputs.shared_all == 'true' || inputs.grn_agent == 'true' || inputs.grn_mcp == 'true' || inputs.grn_backend == 'true')
+      && !contains(needs.*.result, 'failure')
+    environment:
+      name: staging
+    env:
+      AWS_REGION: us-east-1
+      ENVIRONMENT: staging
+      GRN_AGENT_STACK_NAME: ogf-grn-agent-staging
+      GRN_MCP_STACK_NAME: ogf-grn-mcp-staging
+      GRN_STACK_NAME: ogf-grn-staging
+    outputs:
+      websocket-url: ${{ steps.deploy.outputs.websocket-url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4.3.1
+        with:
+          role-to-assume: ${{ secrets.aws_staging_role_arn }}
+          role-session-name: GitHubActions-GRN-Agent-Staging-PR-${{ inputs.pr_number }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup SAM CLI
+        uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install GRN agent dependencies
+        run: npm ci --workspace services/grn-agent --include-workspace-root=false --ignore-scripts
+
+      - name: Package and deploy the GRN agent runtime stack
+        id: deploy
+        env:
+          DOMAIN_HOSTED_ZONE_ID: ${{ vars.FOUNDATION_WEB_DOMAIN_HOSTED_ZONE_ID_STAGING || '' }}
+          FOUNDATION_DOMAIN_NAME: ${{ vars.FOUNDATION_WEB_DOMAIN_NAME_STAGING || '' }}
+        run: ./services/grn-agent/scripts/deploy.sh
+
   postman-grn-mcp-tests:
     name: Good Roots Network MCP Postman Validation
     runs-on: ubuntu-latest
@@ -1814,6 +1872,8 @@ jobs:
           set -o pipefail
           postman collection run "postman/collections/Good Roots Network MCP" \
             --env-var "mcpUrl=${{ needs.deploy-staging-grn-mcp.outputs.mcp-url }}" \
+            --env-var "grnAccessToken=${{ steps.smoke-key.outputs.auth-token }}" \
+            --env-var "requireAccessToken=true" \
             --env-var "grnKey=${{ steps.smoke-key.outputs.grn-key }}" \
             --env-var "expectedUserId=${{ steps.smoke-key.outputs.user-id }}" \
             --env-var "requireKey=true" \
@@ -1850,6 +1910,7 @@ jobs:
       - postman-mcp-tests
       - deploy-staging-grn-mcp
       - postman-grn-mcp-tests
+      - deploy-staging-grn-agent
     if: always()
 
     steps:
@@ -1880,5 +1941,6 @@ jobs:
           check_result "postman-mcp-tests" "${{ needs.postman-mcp-tests.result }}"
           check_result "deploy-staging-grn-mcp" "${{ needs.deploy-staging-grn-mcp.result }}"
           check_result "postman-grn-mcp-tests" "${{ needs.postman-grn-mcp-tests.result }}"
+          check_result "deploy-staging-grn-agent" "${{ needs.deploy-staging-grn-agent.result }}"
 
           echo "Shared staging validation passed"
