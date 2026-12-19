@@ -1,3 +1,4 @@
+import { listDonorBees, setDonorBeeStatus } from '../services/donor-bees.mjs';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
@@ -94,6 +95,36 @@ async function resolveAdminUserId(client, authorizer) {
 }
 
 export function registerAdminRoutes(app) {
+  app.get('/donor-bees', async ({ event }) => {
+    const { status = 'pending', page, limit } = event.queryStringParameters ?? {};
+    const size = validateLimit(limit);
+    const position = validatePage(page);
+    if (!size.valid) return size.response;
+    if (!position.valid) return position.response;
+    if (!Number.isSafeInteger(position.value * size.value)) {
+      return errorResponse(400, 'INVALID_PAGE', 'Page is too large');
+    }
+    if (!['pending', 'cut'].includes(status)) {
+      return errorResponse(400, 'INVALID_STATUS', 'Expected pending or cut');
+    }
+    return listDonorBees(status, position.value, size.value);
+  });
+
+  app.post('/donor-bees/:id/statuses', async ({ event, params }) => {
+    if (!isUuid(params.id)) return errorResponse(400, 'INVALID_ID', 'Expected a bee UUID');
+    let body;
+    try {
+      body = JSON.parse(event.body);
+    } catch {
+      return errorResponse(400, 'INVALID_BODY', 'Expected JSON');
+    }
+    if (!['pending', 'cut'].includes(body?.status)) {
+      return errorResponse(400, 'INVALID_STATUS', 'Expected pending or cut');
+    }
+    return (await setDonorBeeStatus(params.id, body.status))
+      ?? errorResponse(404, 'NOT_FOUND', 'No eligible donor bee found');
+  });
+
   // Before the seed request routes, so /requests/bulk-mail is never read as a request id.
   registerBulkMailAdminRoutes(app);
   registerSeedRequestAdminRoutes(app, { validateLimit, validatePage });

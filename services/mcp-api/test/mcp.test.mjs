@@ -427,6 +427,20 @@ describe('the endpoint', () => {
     assert.equal(right.structuredContent.deleted, true);
   });
 
+  it('lists pending bees by default and restricts cutting to writers', async () => {
+    responder = () => ({ statusCode: 200, body: '{"data":[],"total":0}' });
+    const reader = await mint(['queues:read']);
+    await call(reader, 'list_donor_bees', {});
+    assert.equal(fake.calls[0].event.path, '/donor-bees');
+    assert.equal(fake.calls[0].event.queryStringParameters.status, 'pending');
+    const args = { id: OPERATOR.sub, status: 'cut' };
+    await call(reader, 'set_donor_bee_status', args);
+    assert.equal(fake.calls.length, 0);
+    await call(await mint(['queues:write']), 'set_donor_bee_status', args);
+    assert.equal(fake.calls[0].event.path, `/donor-bees/${args.id}/statuses`);
+    assert.deepEqual(JSON.parse(fake.calls[0].event.body), { status: 'cut' });
+  });
+
   it('whats_pending reports each queue, and a failing service without failing the rest', async () => {
     responder = (service, event) => {
       if (service === 'grn') return { statusCode: 500, body: '{}' };
@@ -435,6 +449,7 @@ describe('the endpoint', () => {
     };
     const result = await call(await mint(['queues:read']), 'whats_pending', { preview: 1 });
     const out = result.structuredContent;
+    assert.equal(out.donor_bees.pending, 1);
     assert.equal(out.seed_requests.open, 7);
     assert.equal(out.seed_requests.oldest.length, 1);
     assert.equal(out.okra_submissions.pending, 1);

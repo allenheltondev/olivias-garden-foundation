@@ -175,7 +175,9 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `set_impact_metrics` / `set_testimonials` | `content:write` | Replace the whole list (get it first, send it back changed). |
 | `get_site_announcement` | `content:read` | The announcement at the top of every page of the public site: on or off, message, optional link. |
 | `set_site_announcement` | `content:write` | Turn it on or off and set its message (at most 280 characters) and optional link (a site path or https). Replaces the whole announcement; turning it off keeps the message. |
-| `whats_pending` | `queues:read` | Open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. |
+| `list_donor_bees` | `queues:read` | List pending (default) or cut acrylic bee signs, oldest first. |
+| `set_donor_bee_status` | `queues:write` | Set a sign's status to `cut` or `pending` by ID. |
+| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
 | `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
 | `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). Optional `actual_cost_cents` records what mailing it really cost. |
@@ -406,3 +408,21 @@ script deletes such a stack (it holds nothing) and creates it again.
   condition expressions and transactions atomically.
 - Admin app: `apps/admin/src/pages/McpKeysPage.test.tsx` (minting, the one-time
   key, re-sign-in, limits, revoking, setup steps).
+
+## Donor bee signs
+
+Run web-api migration `0011_donor_bees.sql` before deploying okra-api and mcp-api.
+Ask “Which donor bees still need laser cutting?” or “I cut Ada's bee. Mark it cut.”
+Confirm the ID when names match. Repeating a cut preserves its timestamp.
+Reopening clears it. When processing a batch, refresh page one after updates.
+
+Historical eligible gifts start pending. Reconcile them with the garden before
+cutting. The queue includes named paid gifts with a positive balance, excluding
+anonymous donations and sponsorships without public recognition consent.
+Organization names take precedence over personal names. Check permission before
+displaying a name. A fully refunded donor drops out until another eligible gift.
+
+Repeat gifts share a bee when the trimmed, case-insensitive sign name and donor
+email match. Without email the queue uses user, Stripe customer, subscription,
+then gift ID in that order. Changed names or contact details can create separate
+entries. The tools return sign names and IDs without donor contact details.
