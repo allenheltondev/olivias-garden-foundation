@@ -1,3 +1,4 @@
+import { indexIntake, refreshHouseholds } from '../services/seed-households.mjs';
 import { listSeedRequests } from '../services/seed-request-admin.mjs';
 import { checkSeedRequestAddress } from '../services/address-check.mjs';
 
@@ -11,6 +12,7 @@ export async function handler(event) {
   const correlationId = event?.detail?.correlationId ?? event?.id ?? null;
   if (event?.sweep === true) {
     const rows = await listSeedRequests('open', { mailSweep: true });
+    await refreshHouseholds(rows);
     const duplicates = rows.filter((row) => row.duplicateOf);
     console.log(JSON.stringify({ level: 'info', correlationId, message: 'Seed household sweep', count: duplicates.length }));
     return duplicates.map(({ id, duplicateOf }) => ({ id, duplicateOf }));
@@ -22,12 +24,12 @@ export async function handler(event) {
 
   try {
     const verdict = await checkSeedRequestAddress(requestId, { onlyMissing: true });
-    const row = verdict && (await listSeedRequests('open', { mailSweep: true })).find((r) => r.id === requestId);
+    const duplicateOf = await indexIntake(requestId);
     console.log(JSON.stringify({
       level: 'info',
       correlationId,
       requestId,
-      duplicateOf: row?.duplicateOf,
+      duplicateOf,
       message: verdict ? 'Seed request address checked' : 'Seed request address check skipped',
       ...(verdict ? { status: verdict.status, issues: verdict.issues } : {})
     }));

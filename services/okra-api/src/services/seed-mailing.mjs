@@ -75,15 +75,22 @@ export function householdKey(a) {
   return JSON.stringify([a.country, a.region, normalizePlaceName(a.city), normalizePostalCode(a.postalCode, a.country), street]);
 }
 
+export function householdKeys(row) {
+  if (!row.batchTier) return [];
+  const keys = [householdKey(row.mailingAddress)];
+  if (row.mailingAddressSource === 'matched') {
+    keys.push(householdKey(mailingFields({ ...row, addressCheck: null }).mailingAddress));
+  }
+  return [...new Set(keys.filter(Boolean))];
+}
+
 // Run before pagination. Compare both submitted and corrected addresses.
 export function flagDuplicates(rows) {
   const keepers = new Map();
   const ordered = rows.filter((r) => r.batchTier).sort((a, b) =>
     a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   for (const [index, row] of ordered.entries()) {
-    const keys = [householdKey(row.mailingAddress)];
-    if (row.mailingAddressSource === 'matched') keys.push(householdKey(mailingFields({ ...row, addressCheck: null }).mailingAddress));
-    const valid = keys.filter(Boolean);
+    const valid = householdKeys(row);
     const first = Math.min(index, ...valid.map((key) => keepers.get(key) ?? index));
     if (first < index) row.duplicateOf = ordered[first].id;
     else delete row.duplicateOf;

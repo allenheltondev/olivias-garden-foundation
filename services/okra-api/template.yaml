@@ -155,6 +155,24 @@ Resources:
         - AttributeName: growerId
           KeyType: HASH
 
+  SeedHouseholdsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: household
+          AttributeType: S
+        - AttributeName: member
+          AttributeType: S
+      KeySchema:
+        - AttributeName: household
+          KeyType: HASH
+        - AttributeName: member
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
   SeedRequestsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -452,14 +470,20 @@ Resources:
       Description: Looks up each new mailed seed request's address and records whether it exists (derived, for review).
       Architectures:
         - arm64
-      Timeout: 30
+      Timeout: 300
       MemorySize: 256
       Environment:
         Variables:
+          SEED_HOUSEHOLDS_TABLE_NAME: !Ref SeedHouseholdsTable
           SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
       Policies:
         - Version: '2012-10-17'
           Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:BatchWriteItem
+              Resource: !GetAtt SeedHouseholdsTable.Arn
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
@@ -572,6 +596,8 @@ Resources:
                 - UserPoolId: !ImportValue OGF-UserPoolId
 
 Outputs:
+  SeedRequestAddressCheckFunctionName:
+    Value: !Ref SeedRequestAddressCheckFunction
   SeedRequestsTableName:
     Description: Seed requests table; scripts/backfill-seed-address-checks.mjs reads it
     Value: !Ref SeedRequestsTable
