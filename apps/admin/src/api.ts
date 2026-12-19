@@ -296,6 +296,14 @@ export interface StoreOrder {
   paidAt: string | null;
 }
 
+/** A response the admin API refused, with its HTTP status (0 never happens: network errors throw TypeError). */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function requestJson<T>(url: string, accessToken: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -314,7 +322,7 @@ async function requestJson<T>(url: string, accessToken: string, init?: RequestIn
     } catch {
       // noop
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   if (response.status === 204) {

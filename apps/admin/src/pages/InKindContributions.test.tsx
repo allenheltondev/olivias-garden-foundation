@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { acknowledgeContribution, listContributions, saveContribution, voidContribution, type InKindContribution } from '../api';
+import { ApiError, acknowledgeContribution, listContributions, saveContribution, voidContribution, type InKindContribution } from '../api';
+import { accountingRange } from './accounting-range';
 import { InKindContributions } from './InKindContributions';
 
-vi.mock('../api', () => ({
+vi.mock('../api', async (original) => ({
+  ApiError: (await original<typeof import('../api')>()).ApiError,
   acknowledgeContribution: vi.fn(), listContributions: vi.fn(), saveContribution: vi.fn(), voidContribution: vi.fn(),
 }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); });
@@ -107,4 +109,51 @@ it('shows a service conflict and offers a retry when loading fails', async () =>
   fireEvent.click(await screen.findByText('Retry'));
   fireEvent.click(await screen.findByText('Mark acknowledged'));
   expect(await screen.findByText('Contribution was already acknowledged on 2026-03-02.')).toBeTruthy();
+});
+
+it('leaves the draft editable when the API rejects the details, and sends the corrected ones', async () => {
+  vi.mocked(listContributions).mockResolvedValue({ contributions: [] });
+  vi.mocked(saveContribution)
+    .mockRejectedValueOnce(new ApiError('Enter a valid donor email or leave it blank.', 400))
+    .mockResolvedValue({ id: 'ok' });
+  render(<InKindContributions {...props} />);
+  await screen.findByText('No in-kind contributions in this range.');
+  fill();
+  fireEvent.change(screen.getByLabelText(/Donor email/), { target: { value: 'donor@local' } });
+  fireEvent.click(screen.getByText('Save contribution'));
+  await screen.findByText('Enter a valid donor email or leave it blank.');
+  const email = screen.getByLabelText(/Donor email/) as HTMLInputElement;
+  expect(email.disabled).toBe(false);
+  expect(screen.queryByText(/Save unconfirmed/)).toBeNull();
+  expect(screen.queryByText('Discard draft and start new')).toBeNull();
+  // No lookup: a refused save is not an uncertain one.
+  expect(listContributions).toHaveBeenCalledTimes(1);
+  fireEvent.change(email, { target: { value: 'donor@example.org' } });
+  fireEvent.click(screen.getByText('Save contribution'));
+  await screen.findByText('Contribution saved.');
+  const [first, second] = vi.mocked(saveContribution).mock.calls;
+  expect(first[1].donorEmail).toBe('donor@local');
+  expect(second[1]).toEqual({ ...first[1], donorEmail: 'donor@example.org' });
+});
+
+it('only allows acknowledgment dates from the received date through today', async () => {
+  const today = accountingRange(1).last;
+  const shift = (days: number) => {
+    const day = new Date(today);
+    day.setUTCDate(day.getUTCDate() + days);
+    return day.toISOString().slice(0, 10);
+  };
+  vi.mocked(listContributions).mockResolvedValue({ contributions: [{ ...base, receivedDate: shift(-3) }] });
+  render(<InKindContributions {...props} />);
+  const input = await screen.findByLabelText('Acknowledgment date for Rio Farm Supply');
+  const button = () => screen.getByText('Mark acknowledged').closest('button') as HTMLButtonElement;
+  for (const bad of [shift(1), shift(-4), '']) {
+    fireEvent.change(input, { target: { value: bad } });
+    expect(button().disabled).toBe(true);
+    fireEvent.click(button());
+  }
+  expect(screen.getByText(`Choose a date from ${shift(-3)} to today.`)).toBeTruthy();
+  expect(acknowledgeContribution).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: shift(-3) } });
+  expect(button().disabled).toBe(false);
 });

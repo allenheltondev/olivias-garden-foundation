@@ -34,38 +34,48 @@ async function voidContribution(id, userId, run) {
   return { id, voided: true };
 }
 
-async function acknowledge(id, acknowledgedOn, userId, run) {
+// The foundation keeps its books on Chicago calendar days (as the admin app does).
+const chicagoDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+
+async function acknowledge(id, acknowledgedOn, userId, run, now) {
   date(acknowledgedOn);
+  // An acknowledgment is set once, so a mistyped date could never be corrected.
+  if (acknowledgedOn > chicagoDay.format(now)) {
+    throw new LedgerError('The acknowledgment date cannot be in the future.');
+  }
   const result = await run(`
     insert into in_kind_contribution_acknowledgments (contribution_id, acknowledged_on, acknowledged_by)
     select id, $2, $3 from in_kind_contributions c
-    where id=$1 and not exists (select 1 from in_kind_contribution_voids where contribution_id=c.id)
+    where id=$1 and received_date <= $2
+      and not exists (select 1 from in_kind_contribution_voids where contribution_id=c.id)
     on conflict (contribution_id) do nothing returning contribution_id`, [id, acknowledgedOn, userId]);
   if (!result.rows.length) {
     const existing = await run(`
-      select to_char(a.acknowledged_on,'YYYY-MM-DD') as "acknowledgedOn", v.contribution_id is not null as voided
+      select to_char(a.acknowledged_on,'YYYY-MM-DD') as "acknowledgedOn", v.contribution_id is not null as voided,
+        to_char(c.received_date,'YYYY-MM-DD') as "receivedDate"
       from in_kind_contributions c
       left join in_kind_contribution_acknowledgments a on a.contribution_id=c.id
       left join in_kind_contribution_voids v on v.contribution_id=c.id
       where c.id=$1`, [id]);
     const row = existing.rows[0];
     if (!row) throw new LedgerError('Contribution not found.', 404);
-    if (row.acknowledgedOn !== acknowledgedOn) {
-      throw new LedgerError(row.acknowledgedOn
-        ? `Contribution was already acknowledged on ${row.acknowledgedOn}.`
-        : 'Contribution is voided.', 409);
-    }
+    if (row.acknowledgedOn === acknowledgedOn) return { id, acknowledgedOn };
+    if (row.acknowledgedOn) throw new LedgerError(`Contribution was already acknowledged on ${row.acknowledgedOn}.`, 409);
+    if (row.voided) throw new LedgerError('Contribution is voided.', 409);
+    throw new LedgerError(`The acknowledgment date cannot be before the contribution was received (${row.receivedDate}).`);
   }
   return { id, acknowledgedOn };
 }
 
-export async function saveContribution(event, payload, run = query) {
+export async function saveContribution(event, payload, run = query, now = new Date()) {
   const auth = extractAuthContext(event);
   requireAdmin(auth);
   const body = payload ?? {};
   checkId(body.id);
   if (body.action === 'void') return voidContribution(body.id, auth.userId, run);
-  if (body.action === 'acknowledge') return acknowledge(body.id, body.acknowledgedOn, auth.userId, run);
+  if (body.action === 'acknowledge') return acknowledge(body.id, body.acknowledgedOn, auth.userId, run, now);
   if (body.action !== undefined) throw new LedgerError('Unknown contribution action.');
 
   date(body.receivedDate);

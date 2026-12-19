@@ -72,6 +72,19 @@ await assert.rejects(saveContribution(event, ack, existing({ acknowledgedOn: '20
 await assert.rejects(saveContribution(event, ack, existing({ acknowledgedOn: null, voided: true })), { status: 409 });
 await assert.rejects(saveContribution(event, ack, existing(null)), { status: 404 });
 
+// A future date (by the Chicago calendar) never reaches the database, so the gift stays pending.
+// 03:00 UTC on April 4 is still April 3 in Chicago.
+const lateEvening = new Date('2026-04-04T03:00:00Z');
+const untouched = async () => { throw new Error('should not query'); };
+await assert.rejects(saveContribution(event, { ...ack, acknowledgedOn: '2026-04-04' }, untouched, lateEvening),
+  { status: 400, message: /future/ });
+assert.deepEqual(await saveContribution(event, ack, async () => ({ rows: [{ contribution_id: gift.id }] }), lateEvening),
+  { id: gift.id, acknowledgedOn: '2026-04-03' });
+// The insert requires received_date <= the date; an earlier date is a 400 that names the received date.
+await assert.rejects(saveContribution(event, ack,
+  existing({ acknowledgedOn: null, voided: false, receivedDate: '2026-04-05' }), new Date('2026-05-01T12:00:00Z')),
+{ status: 400, message: /before the contribution was received \(2026-04-05\)/ });
+
 // Listing needs a valid range and passes it through.
 await assert.rejects(readContributions({ ...event, queryStringParameters: { from: '2026-02-01', to: '2026-01-01' } }, none),
   { status: 400 });

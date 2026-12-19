@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Card } from '@olivias/ui';
 import {
+  ApiError,
   acknowledgeContribution,
   listContributions,
   saveContribution,
@@ -29,16 +30,21 @@ interface Props { token: string; from: string; to: string }
 function Acknowledge({ row, saving, onSave }: {
   row: InKindContribution; saving: boolean; onSave: (row: InKindContribution, date: string) => void;
 }) {
-  const [date, setDate] = useState(() => accountingRange(1).last);
+  const [today] = useState(() => accountingRange(1).last);
+  const [date, setDate] = useState(today);
+  // The input is not in a form, so min/max are not enforced on click. The date
+  // is set once and cannot be corrected, so check it here (the API does too).
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= row.receivedDate && date <= today;
   return <span className="admin-in-kind__ack">
     <label>Acknowledgment sent
-      <input type="date" value={date} max={accountingRange(1).last} disabled={saving}
-        aria-label={`Acknowledgment date for ${row.donorName}`}
+      <input type="date" value={date} min={row.receivedDate} max={today} disabled={saving}
+        aria-label={`Acknowledgment date for ${row.donorName}`} aria-invalid={!valid}
         onChange={event => setDate(event.target.value)} />
     </label>
-    <Button size="sm" variant="secondary" disabled={saving || !date} onClick={() => onSave(row, date)}>
+    <Button size="sm" variant="secondary" disabled={saving || !valid} onClick={() => onSave(row, date)}>
       Mark acknowledged
     </Button>
+    {!valid && <span role="alert">Choose a date from {row.receivedDate} to today.</span>}
   </span>;
 }
 
@@ -114,6 +120,12 @@ export function InKindContributions({ token, from, to }: Props) {
       setNotice('Contribution saved.');
       setRefresh(value => value + 1);
     } catch (err) {
+      // The API refused these details before saving anything: let the operator fix them.
+      // Any other failure is uncertain, so lock the draft and replay it unchanged.
+      if (!pending && err instanceof ApiError && err.status === 400) {
+        setError(err.message);
+        return;
+      }
       setPending(attempt);
       await reconcile(attempt);
       setRefresh(value => value + 1);

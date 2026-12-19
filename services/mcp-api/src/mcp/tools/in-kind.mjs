@@ -94,7 +94,8 @@ export function registerInKindTools(r, { backends, logger }) {
 
   r.register('acknowledge_in_kind_contribution', {
     title: 'Mark an in-kind contribution acknowledged',
-    description: 'Record the date the donor was sent a written acknowledgment. Set once per active contribution; ' +
+    description: 'Record the date the donor was sent a written acknowledgment: today or earlier, not before the ' +
+      'contribution was received. Set once per active contribution and cannot be changed, so confirm the date first; ' +
       'repeating the same date is safe.',
     inputSchema: z.strictObject({ id, acknowledged_on: day('Date the acknowledgment was sent') }),
     annotations: { ...WRITE, idempotentHint: true }
