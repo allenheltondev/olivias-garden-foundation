@@ -1,3 +1,5 @@
+import { PDFDocument } from 'pdf-lib';
+import fixture from '../../../test/fixtures/receipt.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { readEntries, saveEntry } from '../src/services/ledger.mjs';
 
@@ -38,7 +40,7 @@ for (const userId of ['first', 'second']) {
 }
 assert.deepEqual(audit, [[entry.id, 'first']]);
 
-const pdf = Buffer.from('%PDF-1.7\n%%EOF');
+const pdf = Buffer.from(fixture.pdfBase64, 'base64');
 const attachment = { id: entry.id, action: 'attach_receipt', receipt: pdf.toString('base64') };
 await assert.rejects(saveEntry(denied, attachment), /Forbidden/);
 await assert.rejects(saveEntry(event, attachment, none), { status: 404 });
@@ -63,4 +65,18 @@ for (const [mimeType, file] of [
   const result = await readEntries({ ...event, queryStringParameters: { receiptId: entry.id } },
     async () => ({ rows: [{ receipt: file }] }));
   assert.deepEqual(result, { receipt, mimeType });
+}
+
+// A PDF header and trailer alone must never consume the only receipt slot.
+const emptyDocument = await PDFDocument.create();
+const noPages = await emptyDocument.save({ addDefaultPage: false });
+for (const bytes of [Buffer.from('%PDF-1.7\n%%EOF'), Buffer.from(noPages)]) {
+  for (const payload of [entry, attachment]) {
+    let queries = 0;
+    await assert.rejects(saveEntry(event, { ...payload, receipt: bytes.toString('base64') }, async () => {
+      queries++;
+      return { rows: [{ id: entry.id }] };
+    }), { status: 400 });
+    assert.equal(queries, 0);
+  }
 }

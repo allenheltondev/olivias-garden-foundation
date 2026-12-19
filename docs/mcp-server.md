@@ -229,7 +229,8 @@ or `all`. The list excludes income and its total excludes voided entries.
 Use `record_expense` with an optional `receipt`, or look up an active expense
 with `hasReceipt: false` and call `attach_expense_receipt` with its `id` and
 `receipt`. Send the raw base64 of a PDF, JPEG, PNG or WebP file up to 2 MiB
-decoded, without a data URL prefix. The client must supply the file contents.
+decoded, without a data URL prefix. PDFs must be readable, unencrypted and
+contain at least one page. The client must supply the file contents.
 The server cannot read paths on your device. The admin ledger also offers
 a file picker and resizes uploaded images to JPEG.
 

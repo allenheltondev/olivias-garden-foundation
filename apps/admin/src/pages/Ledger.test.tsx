@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import fixture from '../../../../test/fixtures/receipt.json';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { attachReceipt, listEntries, saveEntry, voidEntry, getReceipt } from '../api';
@@ -136,7 +137,7 @@ it('attaches a PDF to a saved expense and offers it for download', async () => {
   vi.mocked(listEntries).mockResolvedValueOnce({ entries: [{ ...row, hasReceipt: false }] })
     .mockResolvedValue({ entries: [{ ...row, hasReceipt: true }] });
   vi.mocked(attachReceipt).mockResolvedValue({ id: row.id, hasReceipt: true });
-  const pdf = '%PDF-1.7\n%%EOF';
+  const pdf = atob(fixture.pdfBase64);
   vi.mocked(getReceipt).mockResolvedValue({ receipt: btoa(pdf), mimeType: 'application/pdf' });
   render(<Ledger {...props} />);
   const input = await screen.findByLabelText('Attach receipt to Seeds');

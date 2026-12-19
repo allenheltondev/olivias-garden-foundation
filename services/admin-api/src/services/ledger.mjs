@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import { extractAuthContext, requireAdmin } from './auth.mjs';
 import { query } from './db.mjs';
 
@@ -34,16 +35,24 @@ function receiptType(bytes) {
   throw new LedgerError('Choose a valid PDF, JPEG, PNG or WebP receipt.');
 }
 
-function decodeReceipt(value) {
+async function decodeReceipt(value) {
   if (typeof value !== 'string' || value.length > 2796204) throw new LedgerError('Expected a base64 receipt up to 2 MiB.');
   const bytes = Buffer.from(value, 'base64');
   if (bytes.length > 2097152 || bytes.toString('base64') !== value) throw new LedgerError('Invalid or oversized receipt.');
-  receiptType(bytes);
+  if (receiptType(bytes) === 'application/pdf') {
+    try {
+      const pdf = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false });
+      if (pdf.getPages().length > 0) return bytes;
+    } catch {
+      // Keep parser errors and document contents out of logs and responses.
+    }
+    throw new LedgerError('Choose a readable, unencrypted PDF with at least one page.');
+  }
   return bytes;
 }
 
 async function attachReceipt(id, receipt, userId, run) {
-  const bytes = decodeReceipt(receipt);
+  const bytes = await decodeReceipt(receipt);
   const inserted = await run(`
     insert into finance_entry_receipts (entry_id, receipt, attached_by)
     select id, $2, $3 from finance_entries e
@@ -88,7 +97,7 @@ export async function saveEntry(event, payload, run = query) {
     throw new LedgerError('Enter a positive amount up to $21,474,836.47.');
   }
   if (receipt != null && kind !== 'expense') throw new LedgerError('Only expenses can include a receipt.');
-  const file = receipt == null ? null : decodeReceipt(receipt);
+  const file = receipt == null ? null : await decodeReceipt(receipt);
   const values = [id, kind, entryDate, description.trim(), amountCents, file, auth.userId];
   const result = await run(`
     insert into finance_entries (id, kind, entry_date, description, amount_cents, receipt, created_by)

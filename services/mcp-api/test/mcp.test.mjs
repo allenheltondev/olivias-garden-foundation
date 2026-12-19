@@ -1,3 +1,4 @@
+import fixture from '../../../test/fixtures/receipt.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { MemoryKeyStore, KeyError, bearerKey, listKeys, mintKey, revokeKey, verifyKey } from '../src/mcp/keys.mjs';
@@ -515,7 +516,7 @@ describe('the endpoint', () => {
     const writer = await mint(['expenses:write']);
     const reader = await mint(['expenses:read']);
     const id = OPERATOR.sub;
-    const receipt = Buffer.from('%PDF-1.7\n%%EOF').toString('base64');
+    const receipt = fixture.pdfBase64;
     responder = (_service, event) => ({
       statusCode: 200, body: JSON.stringify(event.httpMethod === 'GET'
         ? { receipt, mimeType: 'application/pdf' } : { id, hasReceipt: true })
