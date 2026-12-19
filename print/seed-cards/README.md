@@ -158,6 +158,7 @@ With `--gotprint`, the following checks also run, on each side's GotPrint files:
 - The existing layout checks, run on the GotPrint render: every essential element sits inside GotPrint's safe area (0.1 in inside the trim, 0.2 in from the artwork edge; the layout also keeps the stricter 0.125 in), nothing overlaps, text stays clear of the plant, and the plant bleeds off the top, right and bottom. Every piece of approved copy is verbatim and the fonts loaded.
 - PDF: every color has a CMYK build; no RGB color operators, RGB ICC profiles, soft masks or opacity remain; all fonts are embedded; the okra artwork is at least 350 ppi as placed; and `pdftotext` finds every piece of approved copy verbatim.
 - CMYK: every build is at or under 300% total ink, and the QR code is 100% K.
+- Every PDF and PNG is under Amazon's 15 MB per-file upload limit.
 - QR: decodes to the donation URL from the back PNG and from the rasterized back PDF.
 - The PDF soft proof matches the PNG soft-proofed through the same profile.
 
@@ -178,7 +179,7 @@ The owner approves the final proof before anything is ordered.
 
 ## Ordering via GotPrint on Amazon
 
-GotPrint's Amazon listing: business cards, 14 pt gloss, high-gloss UV, double-sided, 2 x 3.5 in. GotPrint's file spec is 0.1 in bleed (3.7 x 2.2 in artwork), 350 DPI and CMYK, with the front and back uploaded as separate files. The proof and scan test above still come first.
+GotPrint's Amazon listing: business cards, 14 pt gloss, high-gloss UV, double-sided, 2 x 3.5 in. GotPrint's file spec is 0.1 in bleed (3.7 x 2.2 in artwork), 350 DPI and CMYK, with the front and back uploaded as separate files. Amazon's Customize step accepts PDF, PNG or JPG files of up to 15 MB each. The PDFs are about 1.1 MB (front) and 30 KB (back), and the generator fails if any upload file goes over 15 MB. The proof and scan test above still come first.
 
 1. Run `npm run print:seed-cards -- --gotprint` (or download the workflow artifact). Confirm the run ends with every check passed. Then open `out/gotprint/gotprint-preview.png` and `gotprint-proof.png`.
 2. In the listing's **Customize** step, upload `out/gotprint/seed-card-front-gotprint.pdf` as the **front**.

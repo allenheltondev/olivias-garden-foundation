@@ -14,7 +14,7 @@
 // their own checks. The default outputs and checks are unchanged.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -333,6 +333,8 @@ const GOTPRINT_PX = {
   height: Math.round((GOTPRINT_MEDIA.height / POINTS_PER_INCH) * GOTPRINT_DPI),
 };
 const gp = (name) => join(GOTPRINT_OUT, name);
+/** Amazon's Customize step: separate front and back files (PDF, PNG or JPG), each at most this size. */
+const AMAZON_MAX_UPLOAD_MB = 15;
 
 /** The card SVG cropped from 0.125 in to GotPrint's 0.1 in bleed, at the given width and height. */
 function gotprintView(svg, width, height) {
@@ -441,6 +443,15 @@ async function gotprint(svgs) {
     }
   } finally {
     await browser.close();
+  }
+
+  // Amazon's Customize uploader takes one PDF, PNG or JPG a side, at most 15 MB each.
+  for (const side of SIDES) {
+    for (const name of [`seed-card-${side}-gotprint.pdf`, `seed-card-${side}-gotprint-350dpi.png`]) {
+      const bytes = statSync(gp(name)).size;
+      check(`${label(side)}: ${name} is under Amazon's ${AMAZON_MAX_UPLOAD_MB} MB upload limit`, bytes <= AMAZON_MAX_UPLOAD_MB * 1024 * 1024,
+        `${(bytes / 1024 / 1024).toFixed(2)} MB`);
+    }
   }
 
   // CMYK builds.
