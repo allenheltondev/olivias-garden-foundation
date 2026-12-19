@@ -85,3 +85,70 @@ export const COPY = {
   'back.instagram': '@oliviasgardentx',
   'back.facebook': 'Olivia’s Garden Foundation',
 };
+
+/**
+ * GotPrint (Amazon listing) export: 14 pt gloss, high-gloss UV, double sided,
+ * 2 x 3.5 in. GotPrint's file spec is 0.1 in bleed (3.7 x 2.2 in artwork),
+ * 350 DPI, CMYK, front and back as separate files. The artwork is the same
+ * template cropped from 0.125 in to 0.1 in of bleed, so the layout is identical.
+ * Only built with `npm run print:seed-cards -- --gotprint`. See README.
+ */
+export const GOTPRINT_DPI = 350;
+export const GOTPRINT_BLEED = 7.2;
+/** GotPrint's safe line: 0.1 in inside the trim, 0.2 in from the artwork edge (a 3.3 x 1.8 in safe area). */
+export const GOTPRINT_SAFE_INSET = 7.2;
+/** 3.7 x 2.2 in artwork. */
+export const GOTPRINT_MEDIA = { width: 266.4, height: 158.4 };
+/** The GotPrint artwork's window on the template canvas (template coordinates). */
+export const GOTPRINT_CROP = { x: 1.8, y: 1.8, width: GOTPRINT_MEDIA.width, height: GOTPRINT_MEDIA.height };
+/** Trim box in GotPrint artwork (PDF page) coordinates. */
+export const GOTPRINT_TRIM_BOX = { x: GOTPRINT_BLEED, y: GOTPRINT_BLEED, width: TRIM.width, height: TRIM.height };
+/** GotPrint safe area in GotPrint artwork coordinates, and the same box in template coordinates. */
+export const GOTPRINT_SAFE_BOX = {
+  x: GOTPRINT_BLEED + GOTPRINT_SAFE_INSET,
+  y: GOTPRINT_BLEED + GOTPRINT_SAFE_INSET,
+  width: TRIM.width - 2 * GOTPRINT_SAFE_INSET,
+  height: TRIM.height - 2 * GOTPRINT_SAFE_INSET,
+};
+export const GOTPRINT_SAFE_BOX_TEMPLATE = {
+  ...GOTPRINT_SAFE_BOX,
+  x: GOTPRINT_SAFE_BOX.x + GOTPRINT_CROP.x,
+  y: GOTPRINT_SAFE_BOX.y + GOTPRINT_CROP.y,
+};
+
+/** Colours that are printed but are not brand tokens: the logo green and the QR code's black and white. */
+export const PRINT_COLORS = {
+  logo: '#4d7a13', // apps/web/public/images/icons/logo.svg
+  white: '#ffffff',
+  black: '#000000',
+};
+
+/**
+ * CMYK builds (percent ink) for every colour on the card, used by the GotPrint
+ * export. Each is the sRGB colour converted with the coated CMYK profile built
+ * into libvips/sharp ("Chemical proof", Graeme Gill, public domain; relative
+ * colorimetric), rounded to whole percent, the same conversion applied to the
+ * okra artwork so the plant and the flat cream around it match. The profile
+ * uses strong black generation, so dark greens and the soil brown carry most
+ * of their darkness on the K plate, which keeps small type sharp if the plates
+ * drift. One deliberate exception: the QR code is 100% K only (the profile
+ * would give a four-colour black), so its modules never pick up
+ * misregistration fringes. Total ink stays far under GotPrint's 300%.
+ */
+export const CMYK = {
+  cream: [0, 2, 5, 5],
+  moss: [59, 0, 79, 53],
+  sage: [44, 0, 67, 32],
+  sunflower: [0, 20, 84, 16],
+  soil: [3, 24, 73, 80],
+  forest: [63, 0, 80, 71],
+  pine: [55, 1, 64, 81],
+  leaf: [22, 0, 26, 6],
+  logo: [56, 0, 91, 41],
+  white: [0, 0, 0, 0],
+  black: [0, 0, 0, 100],
+};
+/** The sharp/libvips built-in profile the CMYK table and the artwork conversion use. */
+export const CMYK_PROFILE = 'cmyk';
+/** GotPrint's total area coverage limit, percent. */
+export const MAX_TOTAL_INK = 300;

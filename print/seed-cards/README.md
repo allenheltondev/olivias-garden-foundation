@@ -24,6 +24,12 @@ npx playwright install chromium
 npm run print:seed-cards
 ```
 
+To also build the GotPrint files for ordering through GotPrint's Amazon listing (see [Ordering via GotPrint on Amazon](#ordering-via-gotprint-on-amazon)):
+
+```bash
+npm run print:seed-cards -- --gotprint
+```
+
 The command writes everything to `print/seed-cards/out/` (git-ignored) and exits non-zero if any check fails. The second command is needed only once per machine. You can instead set `SEED_CARDS_CHROMIUM` to an existing Chromium binary.
 
 Install `poppler-utils` (for `pdftoppm`) to have the PDF rasterized and checked as well. Without it that step is skipped and the skip is reported.
@@ -51,6 +57,43 @@ On pull requests that touch this folder, the **Seed Card Print Files** workflow 
 | `report.json` | The result of every check. |
 
 The PDF is byte-for-byte reproducible: dates are fixed, and `SOURCE_DATE_EPOCH` overrides them.
+
+### GotPrint outputs (`--gotprint`)
+
+With `--gotprint`, the generator writes everything above unchanged, with the same checks, and adds `out/gotprint/`. Its checks go into the same `report.json`, which also gains a `gotprint` block that lists the files and the CMYK builds.
+
+| File | What it is |
+| --- | --- |
+| `seed-card-front-gotprint.pdf` | **Upload as the front.** One page, 3.7 x 2.2 in (0.1 in bleed) with a 3.5 x 2 in TrimBox. DeviceCMYK only: vector text with embedded fonts, a vector logo and QR code, and the okra artwork as a 422 ppi CMYK image flattened onto the cream. No RGB, no transparency, no crop marks. |
+| `seed-card-back-gotprint.pdf` | **Upload as the back.** Same format. |
+| `seed-card-{front,back}-gotprint-350dpi.png` | Fallback if the uploader rejects the PDFs: 1295 x 770 px (3.7 x 2.2 in with bleed at 350 DPI), tagged 350 DPI and sRGB. They are rasterized by poppler from the print PDF before its CMYK conversion, so the type sets exactly as in the PDF. Without poppler they come from a browser screenshot, and `report.json` says so. PNG can't hold CMYK, so the printer converts these itself. Use the PDFs when they're accepted. |
+| `gotprint-preview.png` | Both sides at trim, side by side, as a CMYK soft proof: the PDFs rendered through the CMYK profile, so the color is what the separations should print, not the screen originals. Without poppler it shows the sRGB PNGs instead and is labeled "sRGB PNG preview · PDF unverified". |
+| `gotprint-proof.png` | Both sides with bleed, with the trim line (red) and GotPrint's safe line (blue, 0.1 in inside the trim) drawn on. |
+| `pdf-render-{front,back}.png` | Each PDF rasterized at 350 DPI by poppler through the CMYK profile, as it was checked. |
+
+The GotPrint artwork is the same template with the bleed cropped from 0.125 in to 0.1 in, so layout, copy and QR code are identical to the main print PDF. Chromium can only produce pages in whole device pixels, and 3.7 x 2.2 in isn't one, so the PDF is drawn at the template's 3.75 x 2.25 in and the content is shifted onto a 3.7 x 2.2 in page. The extra 0.025 in on each side falls outside the page.
+
+### CMYK builds
+
+The GotPrint PDFs use these builds, from `CMYK` in `card.config.mjs`. Each is the sRGB brand color converted with the coated CMYK profile built into sharp/libvips ("Chemical proof" by Graeme Gill, public domain, relative colorimetric) and rounded to whole percent. The okra artwork goes through the same profile, so it blends into the flat cream without a seam. The profile uses heavy black generation, so the dark greens and the soil brown carry most of their depth on the K plate. That keeps small type crisp if the plates drift. The one exception is the QR code: it is 100% K, not the profile's four-color black, so its modules can't pick up colored fringes from misregistration. Total ink peaks at 214% (forest), well under GotPrint's 300% limit.
+
+"Soft proof" is the CMYK build rendered back to sRGB through the same profile. It approximates how the build prints on coated stock. The high-gloss UV coat will deepen and saturate it a little.
+
+| Color | sRGB original | CMYK (C/M/Y/K %) | Soft proof | Used for |
+| --- | --- | --- | --- | --- |
+| cream | `#f7f2e7` | 0 / 2 / 5 / 5 | `#f2ece4` | front background, back text |
+| moss | `#426b3f` | 59 / 0 / 79 / 53 | `#3a6434` | back background, front sign-off |
+| sage | `#6f8f5f` | 44 / 0 / 67 / 32 | `#688c55` | brand token (not currently printed) |
+| sunflower | `#d8a741` | 0 / 20 / 84 / 16 | `#d7a731` | button, accent rules, arrow |
+| soil | `#4f3825` | 3 / 24 / 73 / 80 | `#49381f` | front message, FOUNDATION |
+| forest (`--color-primary-700`) | `#264a25` | 63 / 0 / 80 / 71 | `#204525` | front wordmark and headline |
+| pine (`--color-primary-800`) | `#1a3119` | 55 / 1 / 64 / 81 | `#1c3427` | button text |
+| leaf (`--color-primary-200`) | `#b3d5b1` | 22 / 0 / 26 / 6 | `#b0ceb2` | back divider |
+| logo green | `#4d7a13` | 56 / 0 / 91 / 41 | `#4b762a` | logo mark |
+| QR black | `#000000` | 0 / 0 / 0 / 100 | `#0c0013` | QR modules (deliberately K only) |
+| QR white | `#ffffff` | 0 / 0 / 0 / 0 | `#ffffff` | QR quiet zone (unprinted stock) |
+
+The cream carries a 5% K tint, so it prints slightly greyer than the screen cream (`#f2ece4` against `#f7f2e7`). If the hard proof looks dull, the place to adjust is the cream's K in `card.config.mjs`. The unit tests allow each build to differ from the profile by at most 1 point, so a larger change also needs that test updated.
 
 ## Layout
 
@@ -108,6 +151,17 @@ How the tags survive the donation funnel:
 - QR: decodes to the URL (standalone, rendered card, rasterized PDF); module at least 0.4 mm; quiet zone clear white on the rendered card.
 - PDF: two pages with the right MediaBox, BleedBox and TrimBox. Each page is rasterized and compared with the PNG of the same side.
 
+With `--gotprint`, the following checks also run, on each side's GotPrint files:
+
+- PNGs are 1295 x 770 and tagged 350 DPI. The PDFs are one page, 3.7 x 2.2 in, with the TrimBox 0.1 in inside the edge. Rasterized at 350 DPI, they are also 1295 x 770.
+- Background and artwork reach the edge of the artwork on all four sides, in the PNG and in the rendered PDF.
+- The existing layout checks, run on the GotPrint render: every essential element sits inside GotPrint's safe area (0.1 in inside the trim, 0.2 in from the artwork edge; the layout also keeps the stricter 0.125 in), nothing overlaps, text stays clear of the plant, and the plant bleeds off the top, right and bottom. Every piece of approved copy is verbatim and the fonts loaded.
+- PDF: every color has a CMYK build; no RGB color operators, RGB ICC profiles, soft masks or opacity remain; all fonts are embedded; the okra artwork is at least 350 ppi as placed; and `pdftotext` finds every piece of approved copy verbatim.
+- CMYK: every build is at or under 300% total ink, and the QR code is 100% K.
+- Every PDF and PNG is under Amazon's 15 MB per-file upload limit.
+- QR: decodes to the donation URL from the back PNG and from the rasterized back PDF.
+- The PDF soft proof matches the PNG soft-proofed through the same profile.
+
 ## Before ordering: proof and scan test
 
 The owner approves the final proof before anything is ordered.
@@ -120,5 +174,20 @@ The owner approves the final proof before anything is ordered.
    - the visit appears in GA4 Realtime with source `seed_card`, medium `print` and campaign `free_seeds`. Use the analytics consent banner if you need to check it in DebugView.
 
    Record who tested, the devices and the date in the PR or issue.
-4. Ask the printer for their requirements. This file is sRGB with 0.125 in bleed. The printer may want a different bleed, a CMYK profile, or a minimum line weight (the thinnest lines here are 0.6 pt). Ask for a hard proof if they offer one: moss green and sunflower gold can shift when converted to CMYK.
+4. Ask the printer for their requirements (for GotPrint, see below). This file is sRGB with 0.125 in bleed. The printer may want a different bleed, a CMYK profile, or a minimum line weight (the thinnest lines here are 0.6 pt). Ask for a hard proof if they offer one: moss green and sunflower gold can shift when converted to CMYK.
 5. Only then place the bulk order. That order is outside this project.
+
+## Ordering via GotPrint on Amazon
+
+GotPrint's Amazon listing: business cards, 14 pt gloss, high-gloss UV, double-sided, 2 x 3.5 in. GotPrint's file spec is 0.1 in bleed (3.7 x 2.2 in artwork), 350 DPI and CMYK, with the front and back uploaded as separate files. Amazon's Customize step accepts PDF, PNG or JPG files of up to 15 MB each. The PDFs are about 1.1 MB (front) and 30 KB (back), and the generator fails if any upload file goes over 15 MB. The proof and scan test above still come first.
+
+1. Run `npm run print:seed-cards -- --gotprint` (or download the workflow artifact). Confirm the run ends with every check passed. Then open `out/gotprint/gotprint-preview.png` and `gotprint-proof.png`.
+2. In the listing's **Customize** step, upload `out/gotprint/seed-card-front-gotprint.pdf` as the **front**.
+3. Upload `out/gotprint/seed-card-back-gotprint.pdf` as the **back**. If the uploader won't take a PDF, use `seed-card-{front,back}-gotprint-350dpi.png` instead. Those are sRGB, so the printer's own conversion decides the color, and the QR code may come out as four-color black.
+4. Check the **instant proof** before adding to cart:
+   - no trim or safe-area warnings. Text, the button, the QR code and the social line all sit inside the safe line, and only the background and the okra plant cross the trim;
+   - the front and back are the right way round, and both are upright (not flipped head to tail);
+   - the okra plant runs off the top, right and bottom edges of the front with no white edge;
+   - the uploader didn't scale, fit or stretch the artwork. The file is exactly 3.7 x 2.2 in.
+5. If GotPrint offers a hard proof, order one and check the moss and sunflower against the CMYK builds above. Scan the QR code on it as in the physical scan test.
+
