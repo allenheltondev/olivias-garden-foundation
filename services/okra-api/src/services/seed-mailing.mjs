@@ -30,7 +30,7 @@ function normalize(address, country, extension) {
 
 // Amazon Location historically stored only a comma-separated label.
 function parseMatch(check, country) {
-  if (check.matchedComponents) return check.matchedComponents;
+  if (Object.hasOwn(check, 'matchedComponents')) return check.matchedComponents;
   const label = check.matchedAddress;
   if (label && typeof label === 'object') return label;
   const parts = clean(label).split(/\s*,\s*/);
@@ -47,7 +47,8 @@ export function mailingFields(item) {
   if (item.fulfillmentMethod !== 'mail') return {};
   const submitted = item.shippingAddress ?? {};
   const country = clean(submitted.country).toUpperCase();
-  const check = item.addressCheck;
+  // A verified audit (including NCOA) applies to the current shipping address.
+  const check = item.addressQuality?.status === 'verified' ? { status: 'verified' } : item.addressCheck;
   const status = check?.status;
   const canCorrect = (status === 'mismatch' || status === 'uncertain')
     && (!check.placeType || ADDRESS_LEVEL.has(check.placeType))
@@ -86,11 +87,14 @@ export function householdKeys(row) {
   return [...new Set(keys.filter(Boolean))];
 }
 
-// Run before pagination. Compare both submitted and corrected addresses.
+// Only open requests participate. After fulfillment we allow a future request
+// from the same household. An existing reservation takes priority over age,
+// including when an older request acquires a matching correction mid-close.
 export function flagDuplicates(rows) {
   const keepers = new Map();
   const ordered = rows.filter((r) => r.batchTier).sort((a, b) =>
-    a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    Number(Boolean(b.bulkMailBatchId)) - Number(Boolean(a.bulkMailBatchId))
+    || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   for (const [index, row] of ordered.entries()) {
     const valid = householdKeys(row);
     const first = Math.min(index, ...valid.map((key) => keepers.get(key) ?? index));

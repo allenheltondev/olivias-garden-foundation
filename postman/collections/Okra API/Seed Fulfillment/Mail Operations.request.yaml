@@ -18,6 +18,6 @@ scripts:
           pm.expect(data.readiness.tiers).to.have.keys("ready", "corrected", "risky", "unchecked", "international");
           pm.expect(data.readiness.defaultBatchSize).to.equal(data.readiness.available.ready + data.readiness.available.corrected);
           pm.expect(data.readiness.duplicates).to.be.an("array");
-          pm.expect(data.remaining).to.be.a("number");
+          pm.expect(data.remaining).to.equal(data.readiness.defaultBatchSize);
           pm.expect(data).to.include.keys("authorization", "supplies");
       });

@@ -60,3 +60,11 @@ describe('open mail projection', () => {
     });
   });
 });
+
+it('uses verified NCOA shipping details and parses labels only for legacy checks', () => {
+  const submitted = row(1, 'mismatch');
+  expect(mailingFields({ ...submitted, addressCheck: null, addressQuality: { status: 'verified', source: 'NCOA' } }))
+    .toMatchObject({ batchTier: 'ready', mailingAddressSource: 'submitted' });
+  expect(mailingFields({ ...submitted, addressCheck: { ...submitted.addressCheck, matchedComponents: null } }))
+    .toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted' });
+});

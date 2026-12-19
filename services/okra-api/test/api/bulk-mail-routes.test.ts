@@ -212,7 +212,7 @@ describe('closing a batch', () => {
     await openBatch(batchA, { envelopes_prepared: 2 });
     const res = await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
     expect(res.body.batch.requestIds).toEqual([id(2), id(3)]);
-    expect(res.body.passedOver).toEqual({ outsideUs: 1 });
+    expect(res.body.passedOver).toEqual({ outsideUs: 1, tiers: { international: 1 }, duplicates: 0 });
     expect(request(1).bulkMailBatchId).toBeUndefined();
   });
 
@@ -614,7 +614,12 @@ describe('mail house reconciliation', () => {
     });
     await openBatch(batchA, { envelopes_prepared: 6 });
     expect((await post(batchA + '/close', { tiers: [] })).statusCode).toBe(400);
-    expect((await post(batchA + '/close', {})).body.batch.requestIds).toEqual([id(1), id(2)]);
+    expect((await call('GET', root + '/operations')).body.remaining).toBe(2);
+    const closed = await post(batchA + '/close', {});
+    expect(closed.body.batch.requestIds).toEqual([id(1), id(2)]);
+    expect(closed.body.passedOver).toMatchObject({ tiers: { unchecked: 1, risky: 1, international: 1 }, duplicates: 1 });
+    expect((await post(batchA + '/close', { tiers: ['risky'] })).statusCode).toBe(400);
+    expect((await post(batchA + '/close', { tiers: ['corrected', 'ready'] })).statusCode).toBe(200);
     expect((await call('GET', root + '/' + batchA + '/addresses')).body.csv).toContain('20 Elm Rd,,Dallas,TX,75201,0022');
     expect(request(2).shippingAddress.line1).toBe('2 Main St');
     for (const n of [3, 4, 5, 6]) {
@@ -876,4 +881,38 @@ it('rechecks household keepers on resume when a correction still qualifies by ti
   const done = await closeBulkMailBatch(batchA);
   expect(done.batch.requestIds).toEqual([id(1), id(3)]);
   expect(request(2).bulkMailBatchId).toBeUndefined();
+});
+
+it('holds an older request corrected to a younger reservation on resume and in other batches', async () => {
+  seed(1, { addressCheck: null });
+  seed(2);
+  seed(3);
+  await openBatch(batchA, { envelopes_prepared: 2 });
+  let ticks = 0;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ticks++ * 1000);
+  const partial = await closeBulkMailBatch(batchA, {}, { deadline: 500 });
+  clock.mockRestore();
+  expect(partial.assigned).toBe(1);
+  expect(request(2).bulkMailBatchId).toBe(batchA);
+  request(1).addressCheck = { status: 'mismatch', matchedAddress: '2 Main St, Austin, TX 78701, USA' };
+  const report = (await call('GET', '/requests/bulk-mail/operations')).body.readiness;
+  expect(report).toMatchObject({ defaultBatchSize: 1, duplicates: [{ id: id(1), keeperId: id(2) }] });
+  expect((await closeBulkMailBatch(batchA)).batch.requestIds).toEqual([id(2), id(3)]);
+  await openBatch(batchB, { envelopes_prepared: 1 });
+  expect((await closeBulkMailBatch(batchB)).batch.requestIds).toEqual([]);
+  expect(request(1).bulkMailBatchId).toBeUndefined();
+});
+
+it('does not reserve a request newly flagged between selection and the conditional write', async () => {
+  seed(1);
+  seed(2);
+  await openBatch(batchA, { envelopes_prepared: 1 });
+  const send = table.current.send;
+  table.current.send = async (command: any) => {
+    const result = await send(command);
+    if (command._type === 'ScanCommand') request(1).duplicateOf = id(9);
+    return result;
+  };
+  expect((await closeBulkMailBatch(batchA)).batch.requestIds).toEqual([id(2)]);
+  expect(request(1).bulkMailBatchId).toBeUndefined();
 });

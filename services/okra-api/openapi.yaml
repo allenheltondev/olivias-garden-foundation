@@ -937,7 +937,7 @@ paths:
   /admin/requests/bulk-mail/operations:
     get:
       operationId: getMailOperations
-      summary: Authorization and use deadline, stock on hand and shortages against unassigned domestic mail.
+      summary: Authorization and use deadline, stock on hand and shortages against available ready and corrected mail.
       tags: [admin]
       responses:
         '200':
@@ -1222,10 +1222,17 @@ paths:
                   passedOver:
                     type: object
                     properties:
+                      tiers:
+                        type: object
+                        description: Unassigned requests excluded by tier, omitting zero counts.
+                        additionalProperties: { type: integer }
+                      duplicates:
+                        type: integer
+                        description: Duplicate households held within selected tiers.
                       outsideUs:
                         type: integer
         '400':
-          description: Nothing to close (NOTHING_TO_CLOSE), too many (TOO_MANY) or invalid count
+          description: Nothing to close (NOTHING_TO_CLOSE), too many (TOO_MANY) or invalid count or conflicting retry tiers
           content:
             application/json:
               schema:
@@ -2436,7 +2443,7 @@ components:
           description: Derived delivery address. The original remains in shippingAddress.
         mailingAddressSource: { type: string, enum: [submitted, matched] }
         batchTier: { type: string, enum: [ready, corrected, risky, unchecked, international] }
-        duplicateOf: { type: string, description: Older open keeper request ID }
+        duplicateOf: { type: string, description: Open keeper request ID (reservations take priority) }
         addressCheck:
           type: object
           nullable: true

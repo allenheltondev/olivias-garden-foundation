@@ -216,13 +216,14 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
     issues,
     placeType: best.PlaceType ?? null,
     matchedAddress: clean(found.Label),
-    ...(['mismatch', 'uncertain'].includes(status) && found.AddressNumber && found.Street && found.Locality
+    ...(['mismatch', 'uncertain'].includes(status) ? {
+      // Explicit null distinguishes an incomplete new result from a legacy label.
+      matchedComponents: addressLevel && found.AddressNumber && found.Street && found.Locality
       && found.Region?.Code && found.PostalCode ? {
-        matchedComponents: {
           line1: [found.AddressNumber, found.Street].join(' '), city: found.Locality,
           region: found.Region.Code, postalCode: found.PostalCode,
-        }
-      } : {}),
+        } : null
+    } : {}),
     matchedPostalCode: clean(found.PostalCode),
     ...(Number.isFinite(score) ? { matchScore: Math.round(score * 100) / 100 } : {}),
     checkedAt

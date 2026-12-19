@@ -402,15 +402,19 @@ async function sendReservation(ids, batchId, target, now, hold, members, snapsho
         Update: {
           TableName: tableName(),
           Key: { requestId },
-          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now, bulkMailSlot = :slot',
+          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now, bulkMailSlot = :slot REMOVE duplicateOf',
           ConditionExpression: 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :openStatus) '
             + 'AND attribute_not_exists(#batch) AND shippingAddress = :address '
             + (snapshots.get(requestId).addressCheck ? 'AND addressCheck = :check' : 'AND (attribute_not_exists(addressCheck) OR addressCheck = :check)')
+            + (snapshots.get(requestId).storedDuplicateOf ? ' AND duplicateOf = :previousKeeper' : ' AND attribute_not_exists(duplicateOf)')
+            + (snapshots.get(requestId).addressQuality ? ' AND addressQuality = :quality' : ' AND (attribute_not_exists(addressQuality) OR addressQuality = :quality)')
             + (hold ? ' AND (addressQuality.#code = :verified OR (attribute_not_exists(addressQuality) '
               + 'AND (attribute_not_exists(addressCheck.#code) OR addressCheck.#code = :verified)))' : ''),
           ExpressionAttributeNames: { '#batch': 'bulkMailBatchId', '#assignedAt': 'bulkMailAssignedAt', '#status': 'requestStatus',
             ...(hold ? { '#code': 'status' } : {}) },
           ExpressionAttributeValues: { ':batchId': batchId, ':now': now, ':openStatus': 'open', ':slot': members + index,
+            ':quality': snapshots.get(requestId).addressQuality ?? null,
+            ...(snapshots.get(requestId).storedDuplicateOf ? { ':previousKeeper': snapshots.get(requestId).storedDuplicateOf } : {}),
             ':address': snapshots.get(requestId).shippingAddress, ':check': snapshots.get(requestId).addressCheck ?? null,
             ...(hold ? { ':verified': 'verified' } : {}) },
         },
@@ -467,8 +471,15 @@ export function defaultCloseCount(item) {
  *
  * The first close sets the tiers. International selection prevents nonprofit induction.
  */
-export async function closeBulkMailBatch(batchId, { count, tiers = DEFAULT_TIERS, hold = false } = {}, { deadline = Date.now() + 6000 } = {}) {
+export async function closeBulkMailBatch(batchId, { count, tiers, hold = false } = {}, { deadline = Date.now() + 6000 } = {}) {
   let item = await requireBatchItem(batchId);
+  function checkSelection(batch) {
+    const selected = batch.includedTiers;
+    if (tiers && selected && (tiers.length !== selected.length || tiers.some((tier) => !selected.includes(tier)))) {
+      throw fail('INVALID_TIERS', 'This batch already uses ' + selected.join(', ') + '. Omit tiers to resume.');
+    }
+  }
+  checkSelection(item);
   if (['ready', 'sending', 'sent'].includes(item.batchStatus)) {
     return { complete: true, alreadyClosed: true, batch: toBatch(item) };
   }
@@ -486,9 +497,10 @@ export async function closeBulkMailBatch(batchId, { count, tiers = DEFAULT_TIERS
     const updated = await updateBatch(batchId, ['preparing'], {
       set: ['includedTiers = :tiers', 'indexedMail = :indexed', 'holdFlagged = :hold', '#batchStatus = :closing', '#targetCount = :target', '#closingAt = :now', '#requestIds = :empty'],
       names: { '#targetCount': 'targetCount', '#closingAt': 'closingStartedAt', '#requestIds': 'requestIds' },
-      values: { ':tiers': tiers, ':indexed': true, ':hold': hold, ':closing': 'closing', ':target': target, ':now': now, ':empty': [] },
+      values: { ':tiers': tiers ?? DEFAULT_TIERS, ':indexed': true, ':hold': hold, ':closing': 'closing', ':target': target, ':now': now, ':empty': [] },
     }, now);
     item = updated ?? await requireBatchItem(batchId);
+    checkSelection(item);
     if (item.batchStatus !== 'closing') return closeBulkMailBatch(batchId, { count, tiers, hold }, { deadline });
   }
 
@@ -499,16 +511,20 @@ export async function closeBulkMailBatch(batchId, { count, tiers = DEFAULT_TIERS
   let members = item.requestIds.length;
   const selected = item.includedTiers ?? DEFAULT_TIERS;
   const now = new Date().toISOString();
-  const passedOver = { outsideUs: 0 };
+  const passedOver = { outsideUs: 0, tiers: {}, duplicates: 0 };
   if (members < target && item.batchStatus === 'closing') {
     const listed = new Set(item.requestIds);
     const open = await listSeedRequests('open', { mailSweep: true });
     const eligible = open.filter((r) => selected.includes(r.batchTier) && !r.duplicateOf
       && !r.bulkMailBatchId && !listed.has(r.id)).sort(oldestFirst);
     const snapshots = new Map(eligible.map((row) => [row.id, row]));
-    if (!selected.includes('international')) {
-      passedOver.outsideUs = open.filter((r) => r.batchTier === 'international' && !r.bulkMailBatchId).length;
+    for (const row of open) {
+      if (!row.batchTier || row.bulkMailBatchId || listed.has(row.id)) continue;
+      if (!selected.includes(row.batchTier)) {
+        passedOver.tiers[row.batchTier] = (passedOver.tiers[row.batchTier] ?? 0) + 1;
+      } else if (row.duplicateOf) passedOver.duplicates++;
     }
+    passedOver.outsideUs = passedOver.tiers.international ?? 0;
     if (item.holdFlagged) passedOver.heldBack = eligible.filter(flagged).length;
     let candidates = eligible.filter((r) => !item.holdFlagged || !flagged(r)).map((r) => r.id);
     let width = large ? 90 : 1;
@@ -870,8 +886,9 @@ export async function mailOperations() {
     authorization.useBy = due.toISOString().slice(0, 10);
     authorization.daysRemaining = Math.ceil((due.getTime() - Date.now()) / 86400000);
   }
-  const remaining = open.filter((r) => isDomesticMail(r) && !r.bulkMailBatchId).length;
-  if (!stock) return { readiness: readiness(open), authorization, remaining, supplies: null };
+  const report = readiness(open);
+  const remaining = report.defaultBatchSize;
+  if (!stock) return { readiness: report, authorization, remaining, supplies: null };
   const preparing = batches.filter((b) => b.status === 'preparing');
   const packets = consumption(batches, 'packetsPrepared') - stock.packetBase;
   const stuffed = consumption(batches, 'envelopesPrepared') - stock.envelopeBase;
@@ -882,7 +899,7 @@ export async function mailOperations() {
     const gap = Math.max(0, remaining - prepared) - amount;
     if (gap > 0) shortages[key] = gap;
   }
-  return { readiness: readiness(open), authorization, remaining, supplies: { revision: stock.revision, onHand, shortages } };
+  return { readiness: report, authorization, remaining, supplies: { revision: stock.revision, onHand, shortages } };
 }
 
 // One atomic chunk. A concurrent import must re-read both the request

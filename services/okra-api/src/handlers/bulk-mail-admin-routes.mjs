@@ -93,7 +93,7 @@ function batchIdParam(ctx) {
 
 function transitionErrorResponse(err) {
   if (err.code === 'NOT_FOUND') return errorResponse(404, 'NOT_FOUND', err.message);
-  if (err.code === 'INVALID_COUNT' || err.code === 'NOTHING_TO_CLOSE' || err.code === 'TOO_MANY') {
+  if (err.code === 'INVALID_TIERS' || err.code === 'INVALID_COUNT' || err.code === 'NOTHING_TO_CLOSE' || err.code === 'TOO_MANY') {
     return errorResponse(400, err.code, err.message);
   }
   return errorResponse(409, 'INVALID_STATE', err.message);

@@ -448,12 +448,12 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
       <div className="admin-section__header">
         <PageHeading title={`${copy.title} (${total})`}>
           <p>{copy.body}</p>
-          {status === 'open' && readiness && (
+          {status === 'open' && readiness && Object.values(readiness.tiers).some(Boolean) && (
             <p>
               <strong>{readiness.defaultBatchSize} available for standard batches</strong>
               {' · '}{readiness.duplicates.length} potential duplicates
               <br />
-              Open mail · {Object.entries(readiness.tiers).map(([tier, count]) => count + ' ' + tier).join(' · ')}
+              Open mail · {Object.entries(readiness.tiers).filter(([, count]) => count > 0).map(([tier, count]) => count + ' ' + tier).join(' · ')}
             </p>
           )}
         </PageHeading>

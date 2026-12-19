@@ -298,8 +298,12 @@ batches (okra API `/admin/requests/bulk-mail`,
    the oldest eligible requests, as many as there are envelopes (else
    packets, or a count you give), and returns a mailing list to hand to a
    nonprofit mail shop (see below). Requests already in another batch,
-   in-person and waitlisted requests, and later copies of the same household
-   are passed over. The first close fixes `tiers` for retries. Defaults are
+   in-person and waitlisted requests, and duplicate households are passed over.
+   Open reservations take priority over age. Only open requests count, so review
+   duplicates before sending. The first close fixes `tiers` for retries. Omit
+   them to resume or provide the same set. A different set returns HTTP 400.
+   `passedOver.tiers` counts unreserved requests excluded by tier. The
+   `duplicates` count covers holds within the selected tiers. Defaults are
    `ready` (verified US) and `corrected` (US mismatch or uncertain with a
    usable match). Explicitly include `risky` (failed or unusable matches),
    `unchecked` or `international` as needed. International selection adds

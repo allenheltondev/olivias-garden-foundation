@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { BatchWriteCommand, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { indexIntake, refreshHouseholds } from '../../src/services/seed-households.mjs';
 import { mailingFields } from '../../src/services/seed-mailing.mjs';
 
@@ -29,16 +29,20 @@ it('looks up both addresses without scanning and ignores closed and moved candid
     }
     if (cmd instanceof QueryCommand) {
       expect(cmd.input.ConsistentRead).toBe(true);
-      expect(cmd.input.ExpressionAttributeValues![':before']).toBe('2026-01-05#5');
       const corrected = cmd.input.ExpressionAttributeValues![':key'] === keys[0];
       if (corrected && !cmd.input.ExclusiveStartKey) return {
         Items: [{ member: '2026-01-01#1' }, { member: '2026-01-02#2' }], LastEvaluatedKey: { cursor: true },
       };
       return { Items: [{ member: corrected ? '2026-01-03#3' : '2026-01-04#4' }] };
     }
+    if (cmd instanceof UpdateCommand) return {};
     throw new Error('Unexpected DynamoDB operation');
   });
   expect(await indexIntake('5', { send })).toBe('3');
+  expect(send.mock.calls.at(-1)?.[0].input).toMatchObject({
+    Key: { requestId: '5' }, UpdateExpression: 'SET duplicateOf = :keeper',
+    ExpressionAttributeValues: { ':keeper': '3' },
+  });
   expect(new Set(keys).size).toBe(2);
   expect(keys.every((key) => /^[a-f0-9]{64}$/.test(key))).toBe(true);
 });
@@ -58,4 +62,13 @@ it('does not index closed requests', async () => {
   const send = vi.fn().mockResolvedValue({ Item: { ...request('1'), requestStatus: 'cancelled' } });
   expect(await indexIntake('1', { send })).toBeUndefined();
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('clears stale keeper flags on the sweep and skips unchanged memberships', async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const rows = ['1', '2'].map((id) => ({ ...request(id), ...mailingFields(request(id)), storedDuplicateOf: '0' }));
+  await refreshHouseholds([rows[0], { ...rows[1], duplicateOf: '0' }], { send });
+  const updates = send.mock.calls.filter(([command]) => command instanceof UpdateCommand);
+  expect(updates).toHaveLength(1);
+  expect(updates[0][0].input).toMatchObject({ Key: { requestId: '1' }, UpdateExpression: 'REMOVE duplicateOf' });
 });

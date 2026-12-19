@@ -107,6 +107,7 @@ export function toQueueItem(item) {
     email: item.email ?? null,
     fulfillmentMethod: item.fulfillmentMethod ?? null,
     ...mailingFields(item),
+    ...(item.duplicateOf && statusOf(item) === 'open' ? { duplicateOf: item.duplicateOf } : {}),
     shippingAddress: item.shippingAddress ?? null,
     // Admin-set, private place for an in-person exchange's map pin.
     pinAddress: item.pinAddress ?? null,
@@ -159,7 +160,7 @@ export async function listSeedRequests(status, { mailSweep = false } = {}) {
     TableName: getSeedRequestsTableName(),
     ...(mailSweep ? {
       ConsistentRead: true,
-      ProjectionExpression: 'requestId, createdAt, fulfillmentMethod, shippingAddress, addressCheck, addressQuality, bulkMailBatchId',
+      ProjectionExpression: 'requestId, createdAt, fulfillmentMethod, shippingAddress, addressCheck, addressQuality, bulkMailBatchId, duplicateOf',
     } : {}),
     FilterExpression: isOpen
       ? 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :status)'
@@ -172,6 +173,9 @@ export async function listSeedRequests(status, { mailSweep = false } = {}) {
     .filter(isRequestRecord)
     .sort((a, b) => sortKeyFor(status, b).localeCompare(sortKeyFor(status, a)))
     .map(toQueueItem);
+  // Keep the persisted value for conditional writes. Reconcile stale hints
+  // against current open membership before exposing flags to the operator.
+  if (mailSweep) for (const row of rows) row.storedDuplicateOf = row.duplicateOf;
   return isOpen ? flagDuplicates(rows) : rows;
 }
 

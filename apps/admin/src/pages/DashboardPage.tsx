@@ -163,8 +163,8 @@ export function DashboardPage({ session }: DashboardPageProps) {
         <StatTile
           label="Open seed requests"
           value={statsLoading ? '…' : formatCount(stats?.openSeedRequestCount)}
-          helper={stats?.seedMailTiers
-            ? 'Mail · ' + Object.entries(stats.seedMailTiers).map(([tier, count]) => count + ' ' + tier).join(' · ')
+          helper={stats?.seedMailTiers && Object.values(stats.seedMailTiers).some(Boolean)
+            ? 'Mail · ' + Object.entries(stats.seedMailTiers).filter(([, count]) => count > 0).map(([tier, count]) => count + ' ' + tier).join(' · ')
             : 'Waiting for fulfillment.'}
         />
         <StatTile

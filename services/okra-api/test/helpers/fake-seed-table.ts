@@ -82,6 +82,9 @@ function checkCondition(item: any, input: any): boolean {
     return true;
   }
   if (':openStatus' in vals) {
+    // A duplicate flag arriving after the scan invalidates the selection.
+    if (condition.includes('attribute_not_exists(duplicateOf)') && item?.duplicateOf) return false;
+    if (':previousKeeper' in vals && item?.duplicateOf !== vals[':previousKeeper']) return false;
     // Bulk mail reservation, request side: an open request in no batch.
     const status = item?.requestStatus ?? 'open';
     return Boolean(item?.createdAt) && status === 'open' && item.bulkMailBatchId === undefined;
