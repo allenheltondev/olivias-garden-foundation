@@ -1272,7 +1272,7 @@ export function getMcpKeysUrl(): string | null {
   return /\/admin$/.test(trimmed) ? trimmed.replace(/\/admin$/, '/mcp/keys') : null;
 }
 
-export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports' | 'expenses' | 'contributions';
+export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports' | 'expenses';
 
 export interface McpKey {
   id: string;
@@ -1468,6 +1468,46 @@ export function attachReceipt(token: string, id: string, receipt: string) {
 
 export function voidEntry(token: string, id: string) {
   return requestJson<{ id: string; voided: true }>(entriesUrl(), token, {
+    method: 'PUT', body: JSON.stringify({ id, action: 'void' }),
+  });
+}
+
+export type InKindCategory = 'goods' | 'services' | 'facilities' | 'other';
+
+export interface InKindContribution {
+  id: string;
+  receivedDate: string;
+  donorName: string;
+  donorEmail?: string | null;
+  category: InKindCategory;
+  description: string;
+  valueCents: number;
+  valuationBasis: string;
+  acknowledgedOn?: string | null;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+}
+
+export type InKindDraft = Omit<InKindContribution, 'acknowledgedOn' | 'voidedAt' | 'voidedBy'>;
+
+const inKindUrl = () => getAdminApiBaseUrl() + '/admin/finance/in-kind';
+
+export function listContributions(token: string, from: string, to: string) {
+  return requestJson<{ contributions: InKindContribution[] }>(inKindUrl() + '?' + new URLSearchParams({ from, to }), token);
+}
+
+export function saveContribution(token: string, contribution: InKindDraft) {
+  return requestJson<{ id: string }>(inKindUrl(), token, { method: 'PUT', body: JSON.stringify(contribution) });
+}
+
+export function acknowledgeContribution(token: string, id: string, acknowledgedOn: string) {
+  return requestJson<{ id: string; acknowledgedOn: string }>(inKindUrl(), token, {
+    method: 'PUT', body: JSON.stringify({ id, action: 'acknowledge', acknowledgedOn }),
+  });
+}
+
+export function voidContribution(token: string, id: string) {
+  return requestJson<{ id: string; voided: true }>(inKindUrl(), token, {
     method: 'PUT', body: JSON.stringify({ id, action: 'void' }),
   });
 }

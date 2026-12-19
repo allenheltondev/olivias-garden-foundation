@@ -56,8 +56,7 @@ describe('admin app MCP keys', () => {
     assert.equal('secretHash' in res.body.info, false);
     const verified = await verifyKey(keys, res.body.key, NOW);
     assert.deepEqual(verified.operator, { sub: SUB, username: 'op-user', email: 'op@example.org' });
-    assert.equal(verified.scopes.length, 7);
-    assert.ok(verified.scopes.includes('contributions:write'));
+    assert.equal(verified.scopes.length, 6);
     assert.ok(verified.scopes.includes('expenses:write'));
   });
 
@@ -118,7 +117,7 @@ describe('admin app MCP keys', () => {
     assert.deepEqual(res.body.keys.map((k) => [k.label, k.mine, k.expired]), [['mine', true, false], ['theirs', false, true]]);
     assert.ok(!JSON.stringify(res.body).includes('secretHash'));
     assert.ok(!JSON.stringify(res.body).includes(OTHER_SUB));
-    assert.deepEqual(res.body.areas, ['store', 'workshops', 'content', 'queues', 'reports', 'expenses', 'contributions']);
+    assert.deepEqual(res.body.areas, ['store', 'workshops', 'content', 'queues', 'reports', 'expenses']);
   });
 
   it('revokes any key, idempotently, and the MCP server stops accepting it', async () => {

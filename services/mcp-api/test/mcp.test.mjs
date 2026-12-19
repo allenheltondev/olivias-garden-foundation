@@ -60,8 +60,8 @@ describe('keys', () => {
     await mintKey(store, { label: 'writer', scopes: ['all:write', 'store:write'], operator: OPERATOR, now: new Date('2026-02-01T00:00:00Z') });
     const keys = await listKeys(store);
     assert.deepEqual(keys.map((k) => k.label), ['reader', 'writer']);
-    assert.deepEqual(keys[0].scopes, ['content:read', 'contributions:read', 'expenses:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
-    assert.equal(keys[1].scopes.length, 7);
+    assert.deepEqual(keys[0].scopes, ['content:read', 'expenses:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
+    assert.equal(keys[1].scopes.length, 6);
     assert.ok(!JSON.stringify(keys).includes('secretHash'));
   });
 
@@ -431,7 +431,7 @@ describe('the endpoint', () => {
   it('gives receipt and expense access only to the corresponding scopes', async () => {
     const reader = await mint(['expenses:read']);
     const writer = await mint(['expenses:write']);
-    assert.deepEqual(await toolNames(reader), ['get_expense_receipt', 'list_expenses', 'whoami']);
+    assert.deepEqual(await toolNames(reader), ['get_expense_receipt', 'list_expenses', 'list_in_kind_contributions', 'whoami']);
     const tools = (await rpc(writer, 'tools/list')).body.result.tools;
     assert.equal(tools.find(t => t.name === 'void_expense').annotations.destructiveHint, true);
     assert.equal(tools.find(t => t.name === 'record_expense').annotations.idempotentHint, true);
@@ -562,22 +562,23 @@ describe('the endpoint', () => {
     assert.equal(fake.calls.length, 1);
   });
 
-  it('gives in-kind contribution tools only to the contributions scope', async () => {
-    const reader = await mint(['contributions:read']);
-    assert.deepEqual(await toolNames(reader), ['list_in_kind_contributions', 'whoami']);
-    const writer = await mint(['contributions:write']);
+  it('gives in-kind contribution tools to the expenses scope, writes only to writers', async () => {
+    const reader = await mint(['expenses:read']);
+    const writer = await mint(['expenses:write']);
     const tools = (await rpc(writer, 'tools/list')).body.result.tools;
-    assert.deepEqual(tools.map(t => t.name).sort(), ['acknowledge_in_kind_contribution', 'list_in_kind_contributions',
-      'record_in_kind_contribution', 'void_in_kind_contribution', 'whoami']);
+    for (const name of ['acknowledge_in_kind_contribution', 'list_in_kind_contributions',
+      'record_in_kind_contribution', 'void_in_kind_contribution']) {
+      assert.ok(tools.some(t => t.name === name), name);
+    }
     assert.equal(tools.find(t => t.name === 'void_in_kind_contribution').annotations.destructiveHint, true);
     assert.equal(tools.find(t => t.name === 'record_in_kind_contribution').annotations.idempotentHint, true);
     await call(reader, 'record_in_kind_contribution', { id: OPERATOR.sub });
     assert.equal(fake.calls.length, 0);
-    assert.ok(!(await toolNames(await mint(['expenses:write']))).includes('list_in_kind_contributions'));
+    assert.ok(!(await toolNames(await mint(['reports:write']))).includes('list_in_kind_contributions'));
   });
 
   it('lists in-kind contributions with totals that never count voids', async () => {
-    const reader = await mint(['contributions:read']);
+    const reader = await mint(['expenses:read']);
     const range = { from: '2026-01-01', to: '2026-12-31' };
     const goods = { id: 'a', category: 'goods', valueCents: 24000, acknowledgedOn: '2026-03-02', voidedAt: null };
     const services = { id: 'b', category: 'services', valueCents: 50000, acknowledgedOn: null, voidedAt: null };
@@ -601,7 +602,7 @@ describe('the endpoint', () => {
   });
 
   it('records, acknowledges and voids in-kind contributions as the operator', async () => {
-    const writer = await mint(['contributions:write']);
+    const writer = await mint(['expenses:write']);
     const args = {
       id: OPERATOR.sub, received_date: '2026-03-01', donor_name: ' Rio Farm Supply ', category: 'goods',
       description: 'Twenty bags of compost', value_cents: 24000, valuation_basis: 'Donor invoice'

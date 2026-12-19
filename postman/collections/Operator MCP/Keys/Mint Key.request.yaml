@@ -41,7 +41,7 @@ scripts:
           pm.expect(body.serverUrl).to.be.a("string").that.is.not.empty;
           pm.expect(body.info.mine).to.eql(true);
           pm.expect(body.info.label).to.eql("postman ci");
-          pm.expect(body.info.scopes).to.eql(["content:read", "contributions:read", "expenses:read", "queues:read", "reports:read", "store:read", "workshops:read"]);
+          pm.expect(body.info.scopes).to.eql(["content:read", "expenses:read", "queues:read", "reports:read", "store:read", "workshops:read"]);
           pm.expect(body.info).to.not.have.property("secretHash");
       });
 

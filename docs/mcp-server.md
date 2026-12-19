@@ -150,7 +150,7 @@ the same way.
 ## Scopes
 
 A key is granted per area: `store`, `workshops`, `content`, `queues`, `reports`,
-`expenses` and `contributions`, each `:read` or `:write` (`all:read` / `all:write` grant every area). With
+and `expenses` (which also covers in-kind gifts), each `:read` or `:write` (`all:read` / `all:write` grant every area). With
 `<area>:write` a key gets every tool in that area; with `<area>:read` only the
 tools annotated `readOnlyHint`. A tool a key may not use is never registered: it
 is absent from `tools/list`, and calling it is an unknown-tool error.
@@ -198,10 +198,10 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `record_expense` | `expenses:write` | Save a purchase with an optional receipt. |
 | `attach_expense_receipt` | `expenses:write` | Add a missing PDF or image to an active expense by ID. |
 | `void_expense` | `expenses:write` | Void an expense while keeping its history and receipt. |
-| `list_in_kind_contributions` | `contributions:read` | In-kind gifts received between two inclusive dates, with active totals in cents overall and by category; `unacknowledged_only` lists donors still owed a written acknowledgment. |
-| `record_in_kind_contribution` | `contributions:write` | Save donated goods, services or use of facilities at fair market value, with how the value was determined. |
-| `acknowledge_in_kind_contribution` | `contributions:write` | Record the date the donor was sent a written acknowledgment (once per contribution). |
-| `void_in_kind_contribution` | `contributions:write` | Void a contribution while keeping its history. |
+| `list_in_kind_contributions` | `expenses:read` | In-kind gifts received between two inclusive dates, with active totals in cents overall and by category; `unacknowledged_only` lists donors still owed a written acknowledgment. |
+| `record_in_kind_contribution` | `expenses:write` | Save donated goods, services or use of facilities at fair market value, with how the value was determined. |
+| `acknowledge_in_kind_contribution` | `expenses:write` | Record the date the donor was sent a written acknowledgment (once per contribution). |
+| `void_in_kind_contribution` | `expenses:write` | Void a contribution while keeping its history. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
 | `get_sponsorship_report` | `reports:read` | Seed program sponsorships (#456) apart from request-associated and ordinary gifts, so nothing is counted twice: settled gross, refunds, fees (estimated ones labelled), net, counts by status, pending delayed gifts, individual vs organization, anonymous and recognition-consent counts, backend checkout completion, and estimated funded packet equivalents at the current packet cost (an estimate, not people or families helped). Sponsorship is a reporting category, not a restricted fund. Aggregates only. |
@@ -213,7 +213,7 @@ Writes that the services make idempotent (store products) take an optional
 
 ### Expenses and receipts
 
-In the admin app, create a key with **Expenses and receipts** set to read or
+In the admin app, create a key with **Expenses, receipts and in-kind gifts** set to read or
 write. Existing keys keep the scopes they had at creation, including keys
 originally minted with `all:write`. Check `whoami` for `expenses:read` or
 `expenses:write`. Reports access alone does not grant access to receipts.
@@ -258,9 +258,10 @@ fails, retry that step with the replacement UUID.
 In-kind contributions are non-cash gifts: **goods** (items), **services**
 (donated professional work), **facilities** (use of space or equipment) or
 **other**. Cash and card donations are not recorded here; they come from the
-payment systems. Create a key with **In-kind contributions** set to read or
-write; keys minted before this area existed, even with `all:write`, do not have
-it.
+payment systems. The tools belong to the `expenses` area (**Expenses, receipts
+and in-kind gifts** in the admin app), so any key with `expenses:read` can list
+them and `expenses:write` can record, acknowledge and void them. In the admin
+app they are on the **Finance** page, under the manual ledger.
 
 For example, “Rio Farm Supply donated twenty bags of compost on March 1, worth
 $240 by their invoice” uses `record_in_kind_contribution`:
