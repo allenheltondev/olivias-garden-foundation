@@ -1,0 +1,7 @@
+{
+  "name": "receipt-image-layer",
+  "private": true,
+  "dependencies": {
+    "sharp": "0.34.5"
+  }
+}

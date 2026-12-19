@@ -32,7 +32,7 @@ scripts:
 
       pm.test("Lists keys without secrets or Cognito ids", function () {
           pm.expect(body.keys).to.be.an("array");
-          pm.expect(body.areas).to.eql(["store", "workshops", "content", "queues", "reports"]);
+          pm.expect(body.areas).to.eql(["store", "workshops", "content", "queues", "reports", "expenses"]);
           pm.expect(body.maxActiveKeys).to.be.a("number");
           pm.expect(body.serverUrl).to.be.a("string").that.is.not.empty;
           for (const key of body.keys) {

@@ -1,3 +1,4 @@
+import fixture from '../../../test/fixtures/receipt.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { MemoryKeyStore, KeyError, bearerKey, listKeys, mintKey, revokeKey, verifyKey } from '../src/mcp/keys.mjs';
@@ -59,8 +60,8 @@ describe('keys', () => {
     await mintKey(store, { label: 'writer', scopes: ['all:write', 'store:write'], operator: OPERATOR, now: new Date('2026-02-01T00:00:00Z') });
     const keys = await listKeys(store);
     assert.deepEqual(keys.map((k) => k.label), ['reader', 'writer']);
-    assert.deepEqual(keys[0].scopes, ['content:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
-    assert.equal(keys[1].scopes.length, 5);
+    assert.deepEqual(keys[0].scopes, ['content:read', 'expenses:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
+    assert.equal(keys[1].scopes.length, 6);
     assert.ok(!JSON.stringify(keys).includes('secretHash'));
   });
 
@@ -425,6 +426,140 @@ describe('the endpoint', () => {
     assert.equal(fake.calls.some((c) => c.event.httpMethod === 'DELETE'), false);
     const right = await call(key, 'delete_workshop', { id, confirm_slug: 'spring-planting' });
     assert.equal(right.structuredContent.deleted, true);
+  });
+
+  it('gives receipt and expense access only to the corresponding scopes', async () => {
+    const reader = await mint(['expenses:read']);
+    const writer = await mint(['expenses:write']);
+    assert.deepEqual(await toolNames(reader), ['get_expense_receipt', 'list_expenses', 'whoami']);
+    const tools = (await rpc(writer, 'tools/list')).body.result.tools;
+    assert.equal(tools.find(t => t.name === 'void_expense').annotations.destructiveHint, true);
+    assert.equal(tools.find(t => t.name === 'record_expense').annotations.idempotentHint, true);
+    await call(reader, 'void_expense', { id: OPERATOR.sub, entry_date: '2026-01-01' });
+    assert.equal(fake.calls.length, 0);
+    assert.ok(!(await toolNames(await mint(['reports:write']))).includes('list_expenses'));
+  });
+
+  it('limits the ledger to expenses and never counts voided amounts', async () => {
+    const reader = await mint(['expenses:read']);
+    const range = { from: '2026-01-01', to: '2026-01-31' };
+    const active = { kind: 'expense', amountCents: 125, hasReceipt: true };
+    const voided = { kind: 'expense', amountCents: 175, voidedAt: '2026-01-04' };
+    responder = () => ({ statusCode: 200, body: JSON.stringify({
+      entries: [active, voided, { kind: 'income', amountCents: 500 }]
+    }) });
+    const list = async args => (await call(reader, 'list_expenses', args)).structuredContent;
+    assert.deepEqual(await list(range), { entries: [active], totalCents: 125 });
+    const [{ service, event }] = fake.calls;
+    assert.equal(service, 'admin');
+    assert.equal(event.path, '/admin/finance/entries');
+    assert.deepEqual(event.queryStringParameters, range);
+    assert.deepEqual(await list({ ...range, status: 'all' }), { entries: [active, voided], totalCents: 125 });
+    assert.deepEqual(await list({ ...range, status: 'voided' }), { entries: [voided], totalCents: 0 });
+    const invalid = await call(reader, 'list_expenses', { ...range, from: '2026-02-01' });
+    assert.equal(invalid.isError, true);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  it('uses a stable entry ID on retries and returns ledger conflicts', async () => {
+    const writer = await mint(['expenses:write']);
+    const args = { id: OPERATOR.sub, entry_date: '2026-01-01', amount_cents: 125, description: ' Seeds ' };
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ id: args.id }) });
+    for (let i = 0; i < 2; i++) {
+      const saved = await call(writer, 'record_expense', args);
+      assert.deepEqual(saved.structuredContent, { id: args.id });
+      const [{ event }] = fake.calls;
+      assert.equal(event.httpMethod, 'PUT');
+      assert.equal(event.requestContext.authorizer.userId, OPERATOR.sub);
+      assert.deepEqual(JSON.parse(event.body), {
+        id: args.id, kind: 'expense', amountCents: 125, entryDate: args.entry_date, description: 'Seeds'
+      });
+    }
+    responder = () => ({ statusCode: 409, body: '{"message":"Entry ID already used."}' });
+    const conflict = await call(writer, 'record_expense', { ...args, amount_cents: 200 });
+    assert.equal(conflict.isError, true);
+    assert.match(conflict.content[0].text, /409.*already used/);
+    assert.equal(fake.calls.length, 1);
+    for (const change of [{ amount_cents: 0 }, { amount_cents: 1.2 }, { entry_date: '2026-02-29' },
+      { id: 'invalid' }, { description: '  ' }, { kind: 'income' }, { receipt: 'bad', receipt_from_id: args.id }]) {
+      await call(writer, 'record_expense', { ...args, ...change });
+      assert.equal(fake.calls.length, 0);
+    }
+  });
+
+  it('supports a 2 MiB JPEG, displays it once as an image and can reuse it for a correction', async () => {
+    const writer = await mint(['expenses:write']);
+    const args = { id: OPERATOR.sub, entry_date: '2026-01-01', amount_cents: 125, description: 'Seeds' };
+    // Pad a real JPEG to the transport limit with legal comment segments.
+    const jpeg = Buffer.from(fixture.jpegBase64, 'base64');
+    const segments = [jpeg.subarray(0, 2)];
+    for (let remaining = 2097152 - jpeg.length; remaining > 0;) {
+      const comment = Buffer.alloc(Math.min(65000, remaining));
+      comment.writeUInt16BE(0xfffe);
+      comment.writeUInt16BE(comment.length - 2, 2);
+      segments.push(comment);
+      remaining -= comment.length;
+    }
+    const receipt = Buffer.concat([...segments, jpeg.subarray(2)]).toString('base64');
+    responder = (_service, event) => ({
+      statusCode: 200, body: JSON.stringify(event.httpMethod === 'GET' ? { receipt } : { id: JSON.parse(event.body).id })
+    });
+    await call(writer, 'record_expense', { ...args, receipt });
+    assert.equal(JSON.parse(fake.calls[0].event.body).receipt, receipt);
+    const image = await call(writer, 'get_expense_receipt', { id: args.id });
+    assert.deepEqual(fake.calls[0].event.queryStringParameters, { receiptId: args.id });
+    assert.deepEqual(image.content, [{ type: 'image', mimeType: 'image/jpeg', data: receipt }]);
+    assert.equal(image.structuredContent, undefined);
+    await call(writer, 'record_expense', { ...args, id: crypto.randomUUID(), receipt_from_id: args.id });
+    assert.equal(fake.calls[0].event.queryStringParameters.receiptId, args.id);
+    assert.equal(JSON.parse(fake.calls[1].event.body).receipt, receipt);
+    responder = () => ({ statusCode: 404, body: '{"message":"Receipt not found."}' });
+    const missing = await call(writer, 'get_expense_receipt', { id: args.id });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /Receipt not found/);
+  });
+
+  it('attaches a PDF by expense ID and serves the file as a binary resource', async () => {
+    const writer = await mint(['expenses:write']);
+    const reader = await mint(['expenses:read']);
+    const id = OPERATOR.sub;
+    const receipt = fixture.pdfBase64;
+    responder = (_service, event) => ({
+      statusCode: 200, body: JSON.stringify(event.httpMethod === 'GET'
+        ? { receipt, mimeType: 'application/pdf' } : { id, hasReceipt: true })
+    });
+    await call(reader, 'attach_expense_receipt', { id, receipt });
+    assert.equal(fake.calls.length, 0);
+    const saved = await call(writer, 'attach_expense_receipt', { id, receipt });
+    assert.equal(saved.structuredContent.hasReceipt, true);
+    assert.equal(fake.calls[0].event.httpMethod, 'PUT');
+    assert.deepEqual(JSON.parse(fake.calls[0].event.body), { id, receipt, action: 'attach_receipt' });
+    const pdf = await call(reader, 'get_expense_receipt', { id });
+    assert.deepEqual(pdf.content, [{ type: 'resource', resource: {
+      uri: `urn:uuid:${id}`, mimeType: 'application/pdf', blob: receipt
+    } }]);
+    responder = () => ({ statusCode: 409, body: '{"error":"Receipt already attached."}' });
+    const conflict = await call(writer, 'attach_expense_receipt', { id, receipt });
+    assert.match(conflict.content[0].text, /409/);
+  });
+
+  it('checks the expense and date before voiding and refuses income', async () => {
+    const writer = await mint(['expenses:write']);
+    const args = { id: OPERATOR.sub, entry_date: '2026-01-01' };
+    const row = { id: args.id, kind: 'income' };
+    responder = (_service, event) => ({
+      statusCode: 200, body: JSON.stringify(event.httpMethod === 'GET' ? { entries: [row] } : { id: row.id, voided: true })
+    });
+    assert.equal((await call(writer, 'void_expense', args)).isError, true);
+    assert.equal(fake.calls.length, 1);
+    assert.deepEqual(fake.calls[0].event.queryStringParameters, { from: args.entry_date, to: args.entry_date });
+    row.kind = 'expense';
+    assert.equal((await call(writer, 'void_expense', args)).structuredContent.voided, true);
+    assert.equal(fake.calls[1].event.httpMethod, 'PUT');
+    assert.deepEqual(JSON.parse(fake.calls[1].event.body), { id: args.id, action: 'void' });
+    row.voidedAt = '2026-01-02';
+    assert.equal((await call(writer, 'void_expense', args)).structuredContent.voided, true);
+    assert.equal(fake.calls.length, 1);
   });
 
   it('lists pending bees by default and restricts cutting to writers', async () => {

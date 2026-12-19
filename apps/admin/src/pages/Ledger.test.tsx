@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import fixture from '../../../../test/fixtures/receipt.json';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { listEntries, saveEntry, voidEntry, getReceipt } from '../api';
+import { attachReceipt, listEntries, saveEntry, voidEntry, getReceipt } from '../api';
 import { Ledger } from './Ledger';
 
-vi.mock('../api', () => ({ listEntries: vi.fn(), saveEntry: vi.fn(), voidEntry: vi.fn(), getReceipt: vi.fn() }));
+vi.mock('../api', () => ({ attachReceipt: vi.fn(), listEntries: vi.fn(), saveEntry: vi.fn(), voidEntry: vi.fn(), getReceipt: vi.fn() }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 const props = { token: 'admin', from: '2026-01-01', to: '2026-12-01', revenue: 1000 };
 
@@ -129,4 +130,20 @@ it('excludes voided expenses and income while retaining original receipts', asyn
   } finally {
     confirm.mockRestore();
   }
+});
+
+it('attaches a PDF to a saved expense and offers it for download', async () => {
+  const row = { id: 'a', entryDate: props.to, description: 'Seeds', amountCents: 375, kind: 'expense' as const };
+  vi.mocked(listEntries).mockResolvedValueOnce({ entries: [{ ...row, hasReceipt: false }] })
+    .mockResolvedValue({ entries: [{ ...row, hasReceipt: true }] });
+  vi.mocked(attachReceipt).mockResolvedValue({ id: row.id, hasReceipt: true });
+  const pdf = atob(fixture.pdfBase64);
+  vi.mocked(getReceipt).mockResolvedValue({ receipt: btoa(pdf), mimeType: 'application/pdf' });
+  render(<Ledger {...props} />);
+  const input = await screen.findByLabelText('Attach receipt to Seeds');
+  fireEvent.change(input, { target: { files: [new File([pdf], 'receipt.pdf', { type: 'application/pdf' })] } });
+  fireEvent.click(await screen.findByText('View receipt'));
+  expect(attachReceipt).toHaveBeenCalledWith('admin', row.id, btoa(pdf));
+  expect((await screen.findByText('Download PDF receipt')).getAttribute('href')).toBe('data:application/pdf;base64,' + btoa(pdf));
+  expect(saveEntry).not.toHaveBeenCalled();
 });

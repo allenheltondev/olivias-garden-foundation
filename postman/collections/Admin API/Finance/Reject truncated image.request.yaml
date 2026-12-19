@@ -1,0 +1,25 @@
+$kind: http-request
+name: Reject truncated image
+method: PUT
+url: '{{baseUrl}}/admin/finance/entries'
+order: 3225
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id": "9fe2fcac-dbc5-47d9-bdf2-4c770d901262", "action": "attach_receipt", "receipt": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAMUlEQVR4AAAAAElFTkSuQmCC"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reject truncated image", function () {
+          pm.response.to.have.status(400);
+          const body = pm.response.json();
+          pm.expect(body.error).to.be.a("string");
+      });
