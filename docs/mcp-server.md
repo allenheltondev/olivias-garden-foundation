@@ -411,18 +411,21 @@ script deletes such a stack (it holds nothing) and creates it again.
 
 ## Donor bee signs
 
-Run web-api migration `0011_donor_bees.sql` before deploying okra-api and mcp-api.
-Ask “Which donor bees still need laser cutting?” or “I cut Ada's bee. Mark it cut.”
-Confirm the ID when names match. Repeating a cut preserves its timestamp.
-Reopening clears it. When processing a batch, refresh page one after updates.
+Run web-api migrations through `0012_bee_inscriptions.sql` before deploying the
+updated donation form, okra-api and mcp-api. Ask “Which donor bees still need
+laser cutting?” or “I cut Ada's bee. Mark it cut.” Confirm the ID when names
+match. Repeating a cut preserves its timestamp. Reopening clears it. Refresh
+page one after updating a batch.
 
-Historical eligible gifts start pending. Reconcile them with the garden before
-cutting. The queue includes named paid gifts with a positive balance, excluding
-anonymous donations and sponsorships without public recognition consent.
-Organization names take precedence over personal names. Check permission before
-displaying a name. A fully refunded donor drops out until another eligible gift.
+Reconcile historical signs against the garden before cutting. Only paid gifts
+with a positive balance qualify. Use the requested dedication, falling back to
+the donor name on older named gifts without one. Repeat gifts with matching
+inscriptions and donor email share a bee. Sponsorships require public recognition
+consent and use the organization or donor name. Anonymous sponsors are excluded.
 
-Repeat gifts share a bee when the trimmed, case-insensitive sign name and donor
-email match. Without email the queue uses user, Stripe customer, subscription,
-then gift ID in that order. Changed names or contact details can create separate
-entries. The tools return sign names and IDs without donor contact details.
+Anonymous gifts use the dedication exactly as entered after trimming. A blank
+gets a randomly assigned name like “Anonymous • Bumble McShy”. The old form
+submitted “Anonymous donor” for blanks, so historical anonymous gifts with
+that exact text are treated as blank. The updated form distinguishes an explicit
+“Anonymous donor” from a blank. Each anonymous checkout has its own bee even
+when nicknames match. Renewals use the original subscription inscription.

@@ -86,13 +86,12 @@ export function DonatePage({
   const trimmedDonorEmail = donorEmail.trim();
   const trimmedDedicationName = dedicationName.trim();
   const trimmedTShirtPreference = tShirtPreference.trim();
-  const effectiveDedicationName = trimmedDedicationName || (anonymousDonation ? 'Anonymous donor' : '');
   const hasValidAmount = Number.isFinite(effectiveAmount) && effectiveAmount >= 500;
   const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedDonorEmail);
   const hasRequiredDonationFields = Boolean(
     (anonymousDonation || trimmedDonorName)
       && (anonymousDonation || hasValidEmail)
-      && effectiveDedicationName
+      && (anonymousDonation || trimmedDedicationName)
       && (selectedMode === 'one_time' || trimmedTShirtPreference),
   );
 
@@ -256,7 +255,7 @@ export function DonatePage({
       setError('Please enter a valid email address before continuing.');
       return;
     }
-    if (!effectiveDedicationName) {
+    if (!anonymousDonation && !trimmedDedicationName) {
       setError('Please choose who the bee should be named after before continuing.');
       return;
     }
@@ -276,7 +275,7 @@ export function DonatePage({
           anonymousDonation,
           donorName: anonymousDonation ? undefined : (trimmedDonorName || undefined),
           donorEmail: anonymousDonation ? undefined : (trimmedDonorEmail || undefined),
-          dedicationName: effectiveDedicationName || undefined,
+          dedicationName: trimmedDedicationName || undefined,
           tShirtPreference: mode === 'recurring' ? (trimmedTShirtPreference || undefined) : undefined,
         },
         authSession,
@@ -486,7 +485,7 @@ export function DonatePage({
                 <div className="donate-form-grid">
                   <p className="donate-form-grid__required-note">
                     {anonymousDonation
-                      ? 'This gift will be marked as Anonymous donor unless you enter a dedication below.'
+                      ? 'Your details stay private. Any dedication you enter will appear on your bee in the garden.'
                       : 'Fields marked * are required to make a donation.'}
                   </p>
                   <label>
@@ -517,15 +516,15 @@ export function DonatePage({
                     </span>
                     <small className="donate-form-grid__dedication-note">
                       {anonymousDonation
-                        ? 'Leave this blank and we will mark the bee as Anonymous donor.'
+                        ? 'Leave this blank and we’ll give your bee a playful name like “Anonymous • Bumble McShy”.'
                         : 'Use your name, your family name, or honor someone you love.'}
                     </small>
                     <input
                       type="text"
                       value={dedicationName}
                       onChange={(event) => setDedicationName(event.target.value)}
-                      placeholder={anonymousDonation ? 'Optional: honor someone, or leave blank for Anonymous donor' : 'Your name, family name, or in honor of someone'}
-                      required
+                      placeholder={anonymousDonation ? 'Optional dedication' : 'Your name, family name, or in honor of someone'}
+                      required={!anonymousDonation}
                     />
                   </label>
                   <label className="donate-form-grid__anonymous-toggle">

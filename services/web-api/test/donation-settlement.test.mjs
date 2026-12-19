@@ -96,7 +96,8 @@ function createFakeDb() {
       return { rowCount: 1, rows: [{ id: USER_ID, email: 'pat@example.com', garden_club_t_shirt_preference: 'M' }] };
     }
     if (sql.includes('select donor_name, donor_email, dedication_name, t_shirt_preference')) {
-      return { rowCount: 0, rows: [] };
+      const prior = rows.find((row) => row.stripe_subscription_id === params[0]);
+      return { rowCount: prior ? 1 : 0, rows: prior ? [prior] : [] };
     }
     if (sql.includes('insert into donation_events') && sql.includes('stripe_invoice_id') && !sql.includes('stripe_checkout_session_id')) {
       if (rows.some((row) => row.stripe_invoice_id === params[1])) {
@@ -110,6 +111,9 @@ function createFakeDb() {
         user_id: params[4],
         donation_mode: 'recurring',
         amount_cents: params[5],
+        donor_email: params[8],
+        dedication_name: params[9],
+        anonymous_donation: params[12],
         stripe_payment_intent_id: params[11],
         payment_status: 'paid',
         donation_kind: 'standard',
@@ -151,6 +155,7 @@ function createFakeDb() {
         user_id: params[5],
         donation_mode: params[6],
         amount_cents: params[7],
+        dedication_name: params[11],
         payment_status: params[13],
         donation_kind: params[14],
         seed_request_ref: params[15],
@@ -635,6 +640,23 @@ describe('invoice payment lookups that fail', () => {
     expect(db.rows).toHaveLength(2);
     expect(db.rows.every((row) => !row.stripe_payment_intent_id)).toBe(true);
     expect(db.user).toMatchObject({ donation_total_cents: 1000, donation_count: 2 });
+  });
+
+  it('keeps anonymous renewals private and carries the original dedication', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => invoicePaymentsResponse('pi_renew')));
+    const checkout = gardenClubCheckout('evt_club');
+    Object.assign(checkout.detail.data.object.metadata, {
+      anonymous_donation: 'true', dedication_name: 'For June',
+    });
+    await handleEventBridgeEvent(checkout);
+    const invoice = renewalInvoice('evt_renew');
+    invoice.detail.data.object.customer_email = 'private@example.org';
+    await handleEventBridgeEvent(invoice);
+    expect(db.rows[1]).toMatchObject({
+      anonymous_donation: true, donor_email: null, dedication_name: 'For June',
+    });
+    const detail = JSON.parse(eventBridgeSendMock.mock.calls.at(-1)[0].input.Entries[0].Detail);
+    expect(detail).toMatchObject({ anonymous: true, donorEmail: null, dedicationName: 'For June' });
   });
 
   it('does not ask Stripe about a $0 invoice', async () => {
