@@ -66,7 +66,7 @@ With `--gotprint`, the generator writes everything above unchanged, with the sam
 | --- | --- |
 | `seed-card-front-gotprint.pdf` | **Upload as the front.** One page, 3.7 x 2.2 in (0.1 in bleed) with a 3.5 x 2 in TrimBox. DeviceCMYK only: vector text with embedded fonts, a vector logo and QR code, and the okra artwork as a 422 ppi CMYK image flattened onto the cream. No RGB, no transparency, no crop marks. |
 | `seed-card-back-gotprint.pdf` | **Upload as the back.** Same format. |
-| `seed-card-{front,back}-gotprint-350dpi.png` | Fallback if the uploader rejects the PDFs: 1295 x 770 px (3.7 x 2.2 in with bleed at 350 DPI), tagged 350 DPI and sRGB. PNG can't hold CMYK, so the printer converts these itself. Use the PDFs when they're accepted. |
+| `seed-card-{front,back}-gotprint-350dpi.png` | Fallback if the uploader rejects the PDFs: 1295 x 770 px (3.7 x 2.2 in with bleed at 350 DPI), tagged 350 DPI and sRGB. They are rasterized by poppler from the print PDF before its CMYK conversion, so the type sets exactly as in the PDF. Without poppler they come from a browser screenshot, and `report.json` says so. PNG can't hold CMYK, so the printer converts these itself. Use the PDFs when they're accepted. |
 | `gotprint-preview.png` | Both sides at trim, side by side, as a CMYK soft proof: the PDFs rendered through the CMYK profile, so the color is what the separations should print, not the screen originals. |
 | `gotprint-proof.png` | Both sides with bleed, with the trim line (red) and GotPrint's safe line (blue, 0.1 in inside the trim) drawn on. |
 | `pdf-render-{front,back}.png` | Each PDF rasterized at 350 DPI by poppler through the CMYK profile, as it was checked. |

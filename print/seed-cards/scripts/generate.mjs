@@ -333,6 +333,18 @@ const GOTPRINT_PX = {
   height: Math.round((GOTPRINT_MEDIA.height / POINTS_PER_INCH) * GOTPRINT_DPI),
 };
 const gp = (name) => join(GOTPRINT_OUT, name);
+/**
+ * The browser page the GotPrint layout is measured on: 100 CSS px per inch
+ * (370 x 220) at a 3.5x device scale factor, 1295 x 770 px. Its screenshot is
+ * the PNG only when poppler is missing: Chromium's headless shell can set text
+ * slightly wider on screen than in its PDF, so the PNG is normally rasterised
+ * from the print PDF itself.
+ */
+const GOTPRINT_CSS_PX_PER_INCH = 100;
+const GOTPRINT_VIEWPORT = {
+  width: Math.round((GOTPRINT_MEDIA.width / POINTS_PER_INCH) * GOTPRINT_CSS_PX_PER_INCH),
+  height: Math.round((GOTPRINT_MEDIA.height / POINTS_PER_INCH) * GOTPRINT_CSS_PX_PER_INCH),
+};
 /** Amazon's Customize step: separate front and back files (PDF, PNG or JPG), each at most this size. */
 const AMAZON_MAX_UPLOAD_MB = 15;
 
@@ -390,20 +402,20 @@ async function gotprint(svgs) {
   const table = cmykTable();
   const conversions = {};
   const layouts = {};
+  const pngFrom = {};
+  const poppler = hasCommand('pdftoppm');
 
   const browser = await launchChromium();
   try {
-    const context = await browser.newContext({ deviceScaleFactor: 1 });
+    const context = await browser.newContext({ deviceScaleFactor: GOTPRINT_DPI / GOTPRINT_CSS_PX_PER_INCH });
     for (const side of SIDES) {
-      // 350 DPI PNG at bleed size: the SVG drawn straight at 1295 x 770 px.
+      // Layout, measured in the browser.
       const p = await context.newPage();
-      await p.setViewportSize(GOTPRINT_PX);
-      await p.setContent(page(gotprintView(svgs[side], `${GOTPRINT_PX.width}px`, `${GOTPRINT_PX.height}px`)), { waitUntil: 'load' });
+      await p.setViewportSize(GOTPRINT_VIEWPORT);
+      await p.setContent(page(gotprintView(svgs[side], `${GOTPRINT_VIEWPORT.width}px`, `${GOTPRINT_VIEWPORT.height}px`)), { waitUntil: 'load' });
       layouts[side] = await measure(p);
       const shot = await p.screenshot({ type: 'png', omitBackground: false });
       await p.close();
-      await sharp(shot).withIccProfile('srgb').withMetadata({ density: GOTPRINT_DPI }).png()
-        .toFile(gp(`seed-card-${side}-gotprint-350dpi.png`));
 
       // Vector PDF, one page, then rewritten as DeviceCMYK. Chromium snaps a
       // page to whole device pixels, which 3.7 x 2.2 in is not, so the page is
@@ -429,6 +441,26 @@ async function gotprint(svgs) {
         pg.setCropBox(0, 0, GOTPRINT_MEDIA.width, GOTPRINT_MEDIA.height);
         pg.setTrimBox(GOTPRINT_TRIM_BOX.x, GOTPRINT_TRIM_BOX.y, GOTPRINT_TRIM_BOX.width, GOTPRINT_TRIM_BOX.height);
       }
+
+      // 350 DPI PNG fallback at bleed size (1295 x 770 px), rasterised from this
+      // PDF before its CMYK conversion, so its type sets exactly like the PDF's.
+      let png = shot;
+      pngFrom[side] = 'browser screenshot (install poppler-utils to rasterise the PDF instead)';
+      if (poppler) {
+        const tmp = join(tmpdir(), `seed-cards-${process.pid}-${side}`);
+        try {
+          writeFileSync(`${tmp}.pdf`, await pdf.save());
+          execFileSync('pdftoppm', ['-r', String(GOTPRINT_DPI), '-png', '-singlefile', `${tmp}.pdf`, tmp]);
+          png = readFileSync(`${tmp}.png`);
+          pngFrom[side] = 'the print PDF, rasterised by poppler';
+        } finally {
+          rmSync(`${tmp}.pdf`, { force: true });
+          rmSync(`${tmp}.png`, { force: true });
+        }
+      }
+      await sharp(png).withIccProfile('srgb').withMetadata({ density: GOTPRINT_DPI }).png()
+        .toFile(gp(`seed-card-${side}-gotprint-350dpi.png`));
+
       conversions[side] = await convertPdfToCmyk(pdf, {
         table, background: CMYK[backgroundToken(svgs[side])], profile: CMYK_PROFILE,
       });
@@ -468,7 +500,7 @@ async function gotprint(svgs) {
     const meta = await sharp(png).metadata();
     check(`${label(side)}: PNG is ${GOTPRINT_PX.width} x ${GOTPRINT_PX.height} (3.7 x 2.2 in at ${GOTPRINT_DPI} DPI) and tagged ${GOTPRINT_DPI} DPI`,
       meta.width === GOTPRINT_PX.width && meta.height === GOTPRINT_PX.height && meta.density === GOTPRINT_DPI,
-      `${meta.width}x${meta.height}, ${meta.density} DPI`);
+      `${meta.width}x${meta.height}, ${meta.density} DPI, from ${pngFrom[side]}`);
     const white = await whiteEdgePixels(png);
     check(`${label(side)}: background and artwork reach the bleed edge on every side`, white === 0, `${white} unprinted edge pixel(s)`);
     checkLayout(label(side), layouts[side], alpha, {
@@ -509,8 +541,10 @@ async function gotprint(svgs) {
     if (hasCommand('pdftotext')) {
       const text = normalizeCopy(execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' }));
       const keys = Object.keys(COPY).filter((k) => k.startsWith(`${side}.`));
-      const absent = keys.filter((k) => (k === 'front.brand'
-        ? !text.toLowerCase().includes(COPY[k].toLowerCase()) : !text.includes(COPY[k])));
+      // The wordmark's letter-spaced FOUNDATION can extract as "FO UNDAT IO N", so it is compared
+      // without spaces (and in any case, for the small caps); every other string must match exactly.
+      const squash = (t) => t.replace(/\s+/g, '').toLowerCase();
+      const absent = keys.filter((k) => (k === 'front.brand' ? !squash(text).includes(squash(COPY[k])) : !text.includes(COPY[k])));
       check(`${label(side)} PDF: approved copy present verbatim in the PDF text`, absent.length === 0,
         absent.length ? `missing ${absent.join(', ')}` : `${keys.length} strings`);
     }
@@ -518,7 +552,7 @@ async function gotprint(svgs) {
 
   // Soft proof: poppler renders each CMYK PDF through the same CMYK profile.
   const proofs = {};
-  if (hasCommand('pdftoppm')) {
+  if (poppler) {
     const icc = join(tmpdir(), `seed-cards-cmyk-${process.pid}.icc`);
     await writeCmykProfile(icc);
     try {
