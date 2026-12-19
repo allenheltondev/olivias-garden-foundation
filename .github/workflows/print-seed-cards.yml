@@ -62,6 +62,13 @@ jobs:
       - name: Generate print files (with the GotPrint export) and run the print checks
         run: npm run print:seed-cards -- --gotprint
 
+      - name: Confirm the GotPrint files were built
+        run: |
+          for file in seed-card-front-gotprint.pdf seed-card-back-gotprint.pdf seed-card-front-gotprint-350dpi.png seed-card-back-gotprint-350dpi.png; do
+            test -s "print/seed-cards/out/gotprint/$file" || { echo "::error::missing out/gotprint/$file"; exit 1; }
+          done
+          grep -q '"gotprint"' print/seed-cards/out/report.json || { echo "::error::report.json has no gotprint block"; exit 1; }
+
       - name: Upload print files
         if: always()
         uses: actions/upload-artifact@v4

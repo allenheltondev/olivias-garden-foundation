@@ -65,7 +65,11 @@ import { buildCardSvg, trimView } from './lib/svg.mjs';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'out');
 const GOTPRINT_OUT = join(OUT, 'gotprint');
-/** `--gotprint` on the command line; through `npm run print:seed-cards -- --gotprint` npm passes it as npm_config_gotprint. */
+/**
+ * `--gotprint` on the command line. The root `print:seed-cards` script ends in `--`, so
+ * `npm run print:seed-cards -- --gotprint` passes it straight through; npm_config_gotprint
+ * covers `npm run generate --workspace … --gotprint` without the `--` (which npm is retiring).
+ */
 const WANT_GOTPRINT = process.argv.includes('--gotprint')
   || ['true', '1'].includes(process.env.npm_config_gotprint ?? '')
   || process.env.SEED_CARDS_GOTPRINT === '1';
@@ -584,12 +588,11 @@ async function gotprint(svgs) {
   const bleedPx = Math.round((GOTPRINT_BLEED / POINTS_PER_INCH) * GOTPRINT_DPI);
   const trimPx = { width: GOTPRINT_PX.width - 2 * bleedPx, height: GOTPRINT_PX.height - 2 * bleedPx };
   const trimmed = await Promise.all(SIDES.map((s) => sharp(sources[s]).extract({ left: bleedPx, top: bleedPx, ...trimPx }).png().toBuffer()));
-  const proofKind = Object.keys(proofs).length ? 'CMYK soft proof' : 'sRGB';
-  await buildPreview(trimmed[0], trimmed[1], gp('gotprint-preview.png'), {
-    dpi: GOTPRINT_DPI,
-    frontLabel: `Front · 3.5 × 2 in trim · ${proofKind} of the GotPrint PDF`,
-    backLabel: `Back · ${proofKind} of the GotPrint PDF · QR checked`,
-  });
+  // Say which file the preview shows and what was checked: without poppler it is the sRGB PNG, and the PDF went unrendered.
+  const labels = Object.keys(proofs).length
+    ? { frontLabel: 'Front · 3.5 × 2 in trim · CMYK soft proof of the GotPrint PDF', backLabel: 'Back · CMYK soft proof of the GotPrint PDF · QR checked on the PDF' }
+    : { frontLabel: 'Front · 3.5 × 2 in trim · sRGB PNG preview · PDF unverified', backLabel: 'Back · sRGB PNG preview · PDF unverified · QR checked on the PNG only' };
+  await buildPreview(trimmed[0], trimmed[1], gp('gotprint-preview.png'), { dpi: GOTPRINT_DPI, ...labels });
   await buildProof(sources.front, sources.back, gp('gotprint-proof.png'), {
     dpi: GOTPRINT_DPI,
     media: GOTPRINT_MEDIA,

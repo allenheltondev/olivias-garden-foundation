@@ -15,7 +15,7 @@
     "test": "turbo run test",
     "deploy:configure": "node scripts/deploy-and-configure.mjs",
     "web:configure": "node scripts/configure-foundation-web.mjs",
-    "print:seed-cards": "npm run generate --workspace @olivias/print-seed-cards"
+    "print:seed-cards": "npm run generate --workspace @olivias/print-seed-cards --"
   },
   "devDependencies": {
     "turbo": "^2.5.8"
