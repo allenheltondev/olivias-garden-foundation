@@ -26,7 +26,8 @@ export const SERVER_INFO = { name: 'olivias-garden-operator', version: '1.0.0' }
 
 const INSTRUCTIONS =
   "Operate Olivia's Garden Foundation's sites as the site operator. " +
-  'Start with whats_pending for what needs attention (donor bees to laser cut, seed requests to send, okra photos to review, API access requests). ' +
+  'Start with whats_pending for what needs attention (donor bees to laser cut, seed requests to send, okra photos to review, API access requests, ' +
+  'and with expenses access, in-kind donors owed an acknowledgment). ' +
   'Store tools manage store products and list orders; workshop tools manage workshops and their signups; ' +
   'content tools edit the impact metrics and testimonials on the site; queue tools mark seed requests done and review submissions; ' +
   'bulk mail tools track a batch of seed mailings (packets and envelopes ready), then close it to export the oldest ' +
@@ -62,7 +63,9 @@ export function buildServer(key, deps) {
     backends: deps.backends,
     logger: deps.logger ?? console,
     // Shared across requests: made once by the endpoint (handler.mjs).
-    locateSeedPin: deps.locateSeedPin
+    locateSeedPin: deps.locateSeedPin,
+    // Lets a tool in one area include data from another only when the key may see it.
+    scopes: key.scopes
   };
   registerStoreTools(scoped(server, 'store', key.scopes), ctx);
   registerWorkshopTools(scoped(server, 'workshops', key.scopes), ctx);

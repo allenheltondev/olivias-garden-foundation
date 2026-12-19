@@ -177,7 +177,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `set_site_announcement` | `content:write` | Turn it on or off and set its message (at most 280 characters) and optional link (a site path or https). Replaces the whole announcement; turning it off keeps the message. |
 | `list_donor_bees` | `queues:read` | List pending (default) or cut acrylic bee signs, oldest first. |
 | `set_donor_bee_status` | `queues:write` | Set a sign's status to `cut` or `pending` by ID. |
-| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. |
+| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. With `expenses:read` or `expenses:write` too, also in-kind donors of $250 or more still owed a written acknowledgment. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
 | `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
 | `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). Optional `actual_cost_cents` records what mailing it really cost. |
@@ -279,7 +279,11 @@ voiding it with `void_in_kind_contribution` and recording a new UUID.
 Donors of $250 or more need a written acknowledgment for their own taxes. Use
 `list_in_kind_contributions` with `unacknowledged_only: true` to find who is
 still owed one, and `acknowledge_in_kind_contribution` with the date it was
-sent. The date is set once; repeating it succeeds, a different date is a 409.
+sent. `whats_pending` also lists them under `in_kind_acknowledgments` (count,
+oldest first, plus how many smaller gifts are unacknowledged), looking back to
+January 1 of last year so last year's gifts stay visible through tax season.
+That section appears only for keys that also have expenses access, because it
+carries donor names and emails. The date is set once; repeating it succeeds, a different date is a 409.
 
 The admin API endpoint is `GET /admin/finance/in-kind?from=&to=` (returns
 `{ contributions }`) and `PUT /admin/finance/in-kind` with a contribution, or

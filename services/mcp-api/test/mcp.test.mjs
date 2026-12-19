@@ -666,6 +666,49 @@ describe('the endpoint', () => {
     assert.equal(out.okra_submissions.pending, 1);
     assert.match(out.api_access_requests.error, /failed/);
   });
+
+  it('whats_pending lists in-kind donors owed an acknowledgment only for keys with expenses access', async () => {
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago' }).format(new Date());
+    const since = `${Number(today.slice(0, 4)) - 1}-01-01`;
+    const row = (id, receivedDate, valueCents, extra = {}) => ({
+      id, receivedDate, valueCents, donorName: `Donor ${id}`, donorEmail: null, category: 'goods',
+      description: 'Compost', valuationBasis: 'Invoice', acknowledgedOn: null, voidedAt: null, ...extra
+    });
+    const contributions = [
+      row('newer', today, 30000),
+      row('older', since, 25000, { donorEmail: 'older@example.org' }),
+      row('small', today, 24999),
+      row('thanked', since, 90000, { acknowledgedOn: since }),
+      row('voided', since, 90000, { voidedAt: '2026-01-02T00:00:00Z' })
+    ];
+    responder = (service) => service === 'admin'
+      ? { statusCode: 200, body: JSON.stringify({ contributions }) }
+      : { statusCode: 200, body: JSON.stringify({ data: [], total: 0 }) };
+
+    const queuesOnly = (await call(await mint(['queues:read']), 'whats_pending', {})).structuredContent;
+    assert.equal('in_kind_acknowledgments' in queuesOnly, false);
+    assert.equal(fake.calls.some((c) => c.service === 'admin'), false);
+
+    const out = (await call(await mint(['queues:read', 'expenses:read']), 'whats_pending', { preview: 5 })).structuredContent;
+    const admin = fake.calls.filter((c) => c.service === 'admin');
+    assert.equal(admin.length, 1);
+    assert.equal(admin[0].event.path, '/admin/finance/in-kind');
+    assert.deepEqual(admin[0].event.queryStringParameters, { from: since, to: today });
+    assert.deepEqual(out.in_kind_acknowledgments, {
+      since, owed: 2, under_threshold: 1,
+      oldest: [
+        { id: 'older', receivedDate: since, donorName: 'Donor older', donorEmail: 'older@example.org', category: 'goods', description: 'Compost', valueCents: 25000 },
+        { id: 'newer', receivedDate: today, donorName: 'Donor newer', donorEmail: null, category: 'goods', description: 'Compost', valueCents: 30000 }
+      ]
+    });
+    const one = (await call(await mint(['all:read']), 'whats_pending', { preview: 1 })).structuredContent;
+    assert.deepEqual(one.in_kind_acknowledgments.oldest.map((r) => r.id), ['older']);
+
+    responder = (service) => service === 'admin' ? { statusCode: 500, body: '{}' } : { statusCode: 200, body: '{"data":[],"total":0}' };
+    const failing = (await call(await mint(['queues:read', 'expenses:write']), 'whats_pending', {})).structuredContent;
+    assert.match(failing.in_kind_acknowledgments.error, /admin API failed/);
+    assert.equal(failing.seed_requests.open, 0);
+  });
 });
 
 describe('lambda adapter', () => {
