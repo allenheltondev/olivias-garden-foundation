@@ -57,6 +57,24 @@ async function waitForEmbeddedCheckoutLocator(
 }
 
 test.describe('donation flow', () => {
+  for (const dedication of ['', 'Anonymous donor', 'For June']) {
+    test(`anonymous bee dedication: ${dedication || 'blank'}`, async ({ page }) => {
+      await page.route('**/donations/checkout-session', route => route.fulfill({
+        status: 400, json: { error: 'stubbed' },
+      }));
+      await gotoAndWait(page, '/donate', { waitUntil: 'domcontentloaded' });
+      await page.getByLabel('Keep this donation anonymous').check();
+      await expect(page.getByText(/Anonymous • Bumble McShy/)).toBeVisible();
+      await page.getByLabel(/Who should we name your bee after/i).fill(dedication);
+      const request = page.waitForRequest(req =>
+        req.method() === 'POST' && req.url().endsWith('/donations/checkout-session'));
+      await page.getByRole('button', { name: 'Make donation' }).click();
+      const body = (await request).postDataJSON();
+      expect(body.anonymousDonation).toBe(true);
+      expect(body.dedicationName).toBe(dedication || undefined);
+    });
+  }
+
   // Stops at a ready-to-pay checkout. Stripe puts an hCaptcha challenge in
   // front of headless browsers on submit, so a real payment can't be
   // completed from CI; everything up to that point is ours and is checked.

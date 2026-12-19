@@ -1,0 +1,26 @@
+$kind: http-request
+name: List Donor Bees
+method: GET
+url: '{{okraAdminBaseUrl}}/donor-bees'
+order: 8100
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-donor-bee-0
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Validate donor bee response", function () {
+          pm.response.to.have.status(200);
+          const data = pm.response.json();
+          pm.expect(data.total).to.be.a("number");
+          pm.expect(data.data).to.be.an("array");
+          data.data.forEach(bee => {
+              pm.expect(bee.status).to.eql("pending");
+              pm.expect(bee.cutAt).to.eql(null);
+              pm.expect(bee.name).to.be.a("string");
+              pm.expect(bee.id).to.be.a("string");
+          });
+      });

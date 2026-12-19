@@ -136,12 +136,43 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
   const okra = { backends, services: ['okra'] };
   const grn = { backends, services: ['grn'] };
 
+  const beeStatus = z.enum(['pending', 'cut']);
+  r.register(
+    'list_donor_bees',
+    {
+      title: 'List donor bee signs',
+      description: 'Acrylic garden signs by laser cutting status, oldest first. Verify names and prior cuts before making historical signs.',
+      inputSchema: z.object({
+        status: beeStatus.default('pending'),
+        page: z.number().int().positive().default(1),
+        limit: z.number().int().min(1).max(100).default(20)
+      }),
+      annotations: READ
+    },
+    guarded(async (query) => backends.request('okra', { path: '/donor-bees', query }), logger),
+    okra
+  );
+
+  r.register(
+    'set_donor_bee_status',
+    {
+      title: 'Update donor bee sign',
+      description: 'Use the id from list_donor_bees. Mark cut only when the operator confirms laser cutting, or pending to reopen.',
+      inputSchema: z.object({ id: uuid('donor bee'), status: beeStatus }),
+      annotations: { ...WRITE, idempotentHint: true }
+    },
+    guarded(async ({ id, status }) => backends.request('okra', {
+      method: 'POST', path: `/donor-bees/${id}/statuses`, body: { status }
+    }), logger),
+    okra
+  );
+
   r.register(
     'whats_pending',
     {
       title: "What's pending",
       description:
-        'What needs the operator: open seed requests, bulk mail batches in progress, okra photos awaiting review, API access requests awaiting a decision. ' +
+        'What needs the operator: pending donor bees, open seed requests, bulk mail batches in progress, okra photos awaiting review, API access requests awaiting a decision. ' +
         'Counts plus the oldest few of each (the ones waiting longest). A service that cannot answer is reported, not fatal.',
       inputSchema: z.object({ preview: z.number().int().min(0).max(20).default(5).describe('Items of each kind to include.') }),
       annotations: READ
@@ -151,6 +182,10 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
       const checks = {
         // The okra API lists seed requests newest first; okra submissions and
         // API access requests come oldest first already.
+        donor_bees: backends.has('okra')
+          ? backends.request('okra', { path: '/donor-bees', query: { limit: Math.max(1, preview) } })
+            .then((o) => ({ pending: o.total, oldest: take(o.data) }))
+          : null,
         seed_requests: backends.has('okra')
           ? seedRequestPage(backends, { status: 'open', page: 1, limit: Math.max(preview, 1), order: 'oldest' })
             .then((o) => ({ open: o.total, oldest: take(o.data) }))

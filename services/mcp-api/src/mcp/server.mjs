@@ -24,7 +24,7 @@ export const SERVER_INFO = { name: 'olivias-garden-operator', version: '1.0.0' }
 
 const INSTRUCTIONS =
   "Operate Olivia's Garden Foundation's sites as the site operator. " +
-  'Start with whats_pending for what needs attention (seed requests to send, okra photos to review, API access requests). ' +
+  'Start with whats_pending for what needs attention (donor bees to laser cut, seed requests to send, okra photos to review, API access requests). ' +
   'Store tools manage store products and list orders; workshop tools manage workshops and their signups; ' +
   'content tools edit the impact metrics and testimonials on the site; queue tools mark seed requests done and review submissions; ' +
   'bulk mail tools track a batch of seed mailings (packets and envelopes ready), then close it to export the oldest ' +

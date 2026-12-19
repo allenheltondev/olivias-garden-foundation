@@ -513,21 +513,16 @@ async function runInTransaction(client, work) {
   }
 }
 
-async function findDonationIdentity(client, subscriptionId, customerId) {
-  if (!subscriptionId && !customerId) {
-    return null;
-  }
-
+async function findDonationIdentity(client, subscriptionId) {
   const result = await client.query(
     `
-      select donor_name, donor_email, dedication_name, t_shirt_preference
+      select donor_name, donor_email, dedication_name, t_shirt_preference, anonymous_donation
         from donation_events
-       where ($1::text is not null and stripe_subscription_id = $1)
-          or ($2::text is not null and stripe_customer_id = $2)
-       order by created_at desc
+       where stripe_subscription_id = $1
+       order by (stripe_checkout_session_id is not null) desc, created_at, id
        limit 1
     `,
-    [subscriptionId, customerId]
+    [subscriptionId]
   );
 
   return result.rows[0] ?? null;
@@ -1044,7 +1039,7 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
   const customerId = object.customer ?? null;
   const amountCents = Number(object.amount_paid ?? 0);
   const currency = object.currency ?? 'usd';
-  const priorIdentity = await findDonationIdentity(client, subscriptionId, customerId);
+  const priorIdentity = await findDonationIdentity(client, subscriptionId);
 
   const userResult = await client.query(
     `
@@ -1057,8 +1052,9 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
   );
 
   const user = userResult.rows[0] ?? null;
-  const donorName = priorIdentity?.donor_name ?? null;
-  const donorEmail = object.customer_email ?? user?.email ?? priorIdentity?.donor_email ?? null;
+  const anonymous = priorIdentity?.anonymous_donation === true;
+  const donorName = anonymous ? null : priorIdentity?.donor_name ?? null;
+  const donorEmail = anonymous ? null : object.customer_email ?? user?.email ?? priorIdentity?.donor_email ?? null;
   const dedicationName = priorIdentity?.dedication_name ?? null;
   const tShirtPreference = user?.garden_club_t_shirt_preference ?? priorIdentity?.t_shirt_preference ?? null;
 
@@ -1084,9 +1080,9 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
         insert into donation_events (
           stripe_event_id, stripe_invoice_id, stripe_customer_id, stripe_subscription_id,
           user_id, donation_mode, amount_cents, currency, donor_name, donor_email,
-          dedication_name, t_shirt_preference, stripe_payment_intent_id, payment_status, paid_at
+          dedication_name, t_shirt_preference, stripe_payment_intent_id, payment_status, paid_at, anonymous_donation
         )
-        values ($1, $2, $3, $4, $5::uuid, 'recurring', $6, $7, $8, $9, $10, $11, $12, 'paid', now())
+        values ($1, $2, $3, $4, $5::uuid, 'recurring', $6, $7, $8, $9, $10, $11, $12, 'paid', now(), $13)
         on conflict (stripe_invoice_id) where stripe_invoice_id is not null do nothing
       `,
       [
@@ -1101,7 +1097,8 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
         donorEmail,
         dedicationName,
         tShirtPreference,
-        invoicePaymentIntentId
+        invoicePaymentIntentId,
+        anonymous
       ]
     );
 
@@ -1165,7 +1162,7 @@ async function persistInvoicePaid(client, eventId, object, correlationId) {
         donorEmail,
         dedicationName,
         tShirtPreference,
-        anonymous: false,
+        anonymous,
         stripeInvoiceId: invoiceId
       },
       correlationId

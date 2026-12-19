@@ -1,0 +1,24 @@
+$kind: http-request
+name: Donor Bee - Invalid Status
+method: POST
+url: '{{okraAdminBaseUrl}}/donor-bees/00000000-0000-4000-8000-000000000001/statuses'
+order: 8102
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-donor-bee-2
+  - key: Content-Type
+    value: application/json
+body:
+  mode: raw
+  raw: '{"status":"bad"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Validate donor bee response", function () {
+          pm.response.to.have.status(400);
+          const data = pm.response.json();
+          pm.expect(data.error.code).to.eql("INVALID_STATUS");
+      });

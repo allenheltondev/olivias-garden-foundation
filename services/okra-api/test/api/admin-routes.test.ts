@@ -1520,3 +1520,33 @@ describe('seed request lifecycle', () => {
     expect(body.data[0]).toMatchObject({ id: 'c', requestStatus: 'cancelled', reviewNotes: 'duplicate' });
   });
 });
+
+describe('Donor bee queue', () => {
+  const id = '550e8400-e29b-41d4-a716-446655440001';
+  const update = (status: string) => handler(makeRestApiEvent(
+    `/donor-bees/${id}/statuses`, 'POST', { body: { status } }
+  ));
+
+  it('defaults to pending and returns a paged queue', async () => {
+    queryResponses['from donor_bees'] = { rows: [{ total: 0, data: [] }] };
+    const res = parseRes(await handler(makeRestApiEvent('/donor-bees')));
+    expect(res.body).toEqual({ total: 0, data: [], page: 1, limit: 20 });
+    expect(mockClient.query).toHaveBeenCalledWith(expect.any(String), ['pending', 20, 0]);
+  });
+
+  it('rejects invalid statuses before querying', async () => {
+    expect((await update('installed')).statusCode).toBe(400);
+    expect(mockClient.query).not.toHaveBeenCalled();
+  });
+
+  it('cannot cut a bee outside the eligible queue', async () => {
+    queryResponses['from donor_bees'] = { rows: [] };
+    expect((await update('cut')).statusCode).toBe(404);
+  });
+
+  it.each(['cut', 'pending'])('returns the updated %s status', async (status) => {
+    const row = { id, name: 'Ada', cutAt: status === 'cut' ? new Date().toISOString() : null };
+    queryResponses['from donor_bees'] = { rows: [row] };
+    expect(parseRes(await update(status)).body).toEqual({ ...row, status });
+  });
+});
