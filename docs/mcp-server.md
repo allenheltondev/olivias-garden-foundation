@@ -5,8 +5,7 @@ server for the **site operator**: point an AI agent (Claude Code, Claude Desktop
 any MCP client) at it and run the back office in conversation — add or change
 store products and workshops, mark seed requests done, review okra photos and
 API access requests, edit the site's impact numbers, testimonials and site-wide
-announcement, and read
-activity and revenue.
+announcement, manage expenses and receipts, and read activity and revenue.
 
 It is modeled on kids-and-dragons' MCP server (`packages/server/src/mcp/` there):
 spec revision **2026-07-28** over Streamable HTTP, served statelessly by
@@ -150,7 +149,7 @@ the same way.
 ## Scopes
 
 A key is granted per area: `store`, `workshops`, `content`, `queues`, `reports`,
-each `:read` or `:write` (`all:read` / `all:write` grant every area). With
+and `expenses`, each `:read` or `:write` (`all:read` / `all:write` grant every area). With
 `<area>:write` a key gets every tool in that area; with `<area>:read` only the
 tools annotated `readOnlyHint`. A tool a key may not use is never registered: it
 is absent from `tools/list`, and calling it is an unknown-tool error.
@@ -193,6 +192,10 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `cancel_seed_request` / `reopen_seed_request` | `queues:write` | Close an open or waitlisted request without sending; move back to open (undoing "done" un-counts it and removes the pin; one cancelled from the waitlist goes back to its place there). |
 | `review_okra_submission` | `queues:write` | Approve onto the map, or deny with a reason. |
 | `decide_api_access_request` | `queues:write` | Approve or deny Good Roots Network API access. |
+| `list_expenses` | `expenses:read` | List expenses between two inclusive dates, with the active total in cents. |
+| `get_expense_receipt` | `expenses:read` | Return a JPEG as MCP image content, including for voided expenses. |
+| `record_expense` | `expenses:write` | Save a purchase with an optional receipt. |
+| `void_expense` | `expenses:write` | Void an expense while keeping its history and receipt. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
 | `get_sponsorship_report` | `reports:read` | Seed program sponsorships (#456) apart from request-associated and ordinary gifts, so nothing is counted twice: settled gross, refunds, fees (estimated ones labelled), net, counts by status, pending delayed gifts, individual vs organization, anonymous and recognition-consent counts, backend checkout completion, and estimated funded packet equivalents at the current packet cost (an estimate, not people or families helped). Sponsorship is a reporting category, not a restricted fund. Aggregates only. |
@@ -201,6 +204,37 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 
 Writes that the services make idempotent (store products) take an optional
 `idempotency_key`; reuse it when retrying the same change.
+
+### Expenses and receipts
+
+In the admin app, create a key with **Expenses and receipts** set to read or
+write. Existing keys keep the scopes they had at creation, including keys
+originally minted with `all:write`. Check `whoami` for `expenses:read` or
+`expenses:write`. Reports access alone does not grant access to receipts.
+
+For example, “Record $24.50 for acrylic sheets on March 10, 2026” uses
+`record_expense` with these arguments.
+
+```json
+{"id":"7912cfa7-47da-4c62-b33f-1bb0248298ba","entry_date":"2026-03-10","description":"Acrylic sheets","amount_cents":2450}
+```
+
+Generate a new UUID for each purchase. If a call times out, retry with the
+same ID and identical fields. An ID conflict means you should check the
+original date with `list_expenses` before entering anything else. Use
+`from` and `to` as YYYY-MM-DD and `status` as `active` (default), `voided`
+or `all`. The list excludes income and its total excludes voided entries.
+
+Pass an optional `receipt` as raw base64 JPEG up to 2 MiB decoded. The list
+shows `hasReceipt`. Only fetch a receipt by ID when needed, since the image
+enters the client's conversation.
+
+To correct an amount, date, description or receipt, confirm the original ID
+and accounting date, then call `void_expense` with `id` and `entry_date`.
+Voids are permanent. Verify the void before recording a replacement with a
+fresh UUID. Set `receipt_from_id` to the original ID to reuse its receipt,
+or provide a new `receipt`. These are separate writes. If the replacement
+fails, retry that step with the replacement UUID.
 
 ### Seed request pins
 

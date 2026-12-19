@@ -18,7 +18,8 @@ import { bearerKey, verifyKey } from './keys.mjs';
 import { buildServer } from './server.mjs';
 import { createSeedPinLocator } from './seed-pins.mjs';
 
-const MAX_BODY_BYTES = 1024 * 1024;
+// A 2 MiB JPEG receipt takes 2,796,204 bytes as base64, plus JSON-RPC framing.
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
 
 function refusal(status, message, correlationId) {
   return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }), {

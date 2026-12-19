@@ -1272,7 +1272,7 @@ export function getMcpKeysUrl(): string | null {
   return /\/admin$/.test(trimmed) ? trimmed.replace(/\/admin$/, '/mcp/keys') : null;
 }
 
-export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports';
+export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports' | 'expenses';
 
 export interface McpKey {
   id: string;

@@ -27,12 +27,15 @@ export const idempotencyKey = z
 /** An error whose message is safe, and useful, to show the model. */
 export class ToolError extends Error {}
 
-export function guarded(fn, logger = console) {
+function jsonResult(data) {
+  const structured = Array.isArray(data) ? { items: data } : (data ?? {});
+  return { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured };
+}
+
+export function guarded(fn, logger = console, format = jsonResult) {
   return async (args) => {
     try {
-      const data = await fn(args ?? {});
-      const structured = Array.isArray(data) ? { items: data } : (data ?? {});
-      return { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured };
+      return format(await fn(args ?? {}));
     } catch (error) {
       let message;
       if (error instanceof ToolError) {
