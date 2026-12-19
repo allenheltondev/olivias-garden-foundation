@@ -9,6 +9,8 @@ const list = async (status = 'pending') => (await listDonorBees(status, 1, 100, 
 const dir = new URL('../db/migrations/', import.meta.url);
 const migrate = (file) => db.exec(readFileSync(new URL(file, dir), 'utf8'));
 
+let migratedCuts;
+
 beforeAll(async () => {
   await db.exec('create table users(id uuid primary key)');
   for (const file of readdirSync(dir).sort()) {
@@ -18,6 +20,21 @@ beforeAll(async () => {
     (donation_mode, amount_cents, anonymous_donation, dedication_name, stripe_subscription_id)
     values ('recurring', 500, true, 'Anonymous donor', 'sub_old')`);
   await migrate('0012_bee_inscriptions.sql');
+
+  // Existing cuts may reference the earlier receipt or both gifts.
+  await db.exec(`with gifts as (
+    insert into donation_events
+      (donation_mode, amount_cents, donor_email, dedication_name, received_at, paid_at)
+    values ('one_time',500,'old@example.org','May','2026-01-01','2026-01-03'),
+           ('one_time',500,'old@example.org','May','2026-01-02','2026-01-02')
+    returning id, received_at
+  )
+  insert into donor_bee_cuts (donation_id, cut_at)
+  select id, received_at + interval '5 days' from gifts`);
+  await migrate('0013_bee_settlement_order.sql');
+  migratedCuts = await run(`select paid_at, cut_at from donor_bee_cuts
+    join donation_events on donation_events.id = donation_id`);
+  await db.exec("delete from donation_events where donor_email='old@example.org'");
 }, 60000);
 
 beforeEach(() => db.exec('begin'));
@@ -77,4 +94,30 @@ it('preserves explicit anonymous text and keeps matching random names independen
   await setDonorBeeStatus(twins[0].id, 'cut', run);
   expect(await list()).toContainEqual(expect.objectContaining(twins[1]));
   expect(await list()).not.toContainEqual(expect.objectContaining(twins[0]));
+});
+
+it('keeps the first settled bee and its cut date when an earlier checkout settles late', async () => {
+  const [early, paid] = await run(`insert into donation_events
+    (donation_mode, amount_cents, donor_email, dedication_name, received_at, paid_at, payment_status)
+    values ('one_time',500,'bee@example.org','June','2026-01-01',null,'pending'),
+           ('one_time',500,'bee@example.org','June','2026-01-02','2026-01-02','paid')
+    returning id`);
+  await setDonorBeeStatus(paid.id, 'cut', run);
+  const [cut] = await list('cut');
+  expect(cut.id).toBe(paid.id);
+  expect(cut.cutAt).toBeTruthy();
+
+  await run("update donation_events set payment_status='paid', paid_at='2026-01-03' where id=$1", [early.id]);
+  expect(await list('cut')).toEqual([cut]);
+  expect((await list()).some(bee => bee.name === 'June')).toBe(false);
+
+  await run("update donation_events set payment_status='refunded' where id=$1", [paid.id]);
+  expect(await list('cut')).toEqual([expect.objectContaining({ id: paid.id, cutAt: cut.cutAt })]);
+});
+
+it('moves existing cuts to the first settled gift and retains the earliest timestamp', () => {
+  expect(migratedCuts).toEqual([{
+    paid_at: new Date('2026-01-02T00:00:00Z'),
+    cut_at: new Date('2026-01-06T00:00:00Z'),
+  }]);
 });

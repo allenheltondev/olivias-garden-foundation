@@ -411,7 +411,7 @@ script deletes such a stack (it holds nothing) and creates it again.
 
 ## Donor bee signs
 
-Run web-api migrations through `0012_bee_inscriptions.sql` before deploying the
+Run web-api migrations through `0013_bee_settlement_order.sql` before deploying the
 updated donation form, okra-api and mcp-api. Ask “Which donor bees still need
 laser cutting?” or “I cut Ada's bee. Mark it cut.” Confirm the ID when names
 match. Repeating a cut preserves its timestamp. Reopening clears it. Refresh
