@@ -490,10 +490,17 @@ describe('the endpoint', () => {
   it('supports a 2 MiB JPEG, displays it once as an image and can reuse it for a correction', async () => {
     const writer = await mint(['expenses:write']);
     const args = { id: OPERATOR.sub, entry_date: '2026-01-01', amount_cents: 125, description: 'Seeds' };
-    const bytes = Buffer.alloc(2097152);
-    bytes.set([255, 216, 255]);
-    bytes.set([255, 217], bytes.length - 2);
-    const receipt = bytes.toString('base64');
+    // Pad a real JPEG to the transport limit with legal comment segments.
+    const jpeg = Buffer.from(fixture.jpegBase64, 'base64');
+    const segments = [jpeg.subarray(0, 2)];
+    for (let remaining = 2097152 - jpeg.length; remaining > 0;) {
+      const comment = Buffer.alloc(Math.min(65000, remaining));
+      comment.writeUInt16BE(0xfffe);
+      comment.writeUInt16BE(comment.length - 2, 2);
+      segments.push(comment);
+      remaining -= comment.length;
+    }
+    const receipt = Buffer.concat([...segments, jpeg.subarray(2)]).toString('base64');
     responder = (_service, event) => ({
       statusCode: 200, body: JSON.stringify(event.httpMethod === 'GET' ? { receipt } : { id: JSON.parse(event.body).id })
     });

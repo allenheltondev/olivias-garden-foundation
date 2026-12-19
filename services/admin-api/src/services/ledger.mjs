@@ -48,6 +48,15 @@ async function decodeReceipt(value) {
     }
     throw new LedgerError('Choose a readable, unencrypted PDF with at least one page.');
   }
+  // Force a complete decode before the single immutable receipt slot is used.
+  // Include every frame in the pixel budget and keep the original bytes for replays.
+  const { default: sharp } = await import('sharp');
+  try {
+    await sharp(bytes, { limitInputPixels: 16_000_000, animated: true, failOn: 'warning' })
+      .raw().toBuffer();
+  } catch {
+    throw new LedgerError('Choose a readable JPEG, PNG or WebP receipt up to 16 megapixels.');
+  }
   return bytes;
 }
 

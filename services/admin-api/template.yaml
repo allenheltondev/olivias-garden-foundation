@@ -266,6 +266,16 @@ Resources:
           USER_POOL_ID: !ImportValue OGF-UserPoolId
           USER_POOL_CLIENT_ID: !ImportValue OGF-UserPoolClientId
 
+  ReceiptImageLayer:
+    Type: AWS::Serverless::LayerVersion
+    Metadata:
+      BuildMethod: makefile
+      BuildArchitecture: arm64
+    Properties:
+      ContentUri: receipt-layer/
+      CompatibleArchitectures: [arm64]
+      CompatibleRuntimes: [nodejs24.x]
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Metadata:
@@ -274,7 +284,11 @@ Resources:
         <<: *esbuild-properties
         EntryPoints:
           - src/handlers/api.mjs
+        External:
+          - sharp
     Properties:
+      Layers:
+        - !Ref ReceiptImageLayer
       CodeUri: .
       Handler: src/handlers/api.handler
       Runtime: nodejs24.x
