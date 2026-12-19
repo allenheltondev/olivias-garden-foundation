@@ -65,6 +65,7 @@ function checkCondition(item: any, input: any): boolean {
   const condition: string | undefined = input.ConditionExpression;
   if (!condition) return true;
   const vals = input.ExpressionAttributeValues ?? {};
+  if (condition.includes('attribute_not_exists(bulkMailBatchId)') && item?.bulkMailBatchId) return false;
   if (condition === 'attribute_not_exists(requestId)') return item === undefined;
   if (':previous' in vals && condition.startsWith('mailSetting')) return JSON.stringify(item.mailSetting) === JSON.stringify(vals[':previous']);
   if (':handled' in vals && ':batch' in vals) return item?.bulkMailBatchId === vals[':batch'] && item.requestStatus === 'handled';

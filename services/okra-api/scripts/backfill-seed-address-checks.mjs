@@ -22,7 +22,7 @@ export function selectRequests(items, { status = 'open', force = false } = {}) {
   return items.filter((item) => {
     const id = String(item.requestId ?? '');
     if (!item.createdAt || id.startsWith('stats#') || id.startsWith('ratelimit#')) return false;
-    if (!isCheckableRequest(item)) return false;
+    if (item.bulkMailBatchId || !isCheckableRequest(item)) return false;
     if (!force && item.addressCheck) return false;
     if (status === 'all') return true;
     return (item.requestStatus ?? 'open') === status;

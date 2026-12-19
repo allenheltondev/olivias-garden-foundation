@@ -231,7 +231,7 @@ describe('checkSeedRequestAddress', () => {
     expect(send.mock.calls[0][0].input).toEqual({ TableName: 'seed-requests', Key: { requestId: 'r1' }, ConsistentRead: true });
     const update = send.mock.calls[1][0].input;
     expect(update.Key).toEqual({ requestId: 'r1' });
-    expect(update.ConditionExpression).toBe('attribute_exists(createdAt) AND shippingAddress = :checkedAddress');
+    expect(update.ConditionExpression).toBe('attribute_exists(createdAt) AND shippingAddress = :checkedAddress AND attribute_not_exists(bulkMailBatchId)');
     expect(update.ExpressionAttributeValues[':checkedAddress']).toEqual(austin);
     expect(update.ExpressionAttributeValues[':check']).toEqual(verdict);
   });

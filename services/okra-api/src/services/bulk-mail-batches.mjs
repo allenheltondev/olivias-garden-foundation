@@ -493,58 +493,30 @@ export async function closeBulkMailBatch(batchId, { count, tiers = DEFAULT_TIERS
   }
 
   const target = item.targetCount;
-  // Keep a bounded work list off the hot batch item across time budgets.
-  // This is only a hint: every tag and the append are conditional. Refresh
-  // from the queue if stale candidates exhaust the saved list.
+  // A correction or reopen can change the keeper even when a candidate's
+  // own tier is unchanged. Recompute across the current open queue on resume.
   const large = target > 100;
-  const key = 'mail-plan#' + batchId;
-  const plan = large ? (await dynamo.send(new GetCommand({
-    TableName: tableName(), Key: { requestId: key }, ConsistentRead: true,
-  }))).Item : null;
-  let passedOver = plan?.passedOver;
   let members = item.requestIds.length;
   const selected = item.includedTiers ?? DEFAULT_TIERS;
-  let candidates = plan?.ids;
-  let snapshots = new Map();
-  let scanned = false;
   const now = new Date().toISOString();
-  while (members < target && item.batchStatus === 'closing') {
+  const passedOver = { outsideUs: 0 };
+  if (members < target && item.batchStatus === 'closing') {
     const listed = new Set(item.requestIds);
-    if (!candidates) {
-      const open = await listSeedRequests('open');
-      scanned = true;
-      const eligible = open.filter((r) => selected.includes(r.batchTier) && !r.duplicateOf && !r.bulkMailBatchId && !listed.has(r.id)).sort(oldestFirst);
-      snapshots = new Map(eligible.map((row) => [row.id, row]));
-      passedOver = {
-        outsideUs: selected.includes('international') ? 0 : open.filter((r) => r.fulfillmentMethod === 'mail' && !r.bulkMailBatchId && !isDomesticMail(r)).length,
-      };
-      if (item.holdFlagged) passedOver.heldBack = eligible.filter(flagged).length;
-      candidates = eligible.filter((r) => !item.holdFlagged || !flagged(r)).map((r) => r.id);
+    const open = await listSeedRequests('open', { mailSweep: true });
+    const eligible = open.filter((r) => selected.includes(r.batchTier) && !r.duplicateOf
+      && !r.bulkMailBatchId && !listed.has(r.id)).sort(oldestFirst);
+    const snapshots = new Map(eligible.map((row) => [row.id, row]));
+    if (!selected.includes('international')) {
+      passedOver.outsideUs = open.filter((r) => r.batchTier === 'international' && !r.bulkMailBatchId).length;
     }
-    candidates = candidates.filter((id) => !listed.has(id));
+    if (item.holdFlagged) passedOver.heldBack = eligible.filter(flagged).length;
+    let candidates = eligible.filter((r) => !item.holdFlagged || !flagged(r)).map((r) => r.id);
     let width = large ? 90 : 1;
     while (candidates.length && members < target) {
       if (Date.now() >= deadline) {
-        if (large && scanned) {
-          await dynamo.send(new UpdateCommand({
-            TableName: tableName(), Key: { requestId: key },
-            UpdateExpression: 'SET #ids = :ids, passedOver = :passed, expiresAt = :expires',
-            ExpressionAttributeNames: { '#ids': 'ids' },
-            ExpressionAttributeValues: { ':ids': candidates.slice(0, MAX_BULK_MAIL_BATCH_SIZE),
-              ':passed': passedOver, ':expires': Math.floor(Date.now() / 1000) + 86400 },
-          }));
-        }
         return { complete: false, assigned: members, target, passedOver, batch: toBatch(item) };
       }
       const ids = candidates.slice(0, Math.min(width, target - members));
-      if (!scanned) {
-        snapshots = await readKeys(ids);
-        const stale = new Set(ids.filter((id) => !snapshots.has(id) || !selected.includes(toQueueItem(snapshots.get(id)).batchTier)));
-        if (stale.size) {
-          candidates = candidates.filter((id) => !stale.has(id));
-          continue;
-        }
-      }
       const outcome = await reserveRequests(ids, batchId, target, now, item.holdFlagged, members, snapshots);
       if (outcome === 'reserved') {
         members += ids.length;
@@ -569,10 +541,7 @@ export async function closeBulkMailBatch(batchId, { count, tiers = DEFAULT_TIERS
         width = large ? 90 : 1;
       }
     }
-    if (scanned) break;
-    candidates = null;
   }
-  passedOver ??= { outsideUs: 0 };
 
   // Freeze the list, at the version we read so no join is missed in the shortfall.
   for (let attempt = 0; attempt < 5; attempt += 1) {

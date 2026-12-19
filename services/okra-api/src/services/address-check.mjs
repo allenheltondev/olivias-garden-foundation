@@ -35,7 +35,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
 
-const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
+export const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
 const UNCERTAINTIES = ['street_partial', 'interpolated', 'low_score', 'unconfirmed'];
 /** Below this overall match score a match isn't called verified. */
@@ -258,7 +258,7 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
   if (!tableName) throw new Error('SEED_REQUESTS_TABLE_NAME is not configured');
 
   const { Item: item } = await docClient.send(new GetCommand({ TableName: tableName, Key: { requestId }, ConsistentRead: true }));
-  if (!item || !item.createdAt || !isCheckableRequest(item)) return null;
+  if (!item || !item.createdAt || item.bulkMailBatchId || !isCheckableRequest(item)) return null;
 
   if (deps.onlyMissing && item.addressCheck) return null;
   if (deps.status && (item.requestStatus ?? 'open') !== deps.status) return null;
@@ -269,7 +269,7 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
       TableName: tableName,
       Key: { requestId },
       UpdateExpression: 'SET #check = :check',
-      ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress'
+      ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress AND attribute_not_exists(bulkMailBatchId)'
         + (deps.onlyMissing ? ' AND (attribute_not_exists(#check) OR #check = :empty)' : '')
         + (deps.status === 'open' ? ' AND (attribute_not_exists(requestStatus) OR requestStatus = :status)'
           : deps.status ? ' AND requestStatus = :status' : ''),

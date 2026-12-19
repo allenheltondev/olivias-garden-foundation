@@ -1,4 +1,4 @@
-import { normalizePlaceName, normalizePostalCode, streetTokens } from './address-check.mjs';
+import { ADDRESS_LEVEL, parseStreetLine, normalizePlaceName, normalizePostalCode, streetTokens } from './address-check.mjs';
 import { splitZip, uspsState } from './mailing-list.mjs';
 
 export const TIERS = ['ready', 'corrected', 'risky', 'unchecked', 'international'];
@@ -49,11 +49,13 @@ export function mailingFields(item) {
   const country = clean(submitted.country).toUpperCase();
   const check = item.addressCheck;
   const status = check?.status;
-  const canCorrect = status === 'mismatch' || status === 'uncertain';
+  const canCorrect = (status === 'mismatch' || status === 'uncertain')
+    && (!check.placeType || ADDRESS_LEVEL.has(check.placeType))
+    && !check.issues?.includes('not_address_level');
   const verifiedZip = splitZip(check?.matchedPostalCode);
   const match = canCorrect || (status === 'verified' && !verifiedZip?.zip4) ? parseMatch(check, country) : null;
   const matchedZip = splitZip(match?.postalCode);
-  const matched = Boolean(canCorrect && match && clean(match.line1) && clean(match.city) && clean(match.region)
+  const matched = Boolean(canCorrect && match && parseStreetLine(match.line1).number && clean(match.city) && clean(match.region)
     && clean(match.postalCode) && (country !== 'US' || matchedZip));
   const verifierZip = matchedZip?.zip4 ? matchedZip : verifiedZip;
   const mailingAddress = normalize(matched ? match : submitted, country, matched || status === 'verified' ? verifierZip : null);

@@ -57,6 +57,7 @@ describe('backfill selectRequests', () => {
   const mail = { fulfillmentMethod: 'mail', shippingAddress: { line1: '1 A St', country: 'US' }, createdAt: 'x' };
   const items = [
     { requestId: 'open-unchecked', ...mail },
+    { requestId: 'reserved', ...mail, bulkMailBatchId: 'batch' },
     { requestId: 'open-checked', ...mail, addressCheck: { status: 'verified' } },
     { requestId: 'done', ...mail, requestStatus: 'handled' },
     { requestId: 'in-person', fulfillmentMethod: 'in_person', createdAt: 'x' },

@@ -21,6 +21,7 @@ vi.mock('@aws-sdk/client-eventbridge', () => ({
   PutEventsCommand: vi.fn((input: any) => ({ input })),
 }));
 
+import { checkSeedRequestAddress, evaluateAddressCheck } from '../../src/services/address-check.mjs';
 import { handler } from '../../src/handlers/admin-api.mjs';
 import { cancelBulkMailBatch, closeBulkMailBatch, sendBulkMailBatch } from '../../src/services/bulk-mail-batches.mjs';
 
@@ -688,7 +689,7 @@ describe('mail house reconciliation', () => {
   });
 });
 
-it('resumes a real 4400-piece close with bounded transactions and no repeat scan', async () => {
+it('resumes a real 4400-piece close with bounded transactions and one household scan per attempt', async () => {
   for (let i = 1; i <= 4400; i++) seed(i);
   await openBatch(batchA, { envelopes_prepared: 4400 });
   let ticks = 0;
@@ -700,7 +701,7 @@ it('resumes a real 4400-piece close with bounded transactions and no repeat scan
   expect(done.batch.requestCount).toBe(4400);
   expect(new Set(done.batch.requestIds).size).toBe(4400);
   const log = table.current.log;
-  expect(log.filter((op: any) => op.type === 'ScanCommand')).toHaveLength(1);
+  expect(log.filter((op: any) => op.type === 'ScanCommand')).toHaveLength(2);
   const transactions = log.filter((op: any) => op.type === 'TransactWriteCommand');
   expect(transactions).toHaveLength(49);
   // Upper estimate for the transactional batch-item writes, allowing 4 KiB
@@ -818,4 +819,61 @@ it('retries only unprocessed BatchGet keys without treating them as exclusions',
   const result = await call('GET', '/requests/bulk-mail/' + batchA + '/addresses');
   expect(reads).toEqual([2, 1]);
   expect(result.body.rows.map((r: any) => r.recordId)).toEqual([id(1), id(2)]);
+});
+
+it('holds street-only mismatches and preserves submitted numbers even in an explicit risky export', async () => {
+  seed(1);
+  const submitted = { ...request(1).shippingAddress, line1: '123 Main St', postalCode: '78702' };
+  const verdict = evaluateAddressCheck(submitted, { ResultItems: [{
+    PlaceType: 'Street', Address: { Street: 'Main St', Locality: 'Austin', Region: { Code: 'TX' },
+      PostalCode: '78701', Label: 'Main St, Austin, TX 78701, USA' },
+  }] });
+  expect(verdict.status).toBe('mismatch');
+  seed(1, { shippingAddress: submitted, addressCheck: verdict });
+  seed(2, { addressCheck: { status: 'uncertain', matchedAddress: verdict.matchedAddress } });
+  seed(3, { addressCheck: { ...verdict, matchedAddress: '99 Main St, Austin, TX 78701, USA' } });
+  seed(4);
+  await openBatch(batchA, { envelopes_prepared: 4 });
+  expect((await closeBulkMailBatch(batchA)).batch.requestIds).toEqual([id(4)]);
+  await openBatch(batchB, { envelopes_prepared: 3 });
+  expect((await closeBulkMailBatch(batchB, { tiers: ['risky'] })).batch.requestIds).toEqual([id(1), id(2), id(3)]);
+  const { body } = await call('GET', `/requests/bulk-mail/${batchB}/addresses`);
+  expect(body.csv).toContain('123 Main St,,Austin,TX,78702,');
+  expect(body.csv).toContain('2 Main St,,Austin,TX,78701,');
+  expect(body.csv).toContain('3 Main St,,Austin,TX,78701,');
+});
+
+it('rejects a late verifier write after reserving an unchecked request', async () => {
+  seed(1, { addressCheck: null });
+  await openBatch(batchA, { envelopes_prepared: 1 });
+  const path = `/requests/bulk-mail/${batchA}/addresses`;
+  let before;
+  const result = await checkSeedRequestAddress(id(1), {
+    onlyMissing: true, docClient: table.current,
+    geocode: async () => {
+      await closeBulkMailBatch(batchA, { tiers: ['unchecked'] });
+      before = (await call('GET', path)).body;
+      return { ResultItems: [{ PlaceType: 'PointAddress', Address: {
+        AddressNumber: '99', Street: 'Elm St', Locality: 'Austin', Region: { Code: 'TX' },
+        PostalCode: '78701', Label: '99 Elm St, Austin, TX 78701, USA',
+      } }] };
+    },
+  });
+  expect(result).toBeNull();
+  expect(request(1).addressCheck).toBeNull();
+  expect(before.csv).toContain('1 Main St');
+  expect((await call('GET', path)).body).toMatchObject({ csv: before.csv, revision: before.revision });
+});
+
+it('rechecks household keepers on resume when a correction still qualifies by tier', async () => {
+  seed(1);
+  seed(2, { addressCheck: null });
+  seed(3);
+  await openBatch(batchA, { envelopes_prepared: 101 });
+  const tiers = ['ready', 'unchecked', 'corrected'];
+  expect(await closeBulkMailBatch(batchA, { tiers }, { deadline: 0 })).toMatchObject({ complete: false });
+  request(2).addressCheck = { status: 'mismatch', matchedAddress: '1 Main Street, Austin, TX 78701, USA' };
+  const done = await closeBulkMailBatch(batchA);
+  expect(done.batch.requestIds).toEqual([id(1), id(3)]);
+  expect(request(2).bulkMailBatchId).toBeUndefined();
 });

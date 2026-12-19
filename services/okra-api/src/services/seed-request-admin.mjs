@@ -159,7 +159,7 @@ export async function listSeedRequests(status, { mailSweep = false } = {}) {
     TableName: getSeedRequestsTableName(),
     ...(mailSweep ? {
       ConsistentRead: true,
-      ProjectionExpression: 'requestId, createdAt, fulfillmentMethod, shippingAddress, addressCheck, bulkMailBatchId',
+      ProjectionExpression: 'requestId, createdAt, fulfillmentMethod, shippingAddress, addressCheck, addressQuality, bulkMailBatchId',
     } : {}),
     FilterExpression: isOpen
       ? 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :status)'
