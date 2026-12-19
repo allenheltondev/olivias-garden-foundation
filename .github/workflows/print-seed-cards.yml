@@ -59,8 +59,8 @@ jobs:
       - name: Unit tests
         run: npm test --workspace @olivias/print-seed-cards
 
-      - name: Generate print files and run the print checks
-        run: npm run print:seed-cards
+      - name: Generate print files (with the GotPrint export) and run the print checks
+        run: npm run print:seed-cards -- --gotprint
 
       - name: Upload print files
         if: always()
