@@ -15,6 +15,9 @@ scripts:
       pm.test("Validate mail operations response", function () {
           const data = pm.response.json();
           pm.response.to.have.status(200);
+          pm.expect(data.readiness.tiers).to.have.keys("ready", "corrected", "risky", "unchecked", "international");
+          pm.expect(data.readiness.defaultBatchSize).to.equal(data.readiness.available.ready + data.readiness.available.corrected);
+          pm.expect(data.readiness.duplicates).to.be.an("array");
           pm.expect(data.remaining).to.be.a("number");
           pm.expect(data).to.include.keys("authorization", "supplies");
       });

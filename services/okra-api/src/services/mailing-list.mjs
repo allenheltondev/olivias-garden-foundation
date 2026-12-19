@@ -5,7 +5,7 @@
  * columns, and a record id to match their output back to our requests.
  *
  * Nonprofit bulk mail (USPS Marketing Mail at nonprofit prices) is domestic
- * only, so only US addresses go in a batch (bulk-mail-batches.mjs). The shop
+ * only. International selections require separate service. The shop
  * will still CASS-certify, NCOA-update and presort the list; this file just
  * hands it over clean. Rows that will need their attention are listed in
  * `issues`.
@@ -52,7 +52,7 @@ export function uspsState(region) {
   const key = region.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
   const compact = key.replace(/ /g, '').toUpperCase();
   if (compact.length === 2 && STATE_CODES.has(compact)) return compact;
-  return STATE_NAMES[key] ?? null;
+  return Object.hasOwn(STATE_NAMES, key) ? STATE_NAMES[key] : null;
 }
 
 /** "78701-1234" / "787011234" → { zip5, zip4 }; null when it is not a US ZIP. */
@@ -77,12 +77,13 @@ export function splitName(name) {
 
 /** One mailing list row for a request, and what the shop may need to look at. */
 export function mailingRow(request, sequence) {
-  const a = request.shippingAddress ?? {};
+  const a = request.mailingAddress ?? request.shippingAddress ?? {};
+  const international = request.batchTier === 'international';
   const issues = [];
   const state = uspsState(a.region);
-  if (!state) issues.push(`state not recognised: "${a.region ?? ''}"`);
+  if (!international && !state) issues.push(`state not recognised: "${a.region ?? ''}"`);
   const zip = splitZip(a.postalCode);
-  if (!zip) issues.push(`ZIP not a US ZIP: "${a.postalCode ?? ''}"`);
+  if (!international && !zip) issues.push(`ZIP not a US ZIP: "${a.postalCode ?? ''}"`);
   const check = request.addressCheck?.status;
   if (['not_found', 'street_not_found', 'mismatch'].includes(check)) issues.push(`address check: ${check}`);
   const fullName = String(request.name ?? '').trim().replace(/\s+/g, ' ');
@@ -90,6 +91,7 @@ export function mailingRow(request, sequence) {
     row: {
       sequence,
       recordId: request.id,
+      country: a.country,
       fullName,
       ...splitName(fullName),
       address1: a.line1 ?? '',
@@ -111,13 +113,14 @@ function csvCell(value) {
 }
 
 /** RFC 4180 CSV (CRLF line ends), header row first. ZIPs are text, so leading zeros survive. */
-export function mailingListCsv(rows) {
-  const header = MAILING_LIST_COLUMNS.map(([, label]) => csvCell(label)).join(',');
-  const lines = rows.map((row) => MAILING_LIST_COLUMNS.map(([key]) => csvCell(row[key])).join(','));
+export function mailingListCsv(rows, includeCountry = false) {
+  const columns = includeCountry ? [...MAILING_LIST_COLUMNS, ['country', 'Country']] : MAILING_LIST_COLUMNS;
+  const header = columns.map(([, label]) => csvCell(label)).join(',');
+  const lines = rows.map((row) => columns.map(([key]) => csvCell(row[key])).join(','));
   return [header, ...lines].join('\r\n') + '\r\n';
 }
 
 /** Whether a request's address can go in a nonprofit bulk mailing at all. */
 export function isDomesticMail(request) {
-  return request.fulfillmentMethod === 'mail' && String(request.shippingAddress?.country ?? '').toUpperCase() === 'US';
+  return request.fulfillmentMethod === 'mail' && String(request.shippingAddress?.country ?? '').trim().toUpperCase() === 'US';
 }

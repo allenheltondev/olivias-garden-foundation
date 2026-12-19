@@ -90,6 +90,10 @@ export interface SeedRequestQueueItem {
   name: string | null;
   email: string | null;
   fulfillmentMethod: 'mail' | 'in_person' | null;
+  mailingAddress?: SeedRequestAddress;
+  mailingAddressSource?: 'submitted' | 'matched';
+  batchTier?: string;
+  duplicateOf?: string;
   shippingAddress: SeedRequestAddress | null;
   /**
    * Where an in-person exchange happened, set by an admin so it can get an
@@ -182,6 +186,7 @@ export interface SeedRequestMapPin {
 
 export interface AdminStats {
   userCount: number | null;
+  seedMailTiers?: Record<string, number> | null;
   openSeedRequestCount: number | null;
   pendingOkraCount: number | null;
 }
@@ -437,7 +442,14 @@ export async function reviewOkraSubmission(
   );
 }
 
+export interface SeedReadiness {
+  tiers: Record<string, number>;
+  defaultBatchSize: number;
+  duplicates: { id: string; keeperId: string }[];
+}
+
 export interface SeedRequestQueueResponse {
+  readiness?: SeedReadiness;
   data: SeedRequestQueueItem[];
   total: number;
   page: number;
@@ -454,12 +466,14 @@ export async function listSeedRequestQueue(
   const url = `${getOkraAdminApiBaseUrl()}/requests?status=${status}&page=${page}&limit=${limit}`;
   const response = await requestJson<{
     data: SeedRequestQueueItem[];
+    readiness?: SeedReadiness;
     total?: number;
     page?: number;
     limit?: number;
   }>(url, accessToken);
   return {
     data: response.data,
+    readiness: response.readiness,
     total: response.total ?? response.data.length,
     page: response.page ?? page,
     limit: response.limit ?? limit,

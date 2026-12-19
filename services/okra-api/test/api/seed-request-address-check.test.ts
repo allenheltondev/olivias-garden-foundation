@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../src/services/seed-request-admin.mjs', () => ({
+  listSeedRequests: async () => [{ id: 'r1', duplicateOf: 'r0' }]
+}));
+
 const { mockCheck } = vi.hoisted(() => ({ mockCheck: vi.fn() }));
 vi.mock('../../src/services/address-check.mjs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/services/address-check.mjs')>()),
@@ -20,7 +24,13 @@ describe('seed request address check handler', () => {
   it('checks the request named in the event', async () => {
     mockCheck.mockResolvedValue({ status: 'verified', issues: [] });
     await handler({ id: 'evt', detail: { requestId: 'r1', correlationId: 'c1' } });
-    expect(mockCheck).toHaveBeenCalledWith('r1');
+    expect(mockCheck).toHaveBeenCalledWith('r1', { onlyMissing: true });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"duplicateOf":"r0"'));
+  });
+
+  it('reports older keepers during a daily sweep without rechecking', async () => {
+    expect(await handler({ sweep: true })).toEqual([{ id: 'r1', duplicateOf: 'r0' }]);
+    expect(mockCheck).not.toHaveBeenCalled();
   });
 
   it('ignores an event without a requestId', async () => {

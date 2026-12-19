@@ -1,3 +1,4 @@
+import { mailingFields, flagDuplicates } from './seed-mailing.mjs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, ScanCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { createDbClient } from '../../scripts/db-client.mjs';
@@ -105,6 +106,7 @@ export function toQueueItem(item) {
     name: item.name ?? null,
     email: item.email ?? null,
     fulfillmentMethod: item.fulfillmentMethod ?? null,
+    ...mailingFields(item),
     shippingAddress: item.shippingAddress ?? null,
     // Admin-set, private place for an in-person exchange's map pin.
     pinAddress: item.pinAddress ?? null,
@@ -151,10 +153,14 @@ export async function scanAll(params) {
 }
 
 /** All requests in `status`, newest first (by the time they entered it). */
-export async function listSeedRequests(status) {
+export async function listSeedRequests(status, { mailSweep = false } = {}) {
   const isOpen = status === 'open';
   const items = await scanAll({
     TableName: getSeedRequestsTableName(),
+    ...(mailSweep ? {
+      ConsistentRead: true,
+      ProjectionExpression: 'requestId, createdAt, fulfillmentMethod, shippingAddress, addressCheck, bulkMailBatchId',
+    } : {}),
     FilterExpression: isOpen
       ? 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :status)'
       : 'attribute_exists(createdAt) AND #status = :status',
@@ -162,10 +168,11 @@ export async function listSeedRequests(status) {
     ExpressionAttributeValues: { ':status': status },
   });
 
-  return items
+  const rows = items
     .filter(isRequestRecord)
     .sort((a, b) => sortKeyFor(status, b).localeCompare(sortKeyFor(status, a)))
     .map(toQueueItem);
+  return isOpen ? flagDuplicates(rows) : rows;
 }
 
 async function withPinStore(fn) {

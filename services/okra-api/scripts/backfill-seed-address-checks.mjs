@@ -3,13 +3,14 @@
  * requests that were stored before it existed, or re-run it with --force.
  * New requests are checked by SeedRequestAddressCheckFunction as they arrive.
  *
- *   node scripts/backfill-seed-address-checks.mjs --table <SeedRequestsTableName> [--status open] [--force] [--dry-run]
+ *   node scripts/backfill-seed-address-checks.mjs --table <SeedRequestsTableName> [--interval-ms 500] [--limit 25] [--status open] [--force] [--dry-run]
  *
  * The table name is the `SeedRequestsTableName` output of ogf-okra-<env>.
  * Runs with your AWS credentials (dynamodb Scan/GetItem/UpdateItem on the
  * table, geo-places:Geocode). Lookups run one at a time.
  */
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb';
@@ -44,6 +45,8 @@ async function main() {
     options: {
       table: { type: 'string' },
       status: { type: 'string', default: 'open' },
+      'interval-ms': { type: 'string', default: '500' },
+      limit: { type: 'string' },
       force: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false }
     }
@@ -51,15 +54,22 @@ async function main() {
   if (!values.table) throw new Error('--table is required (the SeedRequestsTableName output of ogf-okra-<env>)');
   if (!STATUSES.includes(values.status)) throw new Error(`--status must be one of ${STATUSES.join(', ')}`);
 
+  const interval = Number(values['interval-ms']);
+  const limit = Number(values.limit ?? Number.MAX_SAFE_INTEGER);
+  if (!Number.isSafeInteger(interval) || interval < 250 || interval > 2147483647) throw new Error('Use --interval-ms of at least 250');
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Use a positive integer --limit');
   const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-  const targets = selectRequests(await scanAll(client, values.table), { status: values.status, force: values.force });
+  const targets = selectRequests(await scanAll(client, values.table), { status: values.status, force: values.force }).slice(0, limit);
   console.log(`${targets.length} request(s) to check${values['dry-run'] ? ' (dry run)' : ''}`);
   if (values['dry-run']) return;
 
   const tally = {};
-  for (const item of targets) {
+  for (const [index, item] of targets.entries()) {
+    if (index) await sleep(interval);
     try {
-      const verdict = await checkSeedRequestAddress(item.requestId, { tableName: values.table });
+      const verdict = await checkSeedRequestAddress(item.requestId, {
+        tableName: values.table, onlyMissing: !values.force, status: values.status === 'all' ? undefined : values.status
+      });
       const status = verdict?.status ?? 'skipped';
       tally[status] = (tally[status] ?? 0) + 1;
       console.log(`${item.requestId}  ${status}${verdict?.issues?.length ? `  (${verdict.issues.join(', ')})` : ''}`);
@@ -69,6 +79,7 @@ async function main() {
     }
   }
   console.log(JSON.stringify(tally));
+  if (tally.failed) process.exitCode = 1;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

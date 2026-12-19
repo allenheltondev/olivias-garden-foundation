@@ -62,6 +62,7 @@ function seed(n: number, fields: Record<string, unknown> = {}) {
     name: `Requester ${n}`,
     email: `r${n}@example.com`,
     fulfillmentMethod: 'mail',
+    addressCheck: { status: 'verified' },
     shippingAddress: { line1: `${n} Main St`, city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' },
     statusVersion: 0,
     ...fields,
@@ -215,10 +216,10 @@ describe('closing a batch', () => {
   });
 
   it('exports a mail shop list: oldest first, USPS states, split ZIPs, CRLF CSV, formulas defused', async () => {
-    seed(1, { name: '=HYPERLINK("http://x")', shippingAddress: { line1: '1 Main St', line2: 'Apt 2, Rear', city: 'Austin', region: 'Texas', postalCode: '78701-1234', country: 'US' } });
+    seed(1, { addressCheck: { status: 'verified', matchedPostalCode: '78701-1234' }, name: '=HYPERLINK("http://x")', shippingAddress: { line1: '1 Main St', line2: 'Apt 2, Rear', city: 'Austin', region: 'Texas', postalCode: '78701-1234', country: 'US' } });
     seed(2, { name: 'Ana  María de la Cruz Jr.', shippingAddress: { line1: '2 Elm St', city: 'Boston', region: 'ma', postalCode: '02108', country: 'US' }, addressCheck: { status: 'not_found' } });
     await openBatch(batchA, { label: 'December run!', envelopes_prepared: 2 });
-    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: {} });
+    await call('POST', `/requests/bulk-mail/${batchA}/close`, { body: { tiers: ['ready', 'risky'] } });
 
     const res = await call('GET', `/requests/bulk-mail/${batchA}/addresses`);
     expect(res.statusCode).toBe(200);
@@ -598,6 +599,33 @@ describe('mail house reconciliation', () => {
   const authorization = { application: '123', crid: '01234567', bmeu_zip: '01234' };
   const mailing = { vendor: 'Shop', induction: '2026-02-10', postage_class: 'Marketing', permit: 'A',
     rate_mills: 141, postage_cents: 42, service_cents: 200, nonprofit: true };
+
+  it('sizes and exports only available ready and corrected households by default', async () => {
+    seed(1);
+    seed(2, { addressCheck: { status: 'mismatch', matchedAddress: '20 Elm Rd, Dallas, Texas 75201-0022, United States' } });
+    seed(3, { addressCheck: { status: 'street_not_found' } });
+    seed(4, { addressCheck: null });
+    seed(5, { shippingAddress: { line1: '5 Main St', city: 'Toronto', region: 'Ontario', country: 'CA', postalCode: 'm5v3a8' } });
+    seed(6, { shippingAddress: request(1).shippingAddress });
+    expect((await call('GET', root + '/operations')).body.readiness).toMatchObject({
+      tiers: { ready: 2, corrected: 1, risky: 1, unchecked: 1, international: 1 },
+      defaultBatchSize: 2, duplicates: [{ id: id(6), keeperId: id(1) }],
+    });
+    await openBatch(batchA, { envelopes_prepared: 6 });
+    expect((await post(batchA + '/close', { tiers: [] })).statusCode).toBe(400);
+    expect((await post(batchA + '/close', {})).body.batch.requestIds).toEqual([id(1), id(2)]);
+    expect((await call('GET', root + '/' + batchA + '/addresses')).body.csv).toContain('20 Elm Rd,,Dallas,TX,75201,0022');
+    expect(request(2).shippingAddress.line1).toBe('2 Main St');
+    for (const n of [3, 4, 5, 6]) {
+      expect(request(n).bulkMailBatchId).toBeUndefined();
+      expect(request(n).requestStatus ?? 'open').toBe('open');
+    }
+    await openBatch(batchB, { envelopes_prepared: 4 });
+    expect((await post(batchB + '/close', { tiers: ['unchecked', 'international'] })).body.batch.requestIds).toEqual([id(4), id(5)]);
+    expect((await call('GET', root + '/' + batchB + '/addresses')).body.csv).toContain('Toronto,ON,M5V 3A8,,CA');
+    await post('authorization', { ...authorization, number: '900', approved: '2026-01-15' });
+    expect((await post(batchB + '/sends', { mailing })).statusCode).toBe(409);
+  });
 
   it('snapshots approval and actual terms, counts later returns once and rejects a foreign row atomically', async () => {
     for (let n = 1; n <= 4; n++) seed(n);

@@ -50,6 +50,7 @@ function summary(batch) {
     mailing: batch.mailing,
     authorization: batch.authorization,
     heldBack: batch.heldBack,
+    includedTiers: batch.includedTiers,
     label: batch.label,
     status: batch.status,
     packetsPrepared: batch.packetsPrepared,
@@ -158,6 +159,8 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
     title: name.replaceAll('_', ' '), description, inputSchema: z.object(schema), annotations
   }, guarded(action, logger), okra);
 
+  register('get_seed_batch_readiness', 'Open mail counts by tier, available counts excluding reserved and duplicate requests, default batch size and duplicate IDs with older keeper IDs.', {},
+    async () => (await operations()).readiness, READ);
   register('get_nonprofit_authorization', 'USPS application, approval, last use and next use deadline.', {},
     async () => ({ authorization: (await operations()).authorization }), READ);
   register('set_nonprofit_authorization', 'Replace the USPS record. Supply number and approved together only after approval.', {
@@ -308,29 +311,31 @@ export function registerBulkMailTools(r, { backends, logger, locateSeedPin, now 
     {
       title: 'Close a bulk mail batch and export its addresses',
       description:
-        'The operator is done preparing a batch: set aside the oldest open mailed US seed requests for it, as many as ' +
+        'The operator is done preparing a batch: set aside the oldest eligible open mail requests for it, as many as ' +
         'the envelopes stuffed (else the packets, or pass count), and return the mailing list a nonprofit mail shop imports: ' +
         'a CSV file (filename + csv; one row per piece, oldest first: Seq, Record ID, Full Name, First Name, Last Name, ' +
-        'Address 1, Address 2, City, State, ZIP, ZIP+4). Give the operator the file. Only US addresses are taken (nonprofit ' +
+        'Address 1, Address 2, City, State, ZIP, ZIP+4). Give the operator the file. Defaults to ready and corrected, holding duplicates. International adds Country (nonprofit ' +
         'bulk mail is domestic only); passedOver.outsideUs counts requests left open to mail one by one. The requests stay open: ' +
         'they are marked done only by mark_bulk_mail_batch_sent. shortfall says if there were fewer open requests than ' +
         'envelopes; issues lists rows the shop may need fixed; notes has advice for the shop (e.g. under the 200-piece ' +
         'minimum). Safe to call again: a closed batch just exports its list again. If complete is false, call again to finish.',
       inputSchema: z.object({
         batch_id: batchId,
+        tiers: z.array(z.enum(['ready', 'corrected', 'risky', 'unchecked', 'international'])).min(1).max(5).optional()
+          .describe('Set on first close. International excludes USPS nonprofit service.'),
         hold_flagged: z.boolean().optional().describe('Leave suspect or bad addresses open for review. Set on the first close.'),
         count: z.number().int().min(1).max(5000).optional()
           .describe('How many requests to set aside. Default: the envelope count, else the packet count.')
       }),
       annotations: WRITE
     },
-    guarded(async ({ batch_id, count: wanted, hold_flagged }) => {
+    guarded(async ({ batch_id, count: wanted, hold_flagged, tiers }) => {
       const id = await resolveBatch(backends, batch_id, ['preparing', 'closing'], 'closed');
       if (!id) throw new ToolError('No batch is being prepared. Record progress first, or pass batch_id to export a closed one.');
       const started = now();
       let out;
       do {
-        out = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/close`, body: { count: wanted, hold_flagged } });
+        out = await backends.request('okra', { method: 'POST', path: `/requests/bulk-mail/${id}/close`, body: { count: wanted, hold_flagged, tiers } });
       } while (!out.complete && now() - started < WORK_BUDGET_MS);
       if (!out.complete) {
         return {

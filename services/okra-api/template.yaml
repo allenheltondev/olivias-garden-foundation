@@ -464,11 +464,17 @@ Resources:
               Action:
                 - dynamodb:GetItem
                 - dynamodb:UpdateItem
+                - dynamodb:Scan
               Resource: !GetAtt SeedRequestsTable.Arn
             - Effect: Allow
               Action: geo-places:Geocode
               Resource: !Sub 'arn:${AWS::Partition}:geo-places:${AWS::Region}::provider/default'
       Events:
+        DailyHouseholdSweep:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 day)
+            Input: '{"sweep":true}'
         SeedRequestCreated:
           Type: EventBridgeRule
           Properties:

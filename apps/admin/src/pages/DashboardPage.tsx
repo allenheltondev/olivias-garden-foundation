@@ -163,7 +163,9 @@ export function DashboardPage({ session }: DashboardPageProps) {
         <StatTile
           label="Open seed requests"
           value={statsLoading ? '…' : formatCount(stats?.openSeedRequestCount)}
-          helper="Waiting for fulfillment."
+          helper={stats?.seedMailTiers
+            ? 'Mail · ' + Object.entries(stats.seedMailTiers).map(([tier, count]) => count + ' ' + tier).join(' · ')
+            : 'Waiting for fulfillment.'}
         />
         <StatTile
           label="Pending okra submissions"

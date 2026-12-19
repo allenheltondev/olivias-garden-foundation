@@ -184,7 +184,8 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `release_seed_waitlist` | `queues:write` | Move the oldest waitlisted requests into the open queue, through a named request (`through_id`, safe to retry) or the next `count`. |
 | `list_bulk_mail_batches` / `get_bulk_mail_batch` | `queues:read` | Batches of seed requests mailed together: packets and envelopes ready, the requests set aside and where each stands. See "Mailing seeds in bulk". |
 | `record_bulk_mail_progress` | `queues:write` | "I have 500 in seed packets", "300 in envelopes": sets (or adds to) the counts of the batch being prepared, starting one if none is. Marks nothing sent. |
-| `close_bulk_mail_batch` | `queues:write` | Done preparing: sets aside the oldest open mailed US requests (as many as envelopes, else packets, or a `count`) and returns the mailing list as a CSV file for a nonprofit mail shop. They stay open. |
+| `get_seed_batch_readiness` | `queues:read` | Open mail counts by tier, available counts, default batch size and duplicate requests with keeper IDs. |
+| `close_bulk_mail_batch` | `queues:write` | Done preparing: sets aside the oldest eligible mail requests (as many as envelopes, else packets, or a `count`) and returns the mailing list as a CSV file for a nonprofit mail shop. They stay open. |
 | `export_bulk_mail_addresses` | `queues:read` | A closed batch's mailing list again. |
 | `mark_bulk_mail_batch_sent` | `queues:write` | The batch went in the mail: marks each request in it done, as `mark_seed_request_done` would (packet count, cost, city-level map pin). Safe to repeat. |
 | `cancel_bulk_mail_batch` | `queues:write` | Drop a batch not yet marked sent; its requests go back to the open queue. |
@@ -294,12 +295,15 @@ batches (okra API `/admin/requests/bulk-mail`,
    (it starts one the first time). Totals are set, so saying the same total
    twice changes nothing; "more" adds.
 2. **Close.** *"I'm done with this batch."* `close_bulk_mail_batch` sets aside
-   the oldest open mailed **US** requests, as many as there are envelopes (else
+   the oldest eligible requests, as many as there are envelopes (else
    packets, or a count you give), and returns a mailing list to hand to a
    nonprofit mail shop (see below). Requests already in another batch,
-   in-person and waitlisted requests, and addresses outside the US are passed
-   over (nonprofit bulk mail is domestic only; `passedOver.outsideUs` counts
-   the ones left open to mail one by one). If there are fewer open requests
+   in-person and waitlisted requests, and later copies of the same household
+   are passed over. The first close fixes `tiers` for retries. Defaults are
+   `ready` (verified US) and `corrected` (US mismatch or uncertain with a
+   usable match). Explicitly include `risky` (failed or unusable matches),
+   `unchecked` or `international` as needed. International selection adds
+   Country to every CSV page and prevents recording USPS nonprofit terms. If there are fewer open requests
    than envelopes, `shortfall` says so. The requests are **still open**.
 3. **Sent.** *"Batch sent."* Only now does `mark_bulk_mail_batch_sent` mark each
    request in it done, through the same path as `mark_seed_request_done`:
