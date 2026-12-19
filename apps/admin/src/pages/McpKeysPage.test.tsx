@@ -26,7 +26,7 @@ vi.mock('../api', async (importOriginal) => {
 vi.mock('../auth/reauth', () => ({ signInAgain: vi.fn() }));
 
 const session = { accessToken: 'token', email: 'admin@example.com', displayName: 'Admin', isAdmin: true };
-const AREAS = ['store', 'workshops', 'content', 'queues', 'reports', 'expenses'] as McpKeyList['areas'];
+const AREAS = ['store', 'workshops', 'content', 'queues', 'reports', 'expenses', 'contributions'] as McpKeyList['areas'];
 const SERVER = 'https://api.example.org/mcp';
 const KEY = 'ogfmcp_0123456789abcdef.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
@@ -104,7 +104,7 @@ describe('AI assistant page', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     });
-    expect(createMcpKey).toHaveBeenCalledWith('token', { label: 'reader', scopes: ['store:read', 'reports:write', 'expenses:read'], days: 30 });
+    expect(createMcpKey).toHaveBeenCalledWith('token', { label: 'reader', scopes: ['store:read', 'reports:write', 'expenses:read', 'contributions:write'], days: 30 });
   });
 
   it('asks for a fresh sign-in instead of showing the form when the session is too old', async () => {
@@ -187,8 +187,8 @@ describe('AI assistant page', () => {
 
 describe('MCP setup helpers', () => {
   it('collapses uniform access to all:read / all:write and drops no-access areas', () => {
-    expect(scopesFor({ store: 'write', workshops: 'write', content: 'write', queues: 'write', reports: 'write', expenses: 'write' }, AREAS)).toEqual(['all:write']);
-    expect(scopesFor({ store: 'read', workshops: 'read', content: 'read', queues: 'read', reports: 'read', expenses: 'read' }, AREAS)).toEqual(['all:read']);
+    expect(scopesFor({ store: 'write', workshops: 'write', content: 'write', queues: 'write', reports: 'write', expenses: 'write', contributions: 'write' }, AREAS)).toEqual(['all:write']);
+    expect(scopesFor({ store: 'read', workshops: 'read', content: 'read', queues: 'read', reports: 'read', expenses: 'read', contributions: 'read' }, AREAS)).toEqual(['all:read']);
     expect(scopesFor({ store: 'write', queues: 'read' }, AREAS)).toEqual(['store:write', 'queues:read']);
     expect(scopesFor({}, AREAS)).toEqual([]);
   });

@@ -1,0 +1,13 @@
+$kind: http-request
+name: Invalid contribution range
+method: GET
+url: '{{baseUrl}}/admin/finance/in-kind?from=2026-02-01&to=2026-01-01'
+order: 3311
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Invalid contribution range", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error).to.be.a("string");
+      });

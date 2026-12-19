@@ -1,0 +1,20 @@
+$kind: http-request
+name: Reject invalid category
+method: PUT
+url: '{{baseUrl}}/admin/finance/in-kind'
+order: 3303
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"00000000-0000-0000-0000-000000000001","receivedDate":"2026-01-05","donorName":"Postman fixture donor","donorEmail":"donor@example.org","category":"cash","description":"Postman fixture compost","valueCents":24000,"valuationBasis":"Donor invoice"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reject invalid category", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error).to.include("category");
+      });

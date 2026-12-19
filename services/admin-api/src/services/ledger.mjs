@@ -9,7 +9,7 @@ export class LedgerError extends Error {
   }
 }
 
-function date(value) {
+export function date(value) {
   if (typeof value !== 'string' || !/^[1-9]\d{3}-\d\d-\d\d$/.test(value)
     || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) {
     throw new LedgerError('Enter a valid calendar date.');
@@ -17,7 +17,7 @@ function date(value) {
   return value;
 }
 
-function checkId(id) {
+export function checkId(id) {
   if (typeof id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) {
     throw new LedgerError('Invalid entry ID.');
   }

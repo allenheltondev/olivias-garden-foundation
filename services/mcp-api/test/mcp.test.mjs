@@ -60,8 +60,8 @@ describe('keys', () => {
     await mintKey(store, { label: 'writer', scopes: ['all:write', 'store:write'], operator: OPERATOR, now: new Date('2026-02-01T00:00:00Z') });
     const keys = await listKeys(store);
     assert.deepEqual(keys.map((k) => k.label), ['reader', 'writer']);
-    assert.deepEqual(keys[0].scopes, ['content:read', 'expenses:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
-    assert.equal(keys[1].scopes.length, 6);
+    assert.deepEqual(keys[0].scopes, ['content:read', 'contributions:read', 'expenses:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
+    assert.equal(keys[1].scopes.length, 7);
     assert.ok(!JSON.stringify(keys).includes('secretHash'));
   });
 
@@ -560,6 +560,81 @@ describe('the endpoint', () => {
     row.voidedAt = '2026-01-02';
     assert.equal((await call(writer, 'void_expense', args)).structuredContent.voided, true);
     assert.equal(fake.calls.length, 1);
+  });
+
+  it('gives in-kind contribution tools only to the contributions scope', async () => {
+    const reader = await mint(['contributions:read']);
+    assert.deepEqual(await toolNames(reader), ['list_in_kind_contributions', 'whoami']);
+    const writer = await mint(['contributions:write']);
+    const tools = (await rpc(writer, 'tools/list')).body.result.tools;
+    assert.deepEqual(tools.map(t => t.name).sort(), ['acknowledge_in_kind_contribution', 'list_in_kind_contributions',
+      'record_in_kind_contribution', 'void_in_kind_contribution', 'whoami']);
+    assert.equal(tools.find(t => t.name === 'void_in_kind_contribution').annotations.destructiveHint, true);
+    assert.equal(tools.find(t => t.name === 'record_in_kind_contribution').annotations.idempotentHint, true);
+    await call(reader, 'record_in_kind_contribution', { id: OPERATOR.sub });
+    assert.equal(fake.calls.length, 0);
+    assert.ok(!(await toolNames(await mint(['expenses:write']))).includes('list_in_kind_contributions'));
+  });
+
+  it('lists in-kind contributions with totals that never count voids', async () => {
+    const reader = await mint(['contributions:read']);
+    const range = { from: '2026-01-01', to: '2026-12-31' };
+    const goods = { id: 'a', category: 'goods', valueCents: 24000, acknowledgedOn: '2026-03-02', voidedAt: null };
+    const services = { id: 'b', category: 'services', valueCents: 50000, acknowledgedOn: null, voidedAt: null };
+    const voided = { id: 'c', category: 'goods', valueCents: 9000, acknowledgedOn: null, voidedAt: '2026-03-03' };
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ contributions: [goods, services, voided] }) });
+    const list = async args => (await call(reader, 'list_in_kind_contributions', args)).structuredContent;
+    assert.deepEqual(await list(range), {
+      contributions: [goods, services], totalCents: 74000,
+      byCategory: { goods: 24000, services: 50000, facilities: 0, other: 0 }
+    });
+    const [{ service, event }] = fake.calls;
+    assert.equal(service, 'admin');
+    assert.equal(event.path, '/admin/finance/in-kind');
+    assert.deepEqual(event.queryStringParameters, range);
+    assert.equal((await list({ ...range, status: 'all' })).totalCents, 74000);
+    assert.deepEqual((await list({ ...range, status: 'voided' })).contributions, [voided]);
+    assert.deepEqual((await list({ ...range, unacknowledged_only: true })).contributions, [services]);
+    const invalid = await call(reader, 'list_in_kind_contributions', { ...range, from: '2027-01-01' });
+    assert.equal(invalid.isError, true);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  it('records, acknowledges and voids in-kind contributions as the operator', async () => {
+    const writer = await mint(['contributions:write']);
+    const args = {
+      id: OPERATOR.sub, received_date: '2026-03-01', donor_name: ' Rio Farm Supply ', category: 'goods',
+      description: 'Twenty bags of compost', value_cents: 24000, valuation_basis: 'Donor invoice'
+    };
+    responder = (_service, event) => ({ statusCode: 200, body: JSON.stringify({ id: JSON.parse(event.body).id }) });
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual((await call(writer, 'record_in_kind_contribution', args)).structuredContent, { id: args.id });
+      const [{ event }] = fake.calls;
+      assert.equal(event.httpMethod, 'PUT');
+      assert.equal(event.path, '/admin/finance/in-kind');
+      assert.equal(event.requestContext.authorizer.userId, OPERATOR.sub);
+      assert.deepEqual(JSON.parse(event.body), {
+        id: args.id, receivedDate: '2026-03-01', donorName: 'Rio Farm Supply', donorEmail: null, category: 'goods',
+        description: 'Twenty bags of compost', valueCents: 24000, valuationBasis: 'Donor invoice'
+      });
+    }
+    await call(writer, 'record_in_kind_contribution', { ...args, donor_email: 'rio@example.org' });
+    assert.equal(JSON.parse(fake.calls[0].event.body).donorEmail, 'rio@example.org');
+    for (const change of [{ value_cents: 0 }, { value_cents: 1.5 }, { received_date: '2026-02-29' }, { id: 'nope' },
+      { donor_name: ' ' }, { category: 'cash' }, { valuation_basis: '' }, { donor_email: 'nope' }, { extra: true }]) {
+      await call(writer, 'record_in_kind_contribution', { ...args, ...change });
+      assert.equal(fake.calls.length, 0);
+    }
+    responder = () => ({ statusCode: 409, body: '{"message":"Contribution ID already used."}' });
+    const conflict = await call(writer, 'record_in_kind_contribution', args);
+    assert.match(conflict.content[0].text, /409.*already used/);
+
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ id: args.id, acknowledgedOn: '2026-03-04' }) });
+    await call(writer, 'acknowledge_in_kind_contribution', { id: args.id, acknowledged_on: '2026-03-04' });
+    assert.deepEqual(JSON.parse(fake.calls[0].event.body), { id: args.id, action: 'acknowledge', acknowledgedOn: '2026-03-04' });
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ id: args.id, voided: true }) });
+    assert.equal((await call(writer, 'void_in_kind_contribution', { id: args.id })).structuredContent.voided, true);
+    assert.deepEqual(JSON.parse(fake.calls[0].event.body), { id: args.id, action: 'void' });
   });
 
   it('lists pending bees by default and restricts cutting to writers', async () => {

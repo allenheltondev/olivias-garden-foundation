@@ -24,7 +24,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
  * Areas group the tools. `<area>:write` reaches every tool in an area;
  * `<area>:read` reaches only the tools annotated readOnlyHint.
  */
-export const AREAS = ['store', 'workshops', 'content', 'queues', 'reports', 'expenses'];
+export const AREAS = ['store', 'workshops', 'content', 'queues', 'reports', 'expenses', 'contributions'];
 export const SCOPES = AREAS.flatMap((area) => [`${area}:read`, `${area}:write`]);
 
 export const KEY_PREFIX = 'ogfmcp_';

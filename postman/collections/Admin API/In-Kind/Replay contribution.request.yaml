@@ -1,0 +1,24 @@
+$kind: http-request
+name: Replay contribution
+method: PUT
+url: '{{baseUrl}}/admin/finance/in-kind'
+order: 3301
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"5b0d6f4e-2c1a-4f7e-9a3b-8d2e6c1f0a47","receivedDate":"2026-01-05","donorName":"Postman fixture donor","donorEmail":"donor@example.org","category":"goods","description":"Postman fixture compost","valueCents":24000,"valuationBasis":"Donor invoice"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Replay contribution", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().id).to.eql("5b0d6f4e-2c1a-4f7e-9a3b-8d2e6c1f0a47");
+      });

@@ -1,0 +1,19 @@
+$kind: http-request
+name: List contributions
+method: GET
+url: '{{baseUrl}}/admin/finance/in-kind?from=2026-01-01&to=2026-01-31'
+order: 3304
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("List contributions", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.contributions).to.be.an("array");
+          if (pm.variables.get("financeTestDatabase") === "true") {
+              const rows = body.contributions.filter(c => c.id === "5b0d6f4e-2c1a-4f7e-9a3b-8d2e6c1f0a47");
+              pm.expect(rows).to.have.length(1);
+              pm.expect(rows[0]).to.include({receivedDate:"2026-01-05", category:"goods", valueCents:24000, valuationBasis:"Donor invoice"});
+          }
+      });
