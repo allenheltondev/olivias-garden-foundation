@@ -1,0 +1,20 @@
+$kind: http-request
+name: Reject future acknowledgment
+method: PUT
+url: '{{baseUrl}}/admin/finance/in-kind'
+order: 3312
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"5b0d6f4e-2c1a-4f7e-9a3b-8d2e6c1f0a47","action":"acknowledge","acknowledgedOn":"2999-01-01"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reject future acknowledgment", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error).to.include("future");
+      });

@@ -5,6 +5,7 @@ import { getFinanceRevenue, getPayItForwardReport, type FinanceRevenueResponse, 
 import { FinancePage, formatBucketLabel } from './FinancePage';
 vi.mock('../api', () => ({
   listEntries: vi.fn(() => new Promise(() => {})),
+  listContributions: vi.fn(() => new Promise(() => {})),
   getFinanceRevenue: vi.fn(),
   getPayItForwardReport: vi.fn(),
   getSponsorshipReport: vi.fn(() => new Promise(() => {})),

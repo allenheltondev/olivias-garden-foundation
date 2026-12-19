@@ -108,7 +108,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src/handlers/mcp.handler
-      Description: Operator MCP server (store, workshops, content, queues, reports, expenses)
+      Description: Operator MCP server (store, workshops, content, queues, reports, expenses and in-kind gifts)
       MemorySize: 512
       # API Gateway waits 29s at most; each service call is one of the services' own (10s) requests.
       Timeout: 29

@@ -45,6 +45,10 @@ scripts:
           pm.expect(names).to.not.include("record_expense");
           pm.expect(names).to.not.include("attach_expense_receipt");
           pm.expect(names).to.not.include("void_expense");
+          pm.expect(names).to.include("list_in_kind_contributions");
+          pm.expect(names).to.not.include("record_in_kind_contribution");
+          pm.expect(names).to.not.include("acknowledge_in_kind_contribution");
+          pm.expect(names).to.not.include("void_in_kind_contribution");
           pm.expect(names).to.not.include("create_store_product");
           pm.expect(names).to.not.include("mark_seed_request_done");
       });

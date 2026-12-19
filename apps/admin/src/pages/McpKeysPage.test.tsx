@@ -99,7 +99,7 @@ describe('AI assistant page', () => {
     for (const area of ['Workshops and sign-ups', 'Impact numbers and testimonials', 'Seed requests, okra photos, API access']) {
       fireEvent.change(screen.getByLabelText(area), { target: { value: 'none' } });
     }
-    fireEvent.change(screen.getByLabelText('Expenses and receipts'), { target: { value: 'read' } });
+    fireEvent.change(screen.getByLabelText('Expenses, receipts and in-kind gifts'), { target: { value: 'read' } });
     fireEvent.change(screen.getByLabelText('Expires after'), { target: { value: '30' } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create key' }));

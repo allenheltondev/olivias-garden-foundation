@@ -296,6 +296,14 @@ export interface StoreOrder {
   paidAt: string | null;
 }
 
+/** A response the admin API refused, with its HTTP status (0 never happens: network errors throw TypeError). */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function requestJson<T>(url: string, accessToken: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -314,7 +322,7 @@ async function requestJson<T>(url: string, accessToken: string, init?: RequestIn
     } catch {
       // noop
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   if (response.status === 204) {
@@ -1468,6 +1476,46 @@ export function attachReceipt(token: string, id: string, receipt: string) {
 
 export function voidEntry(token: string, id: string) {
   return requestJson<{ id: string; voided: true }>(entriesUrl(), token, {
+    method: 'PUT', body: JSON.stringify({ id, action: 'void' }),
+  });
+}
+
+export type InKindCategory = 'goods' | 'services' | 'facilities' | 'other';
+
+export interface InKindContribution {
+  id: string;
+  receivedDate: string;
+  donorName: string;
+  donorEmail?: string | null;
+  category: InKindCategory;
+  description: string;
+  valueCents: number;
+  valuationBasis: string;
+  acknowledgedOn?: string | null;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+}
+
+export type InKindDraft = Omit<InKindContribution, 'acknowledgedOn' | 'voidedAt' | 'voidedBy'>;
+
+const inKindUrl = () => getAdminApiBaseUrl() + '/admin/finance/in-kind';
+
+export function listContributions(token: string, from: string, to: string) {
+  return requestJson<{ contributions: InKindContribution[] }>(inKindUrl() + '?' + new URLSearchParams({ from, to }), token);
+}
+
+export function saveContribution(token: string, contribution: InKindDraft) {
+  return requestJson<{ id: string }>(inKindUrl(), token, { method: 'PUT', body: JSON.stringify(contribution) });
+}
+
+export function acknowledgeContribution(token: string, id: string, acknowledgedOn: string) {
+  return requestJson<{ id: string; acknowledgedOn: string }>(inKindUrl(), token, {
+    method: 'PUT', body: JSON.stringify({ id, action: 'acknowledge', acknowledgedOn }),
+  });
+}
+
+export function voidContribution(token: string, id: string) {
+  return requestJson<{ id: string; voided: true }>(inKindUrl(), token, {
     method: 'PUT', body: JSON.stringify({ id, action: 'void' }),
   });
 }

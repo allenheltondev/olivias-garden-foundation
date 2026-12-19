@@ -21,6 +21,7 @@ import {
 } from '../services/store-images.mjs';
 import { listActivity } from '../services/activity.mjs';
 import { LedgerError, readEntries, saveEntry } from '../services/ledger.mjs';
+import { readContributions, saveContribution } from '../services/in-kind.mjs';
 import { getRevenueSummary } from '../services/finance.mjs';
 import {
   getNewsletterOverview,
@@ -346,6 +347,29 @@ async function ledgerRoute({ event }) {
 
 app.get('/admin/finance/entries', ledgerRoute);
 app.put('/admin/finance/entries', ledgerRoute);
+
+async function inKindRoute({ event }) {
+  const correlationId = getCorrelationId(event);
+  const method = event.requestContext?.http?.method ?? event.httpMethod;
+  logRouteHit(method + ' /admin/finance/in-kind', event);
+  try {
+    const result = method === 'PUT'
+      ? await saveContribution(event, parseJsonBody(event))
+      : await readContributions(event);
+    const response = jsonResponse(200, result, correlationId);
+    response.headers['cache-control'] = 'private, no-store';
+    return response;
+  } catch (error) {
+    if (error instanceof LedgerError) return errorResponse(error.status, error.message, correlationId);
+    const response = mapApiError(error, correlationId);
+    if (response.statusCode !== 500) return response;
+    logger.error('In-kind contribution request failed', { correlationId, method, errorName: error.name });
+    return errorResponse(500, 'Unable to access in-kind contributions.', correlationId);
+  }
+}
+
+app.get('/admin/finance/in-kind', inKindRoute);
+app.put('/admin/finance/in-kind', inKindRoute);
 app.get('/admin/finance/revenue', async ({ event }) => {
   const correlationId = getCorrelationId(event);
   logRouteHit('GET /admin/finance/revenue', event);

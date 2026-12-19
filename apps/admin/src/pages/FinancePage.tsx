@@ -14,6 +14,7 @@ import { getFinanceRevenue, type FinanceBucket, type FinanceRevenueResponse } fr
 import type { AdminSession } from '../auth/session';
 import { accountingRange } from './accounting-range';
 import { Ledger } from './Ledger';
+import { InKindContributions } from './InKindContributions';
 import { PayItForwardReport } from './PayItForwardReport';
 import { SponsorshipReport } from './SponsorshipReport';
 import { SeedFulfillmentReport } from './SeedFulfillmentReport';
@@ -168,6 +169,7 @@ export function FinancePage({ session }: FinancePageProps) {
       </div>
 
       <Ledger token={session.accessToken} from={first} to={last} revenue={data?.totals.totalCents} />
+      <InKindContributions token={session.accessToken} from={first} to={last} />
       <h2>Donations and merchandise</h2>
       {error ? <FormFeedback tone="error">{error}</FormFeedback> : null}
 

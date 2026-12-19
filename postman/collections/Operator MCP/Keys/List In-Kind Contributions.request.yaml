@@ -1,0 +1,51 @@
+$kind: http-request
+name: List In-Kind Contributions
+description: |-
+  Check in-kind contribution listing with the temporary read-only key.
+method: POST
+url: '{{mcpUrl}}'
+order: 3078
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Accept
+    value: 'application/json, text/event-stream'
+  - key: MCP-Protocol-Version
+    value: '{{protocolVersion}}'
+  - key: Mcp-Method
+    value: tools/call
+  - key: Mcp-Name
+    value: list_in_kind_contributions
+  - key: Authorization
+    value: 'Bearer {{mintedMcpKey}}'
+body:
+  type: json
+  content: |-
+    {"jsonrpc": "2.0", "id": 32, "method": "tools/call", "params": {"name": "list_in_kind_contributions", "arguments": {"from":"2000-01-02","to":"2000-01-02"}, "_meta": {"io.modelcontextprotocol/protocolVersion": "{{protocolVersion}}", "io.modelcontextprotocol/clientCapabilities": {}}}}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("adminAccessToken") || !pm.variables.get("mintedMcpKey")) {
+          if (String(pm.variables.get("requireAdminFlow")) === "true") {
+              throw new Error("The minted key is missing: Mint Key did not succeed.");
+          }
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("List In-Kind Contributions", function () {
+          const result = pm.response.json().result;
+          pm.expect(result.isError).to.not.eql(true);
+          pm.expect(result.structuredContent.contributions).to.be.an("array");
+          pm.expect(result.structuredContent.totalCents).to.be.a("number");
+          pm.expect(result.structuredContent.byCategory).to.have.all.keys("goods", "services", "facilities", "other");
+          for (const row of result.structuredContent.contributions) {
+              pm.expect(row.voidedAt).to.eql(null);
+          }
+      });

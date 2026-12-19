@@ -16,6 +16,7 @@ import { READ, WRITE, ToolError, guarded, uuid } from '../shared.mjs';
 import { wantsMapPin } from '../seed-pins.mjs';
 import { reviewSeedRequests } from '../seed-review.mjs';
 import { ACTIVE_BULK_MAIL_STATUSES } from './bulk-mail.mjs';
+import { pendingAcknowledgments } from './in-kind.mjs';
 
 const mapLocation = z.object({
   lat: z.number().min(-90).max(90),
@@ -132,9 +133,10 @@ function pinOutcome(request, mapPin, located) {
   };
 }
 
-export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
+export function registerQueueTools(r, { backends, logger, locateSeedPin, scopes = [] }) {
   const okra = { backends, services: ['okra'] };
   const grn = { backends, services: ['grn'] };
+  const seesFinance = scopes.includes('expenses:read') || scopes.includes('expenses:write');
 
   const beeStatus = z.enum(['pending', 'cut']);
   r.register(
@@ -172,7 +174,8 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
     {
       title: "What's pending",
       description:
-        'What needs the operator: pending donor bees, open seed requests, bulk mail batches in progress, okra photos awaiting review, API access requests awaiting a decision. ' +
+        'What needs the operator: pending donor bees, open seed requests, bulk mail batches in progress, okra photos awaiting review, API access requests awaiting a decision, ' +
+        'and, for a key with expenses access, in-kind donors of $250 or more still owed a written acknowledgment (mark with acknowledge_in_kind_contribution). ' +
         'Counts plus the oldest few of each (the ones waiting longest). A service that cannot answer is reported, not fatal.',
       inputSchema: z.object({ preview: z.number().int().min(0).max(20).default(5).describe('Items of each kind to include.') }),
       annotations: READ
@@ -214,6 +217,10 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin }) {
         api_access_requests: backends.has('grn')
           ? backends.request('grn', { path: '/admin/api-access-requests', query: { status: 'pending' } })
             .then((o) => ({ pending: o.total ?? o.items?.length ?? 0, oldest: take(o.items) }))
+          : null,
+        // Donor names and emails are finance data: only for keys that may read the ledger.
+        in_kind_acknowledgments: backends.has('admin') && seesFinance
+          ? pendingAcknowledgments(backends, { preview })
           : null
       };
       const entries = Object.entries(checks).filter(([, p]) => p);

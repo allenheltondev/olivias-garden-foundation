@@ -5,7 +5,8 @@ server for the **site operator**: point an AI agent (Claude Code, Claude Desktop
 any MCP client) at it and run the back office in conversation — add or change
 store products and workshops, mark seed requests done, review okra photos and
 API access requests, edit the site's impact numbers, testimonials and site-wide
-announcement, manage expenses and receipts, and read activity and revenue.
+announcement, manage expenses and receipts, track in-kind contributions, and read
+activity and revenue.
 
 It is modeled on kids-and-dragons' MCP server (`packages/server/src/mcp/` there):
 spec revision **2026-07-28** over Streamable HTTP, served statelessly by
@@ -149,7 +150,7 @@ the same way.
 ## Scopes
 
 A key is granted per area: `store`, `workshops`, `content`, `queues`, `reports`,
-and `expenses`, each `:read` or `:write` (`all:read` / `all:write` grant every area). With
+and `expenses` (which also covers in-kind gifts), each `:read` or `:write` (`all:read` / `all:write` grant every area). With
 `<area>:write` a key gets every tool in that area; with `<area>:read` only the
 tools annotated `readOnlyHint`. A tool a key may not use is never registered: it
 is absent from `tools/list`, and calling it is an unknown-tool error.
@@ -176,7 +177,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `set_site_announcement` | `content:write` | Turn it on or off and set its message (at most 280 characters) and optional link (a site path or https). Replaces the whole announcement; turning it off keeps the message. |
 | `list_donor_bees` | `queues:read` | List pending (default) or cut acrylic bee signs, oldest first. |
 | `set_donor_bee_status` | `queues:write` | Set a sign's status to `cut` or `pending` by ID. |
-| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. |
+| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. With `expenses:read` or `expenses:write` too, also in-kind donors of $250 or more still owed a written acknowledgment. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
 | `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
 | `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). Optional `actual_cost_cents` records what mailing it really cost. |
@@ -197,6 +198,10 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `record_expense` | `expenses:write` | Save a purchase with an optional receipt. |
 | `attach_expense_receipt` | `expenses:write` | Add a missing PDF or image to an active expense by ID. |
 | `void_expense` | `expenses:write` | Void an expense while keeping its history and receipt. |
+| `list_in_kind_contributions` | `expenses:read` | In-kind gifts received between two inclusive dates, with active totals in cents overall and by category; `unacknowledged_only` lists donors still owed a written acknowledgment. |
+| `record_in_kind_contribution` | `expenses:write` | Save donated goods, services or use of facilities at fair market value, with how the value was determined. |
+| `acknowledge_in_kind_contribution` | `expenses:write` | Record the date the donor was sent a written acknowledgment (once per contribution). |
+| `void_in_kind_contribution` | `expenses:write` | Void a contribution while keeping its history. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
 | `get_sponsorship_report` | `reports:read` | Seed program sponsorships (#456) apart from request-associated and ordinary gifts, so nothing is counted twice: settled gross, refunds, fees (estimated ones labelled), net, counts by status, pending delayed gifts, individual vs organization, anonymous and recognition-consent counts, backend checkout completion, and estimated funded packet equivalents at the current packet cost (an estimate, not people or families helped). Sponsorship is a reporting category, not a restricted fund. Aggregates only. |
@@ -208,7 +213,7 @@ Writes that the services make idempotent (store products) take an optional
 
 ### Expenses and receipts
 
-In the admin app, create a key with **Expenses and receipts** set to read or
+In the admin app, create a key with **Expenses, receipts and in-kind gifts** set to read or
 write. Existing keys keep the scopes they had at creation, including keys
 originally minted with `all:write`. Check `whoami` for `expenses:read` or
 `expenses:write`. Reports access alone does not grant access to receipts.
@@ -247,6 +252,42 @@ Voids are permanent. Verify the void before recording a replacement with a
 fresh UUID. Set `receipt_from_id` to the original ID to reuse its receipt,
 or provide a new `receipt`. These are separate writes. If the replacement
 fails, retry that step with the replacement UUID.
+
+### In-kind contributions
+
+In-kind contributions are non-cash gifts: **goods** (items), **services**
+(donated professional work), **facilities** (use of space or equipment) or
+**other**. Cash and card donations are not recorded here; they come from the
+payment systems. The tools belong to the `expenses` area (**Expenses, receipts
+and in-kind gifts** in the admin app), so any key with `expenses:read` can list
+them and `expenses:write` can record, acknowledge and void them. In the admin
+app they are on the **Finance** page, under the manual ledger.
+
+For example, “Rio Farm Supply donated twenty bags of compost on March 1, worth
+$240 by their invoice” uses `record_in_kind_contribution`:
+
+```json
+{"id":"5b0d6f4e-2c1a-4f7e-9a3b-8d2e6c1f0a47","received_date":"2026-03-01","donor_name":"Rio Farm Supply","donor_email":"orders@example.org","category":"goods","description":"Twenty bags of compost","value_cents":24000,"valuation_basis":"Donor invoice"}
+```
+
+Value is fair market value in cents; `valuation_basis` records how it was
+determined (invoice, retail price, comparable hourly rate), which an auditor or
+Form 990 Schedule M preparer will ask for. Like expenses, a contribution is
+immutable: retry with the same UUID and identical fields, and correct one by
+voiding it with `void_in_kind_contribution` and recording a new UUID.
+
+Donors of $250 or more need a written acknowledgment for their own taxes. Use
+`list_in_kind_contributions` with `unacknowledged_only: true` to find who is
+still owed one, and `acknowledge_in_kind_contribution` with the date it was
+sent. `whats_pending` also lists them under `in_kind_acknowledgments` (count,
+oldest first, plus how many smaller gifts are unacknowledged), looking back to
+January 1 of last year so last year's gifts stay visible through tax season.
+That section appears only for keys that also have expenses access, because it
+carries donor names and emails. The date is set once; repeating it succeeds, a different date is a 409.
+
+The admin API endpoint is `GET /admin/finance/in-kind?from=&to=` (returns
+`{ contributions }`) and `PUT /admin/finance/in-kind` with a contribution, or
+`{ id, action: "acknowledge", acknowledgedOn }`, or `{ id, action: "void" }`.
 
 ### Seed request pins
 
@@ -424,7 +465,7 @@ key and `queues:read`. Lists of products and workshops return compact rows.
 
 ## Deploying
 
-Apply admin-api migration `0041_expense_receipts.sql` before deploying the updated admin API, then deploy the admin app and MCP server.
+Apply admin-api migrations `0041_expense_receipts.sql` and `0042_in_kind_contributions.sql` before deploying the updated admin API, then deploy the admin app and MCP server.
 
 `services/mcp-api/scripts/deploy.sh` reads the four function ARNs from their
 stacks' outputs and deploys `ogf-mcp-<env>`, so it runs after them: the

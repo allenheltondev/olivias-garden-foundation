@@ -19,18 +19,22 @@ import { registerContentTools } from './tools/content.mjs';
 import { registerQueueTools } from './tools/queues.mjs';
 import { registerBulkMailTools } from './tools/bulk-mail.mjs';
 import { registerExpenseTools } from './tools/expenses.mjs';
+import { registerInKindTools } from './tools/in-kind.mjs';
 import { registerReportTools } from './tools/reports.mjs';
 
 export const SERVER_INFO = { name: 'olivias-garden-operator', version: '1.0.0' };
 
 const INSTRUCTIONS =
   "Operate Olivia's Garden Foundation's sites as the site operator. " +
-  'Start with whats_pending for what needs attention (donor bees to laser cut, seed requests to send, okra photos to review, API access requests). ' +
+  'Start with whats_pending for what needs attention (donor bees to laser cut, seed requests to send, okra photos to review, API access requests, ' +
+  'and with expenses access, in-kind donors owed an acknowledgment). ' +
   'Store tools manage store products and list orders; workshop tools manage workshops and their signups; ' +
   'content tools edit the impact metrics and testimonials on the site; queue tools mark seed requests done and review submissions; ' +
   'bulk mail tools track a batch of seed mailings (packets and envelopes ready), then close it to export the oldest ' +
   'requests\' addresses, and mark it sent only when the operator says it went in the mail. ' +
   'Expense tools list spending, show receipts, record and void expenses. Correct a confirmed void with a new entry ID. ' +
+  'They also track in-kind gifts (donated goods, services, use of facilities) at fair market value, ' +
+  'and which donors have been sent a written acknowledgment. ' +
   'Report tools read activity, revenue and dashboard stats. Every change is made as the key\'s operator and recorded in the ' +
   'owning service exactly as an admin-app change would be. Prices are in cents. whoami says what this key may do.';
 
@@ -59,7 +63,9 @@ export function buildServer(key, deps) {
     backends: deps.backends,
     logger: deps.logger ?? console,
     // Shared across requests: made once by the endpoint (handler.mjs).
-    locateSeedPin: deps.locateSeedPin
+    locateSeedPin: deps.locateSeedPin,
+    // Lets a tool in one area include data from another only when the key may see it.
+    scopes: key.scopes
   };
   registerStoreTools(scoped(server, 'store', key.scopes), ctx);
   registerWorkshopTools(scoped(server, 'workshops', key.scopes), ctx);
@@ -67,6 +73,8 @@ export function buildServer(key, deps) {
   registerQueueTools(scoped(server, 'queues', key.scopes), ctx);
   registerBulkMailTools(scoped(server, 'queues', key.scopes), ctx);
   registerExpenseTools(scoped(server, 'expenses', key.scopes), ctx);
+  // In-kind gifts are part of the finance ledger, so they share its scope.
+  registerInKindTools(scoped(server, 'expenses', key.scopes), ctx);
   registerReportTools(scoped(server, 'reports', key.scopes), ctx);
   return server;
 }
