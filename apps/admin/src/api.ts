@@ -1457,7 +1457,13 @@ export function saveEntry(token: string, entry: Omit<FinanceEntry, 'hasReceipt' 
 }
 
 export function getReceipt(token: string, receiptId: string) {
-  return requestJson<{ receipt: string }>(entriesUrl() + '?' + new URLSearchParams({ receiptId }), token);
+  return requestJson<{ receipt: string; mimeType?: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp' }>(entriesUrl() + '?' + new URLSearchParams({ receiptId }), token);
+}
+
+export function attachReceipt(token: string, id: string, receipt: string) {
+  return requestJson<{ id: string; hasReceipt: true }>(entriesUrl(), token, {
+    method: 'PUT', body: JSON.stringify({ id, action: 'attach_receipt', receipt }),
+  });
 }
 
 export function voidEntry(token: string, id: string) {

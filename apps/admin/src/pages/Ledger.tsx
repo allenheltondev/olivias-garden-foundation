@@ -1,10 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Card } from '@olivias/ui';
-import { getReceipt, listEntries, saveEntry, voidEntry, type FinanceEntry } from '../api';
+import { attachReceipt, getReceipt, listEntries, saveEntry, voidEntry, type FinanceEntry } from '../api';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-async function resizeReceipt(file: File) {
+const receiptTypes = 'application/pdf,image/jpeg,image/png,image/webp';
+
+async function encodeReceipt(file: File) {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    if (file.size > 2097152) throw new Error('Choose a PDF no larger than 2 MiB.');
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = () => reject(new Error('Could not read this PDF.'));
+      reader.readAsDataURL(file);
+    });
+  }
   if (file.size > 20000000) throw new Error('Choose an image under 20 MB.');
   const image = await createImageBitmap(file).catch(() => {
     throw new Error('Unable to read this image. Try a JPEG or PNG.');
@@ -33,7 +44,8 @@ function Receipt({ token, id }: { token: string; id: string }) {
     setBusy(true);
     setFailed(false);
     try {
-      setSrc('data:image/jpeg;base64,' + (await getReceipt(token, id)).receipt);
+      const { receipt, mimeType = 'image/jpeg' } = await getReceipt(token, id);
+      setSrc(`data:${mimeType};base64,${receipt}`);
     } catch {
       setFailed(true);
     } finally {
@@ -45,7 +57,9 @@ function Receipt({ token, id }: { token: string; id: string }) {
       {busy ? 'Opening…' : src ? 'Hide receipt' : 'View receipt'}
     </Button>
     {failed && <span role="alert">Could not load receipt. Try again.</span>}
-    {src && <img src={src} alt="Expense receipt" />}
+    {src && (src.startsWith('data:application/pdf;')
+      ? <a href={src} download={`receipt-${id}.pdf`}>Download PDF receipt</a>
+      : <img src={src} alt="Expense receipt" />)}
   </>;
 }
 
@@ -61,7 +75,7 @@ export function Ledger({ token, from, to, revenue }: Props) {
   const [committed, setCommitted] = useState<FinanceEntry>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [voidError, setVoidError] = useState('');
+  const [entryError, setEntryError] = useState('');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -83,17 +97,33 @@ export function Ledger({ token, from, to, revenue }: Props) {
     setNotice('');
   }
 
+  async function upload(row: FinanceEntry, file: File) {
+    setSaving(true);
+    setNotice('');
+    setEntryError('');
+    try {
+      if (!navigator.onLine) throw new Error('Offline. Reconnect and try again.');
+      await attachReceipt(token, row.id, await encodeReceipt(file));
+      setNotice(`Receipt attached to ${row.description}.`);
+      setRefresh(value => value + 1);
+    } catch (err) {
+      setEntryError(err instanceof Error ? err.message : 'Could not attach receipt. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function cancelEntry(row: FinanceEntry) {
     if (!window.confirm('Void ' + row.description + ' (' + usd.format(row.amountCents / 100)
       + ')? The original and any receipt will remain in the history. Enter a replacement separately.')) return;
     setSaving(true);
     setNotice('');
-    setVoidError('');
+    setEntryError('');
     try {
       await voidEntry(token, row.id);
       setNotice('Entry voided. You can now enter a replacement.');
     } catch {
-      setVoidError('Could not confirm the void. Check the history before entering a replacement.');
+      setEntryError('Could not confirm the void. Check the history before entering a replacement.');
     } finally {
       setRefresh(value => value + 1);
       setSaving(false);
@@ -129,7 +159,7 @@ export function Ledger({ token, from, to, revenue }: Props) {
       if (!navigator.onLine) throw new Error('Offline. Reconnect and save again.');
       if (!attempt) {
         const file = fields.get('receipt');
-        const receipt = file instanceof File && file.size ? await resizeReceipt(file) : undefined;
+        const receipt = file instanceof File && file.size ? await encodeReceipt(file) : undefined;
         attempt = {
           id, kind, receipt, entryDate: String(fields.get('date')),
           description: String(fields.get('description')).trim(),
@@ -175,7 +205,7 @@ export function Ledger({ token, from, to, revenue }: Props) {
         <label>Date<input disabled={saving || !!pending} name="date" type="date" required min={from} max={to} defaultValue={to} /></label>
         <label>Amount (USD)<input disabled={saving || !!pending} name="amount" type="number" inputMode="decimal" min="0.01" max="21474836.47" step="0.01" required /></label>
         <label>Description<input disabled={saving || !!pending} name="description" required maxLength={200} /></label>
-        {kind === 'expense' && <label>Receipt (optional)<input disabled={saving || !!pending} name="receipt" type="file" accept="image/jpeg,image/png,image/webp" /></label>}
+        {kind === 'expense' && <label>Receipt (optional PDF or image)<input disabled={saving || !!pending} name="receipt" type="file" accept={receiptTypes} /></label>}
         <Button type="submit" disabled={saving || !!committed}>{saving ? 'Saving…' : 'Save entry'}</Button>
         {pending && <Button type="button" variant="secondary" disabled={saving} onClick={discard}>Discard draft and start new</Button>}
       </form>
@@ -183,7 +213,7 @@ export function Ledger({ token, from, to, revenue }: Props) {
         : pending && <p>Save unconfirmed. Retrying sends the original details and receipt with the same ID.</p>}
       {notice && <p role="status">{notice}</p>}
       {error && !committed && <p role="alert">{error}</p>}
-      {voidError && <p role="alert">{voidError}</p>}
+      {entryError && <p role="alert">{entryError}</p>}
       {failed ? <p role="alert">Unable to load entries. <Button onClick={() => setRefresh(n => n + 1)}>Retry</Button></p>
         : !entries ? <p role="status">Loading entries…</p>
         : !entries.length ? <p>No manual entries in this range.</p>
@@ -194,6 +224,16 @@ export function Ledger({ token, from, to, revenue }: Props) {
           {row.voidedAt
             ? <span>Voided {new Date(row.voidedAt).toLocaleString()} by {row.voidedBy} · Excluded from totals</span>
             : <Button size="sm" variant="secondary" disabled={saving} onClick={() => cancelEntry(row)}>Void entry</Button>}
+          {!row.hasReceipt && row.kind === 'expense' && !row.voidedAt &&
+            <label>Attach receipt
+              <input type="file" accept={receiptTypes} disabled={saving}
+                aria-label={`Attach receipt to ${row.description}`}
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void upload(row, file);
+                }} />
+            </label>}
           {row.hasReceipt && <Receipt token={token} id={row.id} />}
         </li>)}</ul>}
     </Card>

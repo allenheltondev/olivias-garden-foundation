@@ -37,3 +37,30 @@ for (const userId of ['first', 'second']) {
   assert.deepEqual(await saveEntry(admin, cancel, voidQuery), { id: entry.id, voided: true });
 }
 assert.deepEqual(audit, [[entry.id, 'first']]);
+
+const pdf = Buffer.from('%PDF-1.7\n%%EOF');
+const attachment = { id: entry.id, action: 'attach_receipt', receipt: pdf.toString('base64') };
+await assert.rejects(saveEntry(denied, attachment), /Forbidden/);
+await assert.rejects(saveEntry(event, attachment, none), { status: 404 });
+for (const receipt of ['bad', Buffer.from('%PDF-1.7').toString('base64'), 'A'.repeat(2796205)]) {
+  await assert.rejects(saveEntry(event, { ...attachment, receipt }, none), { status: 400 });
+}
+const attached = { id: entry.id, hasReceipt: true };
+assert.deepEqual(await saveEntry(event, attachment, async (_, params) => {
+  assert.deepEqual(params, [entry.id, pdf, 'a']);
+  return { rows: [{ entry_id: entry.id }] };
+}), attached);
+const replay = matches => async sql => sql.includes('insert') ? none() : { rows: [{ matches }] };
+assert.deepEqual(await saveEntry(event, attachment, replay(true)), attached);
+await assert.rejects(saveEntry(event, attachment, replay(false)), { status: 409 });
+for (const [mimeType, file] of [
+  ['application/pdf', pdf],
+  ['image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')],
+  ['image/webp', Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64')]
+]) {
+  const receipt = file.toString('base64');
+  await saveEntry(event, { ...entry, receipt }, async () => ({ rows: [{ id: entry.id }] }));
+  const result = await readEntries({ ...event, queryStringParameters: { receiptId: entry.id } },
+    async () => ({ rows: [{ receipt: file }] }));
+  assert.deepEqual(result, { receipt, mimeType });
+}

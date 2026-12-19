@@ -193,8 +193,9 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `review_okra_submission` | `queues:write` | Approve onto the map, or deny with a reason. |
 | `decide_api_access_request` | `queues:write` | Approve or deny Good Roots Network API access. |
 | `list_expenses` | `expenses:read` | List expenses between two inclusive dates, with the active total in cents. |
-| `get_expense_receipt` | `expenses:read` | Return a JPEG as MCP image content, including for voided expenses. |
+| `get_expense_receipt` | `expenses:read` | Return an image or embedded PDF, including for voided expenses. |
 | `record_expense` | `expenses:write` | Save a purchase with an optional receipt. |
+| `attach_expense_receipt` | `expenses:write` | Add a missing PDF or image to an active expense by ID. |
 | `void_expense` | `expenses:write` | Void an expense while keeping its history and receipt. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
@@ -225,9 +226,18 @@ original date with `list_expenses` before entering anything else. Use
 `from` and `to` as YYYY-MM-DD and `status` as `active` (default), `voided`
 or `all`. The list excludes income and its total excludes voided entries.
 
-Pass an optional `receipt` as raw base64 JPEG up to 2 MiB decoded. The list
-shows `hasReceipt`. Only fetch a receipt by ID when needed, since the image
-enters the client's conversation.
+Use `record_expense` with an optional `receipt`, or look up an active expense
+with `hasReceipt: false` and call `attach_expense_receipt` with its `id` and
+`receipt`. Send the raw base64 of a PDF, JPEG, PNG or WebP file up to 2 MiB
+decoded, without a data URL prefix. The client must supply the file contents.
+The server cannot read paths on your device. The admin ledger also offers
+a file picker and resizes uploaded images to JPEG.
+
+Each expense has one receipt. Retrying an attachment with identical bytes
+succeeds. A different file cannot overwrite it. Only fetch a receipt by ID
+when needed, since its contents enter the conversation. Images return as MCP
+image content and PDFs as embedded binary resources. Clients without PDF
+support can use the admin ledger's download link.
 
 To correct an amount, date, description or receipt, confirm the original ID
 and accounting date, then call `void_expense` with `id` and `entry_date`.
@@ -411,6 +421,8 @@ the operator needs them to send seeds; that is why they need an operator's own
 key and `queues:read`. Lists of products and workshops return compact rows.
 
 ## Deploying
+
+Apply admin-api migration `0041_expense_receipts.sql` before deploying the updated admin API, then deploy the admin app and MCP server.
 
 `services/mcp-api/scripts/deploy.sh` reads the four function ARNs from their
 stacks' outputs and deploys `ogf-mcp-<env>`, so it runs after them: the

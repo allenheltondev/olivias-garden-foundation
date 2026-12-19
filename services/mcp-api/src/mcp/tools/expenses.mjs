@@ -4,7 +4,7 @@ import { DESTRUCTIVE, READ, WRITE, ToolError, guarded } from '../shared.mjs';
 const path = '/admin/finance/entries';
 const day = z.iso.date().regex(/^[1-9]/).describe('Accounting date (YYYY-MM-DD).');
 const id = z.guid().describe('Expense UUID from list_expenses.');
-const receipt = z.string().max(2796204).describe('Raw base64 JPEG, at most 2 MiB decoded. Omit the data URL prefix.');
+const receipt = z.string().max(2796204).describe('Raw base64 PDF, JPEG, PNG or WebP, at most 2 MiB decoded. Omit the data URL prefix.');
 
 export function registerExpenseTools(r, { backends, logger }) {
   const admin = { backends, services: ['admin'] };
@@ -20,7 +20,7 @@ export function registerExpenseTools(r, { backends, logger }) {
   async function readReceipt(receiptId) {
     const result = await request({ query: { receiptId } });
     if (!result.receipt) throw new ToolError('Receipt not found.');
-    return result.receipt;
+    return { id: receiptId, data: result.receipt, mimeType: result.mimeType ?? 'image/jpeg' };
   }
 
   r.register('list_expenses', {
@@ -40,12 +40,23 @@ export function registerExpenseTools(r, { backends, logger }) {
 
   r.register('get_expense_receipt', {
     title: 'View an expense receipt',
-    description: 'Return the original JPEG for an expense with hasReceipt, including a voided expense.',
+    description: 'Return the PDF or image for an expense with hasReceipt, including a voided expense.',
     inputSchema: z.strictObject({ id }),
     annotations: READ
-  }, guarded(({ id }) => readReceipt(id), logger, data => ({
-    content: [{ type: 'image', mimeType: 'image/jpeg', data }]
+  }, guarded(({ id }) => readReceipt(id), logger, ({ id, data, mimeType }) => ({
+    content: [mimeType === 'application/pdf'
+      ? { type: 'resource', resource: { uri: `urn:uuid:${id}`, mimeType, blob: data } }
+      : { type: 'image', mimeType, data }]
   })), admin);
+
+  r.register('attach_expense_receipt', {
+    title: 'Attach a receipt to an existing expense',
+    description: 'Add a PDF or image to an active expense without a receipt. Retry with the same file and ID. Cannot replace an existing file.',
+    inputSchema: z.strictObject({ id, receipt }),
+    annotations: { ...WRITE, idempotentHint: true }
+  }, guarded(({ id, receipt }) => request({
+    method: 'PUT', body: { id, action: 'attach_receipt', receipt }
+  }), logger), admin);
 
   r.register('record_expense', {
     title: 'Record an expense',
@@ -65,7 +76,7 @@ export function registerExpenseTools(r, { backends, logger }) {
       method: 'PUT',
       body: {
         id, kind: 'expense', entryDate: entry_date, description, amountCents: amount_cents,
-        receipt: receipt_from_id ? await readReceipt(receipt_from_id) : receipt
+        receipt: receipt_from_id ? (await readReceipt(receipt_from_id)).data : receipt
       }
     });
   }, logger), admin);

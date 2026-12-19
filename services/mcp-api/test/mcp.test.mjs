@@ -511,6 +511,30 @@ describe('the endpoint', () => {
     assert.match(missing.content[0].text, /Receipt not found/);
   });
 
+  it('attaches a PDF by expense ID and serves the file as a binary resource', async () => {
+    const writer = await mint(['expenses:write']);
+    const reader = await mint(['expenses:read']);
+    const id = OPERATOR.sub;
+    const receipt = Buffer.from('%PDF-1.7\n%%EOF').toString('base64');
+    responder = (_service, event) => ({
+      statusCode: 200, body: JSON.stringify(event.httpMethod === 'GET'
+        ? { receipt, mimeType: 'application/pdf' } : { id, hasReceipt: true })
+    });
+    await call(reader, 'attach_expense_receipt', { id, receipt });
+    assert.equal(fake.calls.length, 0);
+    const saved = await call(writer, 'attach_expense_receipt', { id, receipt });
+    assert.equal(saved.structuredContent.hasReceipt, true);
+    assert.equal(fake.calls[0].event.httpMethod, 'PUT');
+    assert.deepEqual(JSON.parse(fake.calls[0].event.body), { id, receipt, action: 'attach_receipt' });
+    const pdf = await call(reader, 'get_expense_receipt', { id });
+    assert.deepEqual(pdf.content, [{ type: 'resource', resource: {
+      uri: `urn:uuid:${id}`, mimeType: 'application/pdf', blob: receipt
+    } }]);
+    responder = () => ({ statusCode: 409, body: '{"error":"Receipt already attached."}' });
+    const conflict = await call(writer, 'attach_expense_receipt', { id, receipt });
+    assert.match(conflict.content[0].text, /409/);
+  });
+
   it('checks the expense and date before voiding and refuses income', async () => {
     const writer = await mint(['expenses:write']);
     const args = { id: OPERATOR.sub, entry_date: '2026-01-01' };
