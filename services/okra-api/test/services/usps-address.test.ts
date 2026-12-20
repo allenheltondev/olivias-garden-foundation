@@ -28,7 +28,7 @@ describe('Google Address Validation lookup', () => {
     });
     expect(result).toEqual({
       address: { streetAddress: '100 GARDEN LN', secondaryAddress: null, city: 'AUSTIN', state: 'TX', ZIPCode: '78701', ZIPPlus4: '1234' },
-      additionalInfo: { DPVConfirmation: 'Y', DPVCMRA: 'N', vacant: 'N', carrierRoute: 'C001' },
+      additionalInfo: { DPVConfirmation: 'Y', DPVCMRA: 'N', vacant: 'N', noStat: null, noStatReason: null, carrierRoute: 'C001' },
     });
   });
 
@@ -42,11 +42,19 @@ describe('Google Address Validation lookup', () => {
     expect(fromGoogle(google({}, { firstAddressLine: 'PO BOX 123' }))?.address).toMatchObject({ streetAddress: 'PO BOX 123', secondaryAddress: null });
   });
 
-  it('reports no DPV result or suspended USPS processing as not found', async () => {
-    for (const body of [google({ dpvConfirmation: '' }), google({ errorMessage: 'AMS API processing was terminated' })]) {
-      const fetchImpl = vi.fn().mockResolvedValue(reply(200, body));
-      expect(await createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).toEqual({ errorCode: 'not_found' });
-    }
+  it('reports an address USPS did not run DPV on as unverified', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(reply(200, google({ dpvConfirmation: '' })));
+    expect(await createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).toEqual({ errorCode: 'unverified' });
+  });
+
+  it('throws when USPS processing was suspended, so nothing is saved and it retries', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(reply(200, google({ errorMessage: 'AMS API processing was terminated' })));
+    await expect(createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).rejects.toThrow(/suspended/);
+  });
+
+  it('keeps the no-stat flag and its reason', () => {
+    expect(fromGoogle(google({ dpvNoStat: 'Y', dpvNoStatReasonCode: 5 }))?.additionalInfo)
+      .toMatchObject({ noStat: 'Y', noStatReason: 5 });
   });
 
   it.each([

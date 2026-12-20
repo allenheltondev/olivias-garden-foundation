@@ -22,7 +22,7 @@ const DISPOSABLE_EMAIL_DOMAINS = new Set([
 ]);
 
 /** Uncertain address matches worth a look; an interpolated position alone is common for real addresses. */
-const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed', 'unit_missing', 'unit_unconfirmed', 'vacant']);
+const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed', 'unit_missing', 'unit_unconfirmed', 'vacant', 'no_stat']);
 
 export const BURST_WINDOW_MS = 5 * 60 * 1000;
 export const BURST_SIZE = 3;

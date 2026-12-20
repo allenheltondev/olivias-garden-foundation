@@ -21,8 +21,8 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 const ENDPOINT = 'https://addressvalidation.googleapis.com/v1:validateAddress';
 const TIMEOUT_MS = 10_000;
 
-/** `errorCode` when USPS couldn't match the address or suspended processing for it. */
-export const NOT_FOUND = 'not_found';
+/** `errorCode` when USPS didn't run DPV on the address: unverified, not undeliverable. */
+export const UNVERIFIED = 'unverified';
 
 // USPS secondary unit designators that close a standardized first line: "111 8TH AVE FL 4".
 const TRAILING_UNIT = /\s+((?:APT|BLDG|DEPT|FL|HNGR|LOT|RM|SPC|STE|TRLR|UNIT|#)\s*[\w-]+|BSMT|FRNT|LBBY|LOWR|OFC|PH|REAR|SIDE|UPPR)$/i;
@@ -90,17 +90,16 @@ export function isCompleteResult(body) {
 }
 
 /**
- * Google's `uspsData` as `{ address, additionalInfo }`, or `{ errorCode }`
- * when USPS couldn't match the address (no DPV result) or suspended
- * processing because it looks artificially created. Null when the response
- * has no USPS data at all.
+ * Google's `uspsData` as `{ address, additionalInfo }`, or `{ errorCode:
+ * 'unverified' }` when USPS didn't submit the address for DPV. Null when
+ * there is no USPS data, or USPS processing was suspended (`errorMessage`, a
+ * retrieval failure): the caller retries rather than saving a verdict.
  */
 export function fromGoogle(body) {
   const usps = body?.result?.uspsData;
-  if (usps?.errorMessage) return { errorCode: NOT_FOUND };
-  if (!usps || typeof usps !== 'object') return null;
+  if (!usps || typeof usps !== 'object' || usps.errorMessage) return null;
   const dpv = String(usps.dpvConfirmation ?? '').trim().toUpperCase();
-  if (!dpv) return { errorCode: NOT_FOUND };
+  if (!dpv) return { errorCode: UNVERIFIED };
   const standard = usps.standardizedAddress ?? {};
   const first = String(standard.firstAddressLine ?? '').trim();
   const second = String(standard.secondAddressLine ?? '').trim();
@@ -118,6 +117,9 @@ export function fromGoogle(body) {
       DPVConfirmation: dpv,
       DPVCMRA: usps.dpvCmra ?? null,
       vacant: usps.dpvVacant ?? null,
+      // No-stat: USPS knows the address but doesn't deliver there (reason 5: not receiving delivery).
+      noStat: usps.dpvNoStat ?? null,
+      noStatReason: usps.dpvNoStatReasonCode ?? null,
       carrierRoute: usps.carrierRoute ?? null,
     },
   };
@@ -156,6 +158,9 @@ export function createUspsLookup({ apiKey }, { fetchImpl = fetch } = {}) {
     if (!response.ok) {
       const reason = body?.error?.status ? ` ${body.error.status}` : '';
       throw new AddressValidationError(`Address validation failed (${response.status}${reason})`, { status: response.status });
+    }
+    if (body?.result?.uspsData?.errorMessage) {
+      throw new AddressValidationError('USPS data unavailable: processing was suspended for this address', { status: response.status });
     }
     const result = fromGoogle(body);
     // An unreadable or partial success must not be saved as a verdict: throw so it is retried.

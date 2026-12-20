@@ -2466,9 +2466,10 @@ components:
                 get USPS delivery point data from Google Address Validation in
                 CASS mode when configured (provider: usps): verified needs
                 USPS delivery point confirmation; a missing or unrecognized
-                unit (unit_missing, unit_unconfirmed) or a vacant address
-                (vacant) is uncertain; an address USPS can't deliver to is
-                not_found (undeliverable).
+                unit (unit_missing, unit_unconfirmed), a vacant or no-stat
+                address (vacant, no_stat), or one USPS didn't run DPV on
+                (unconfirmed) is uncertain; an address USPS can't deliver to
+                is not_found (undeliverable).
             provider:
               type: string
               enum: [usps]
@@ -2477,7 +2478,7 @@ components:
               type: array
               items:
                 type: string
-                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed, unit_missing, unit_unconfirmed, vacant, undeliverable]
+                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed, unit_missing, unit_unconfirmed, vacant, no_stat, undeliverable]
             placeType:
               type: string
               nullable: true

@@ -59,19 +59,25 @@ aws ssm put-parameter --type SecureString --name "/ogf/okra/$ENV/google-address-
   --value '<api key>'
 ```
 
-The worker picks the key up on its next check; no deploy is needed. A quota error counts
-as a failed lookup: the event is retried and the request stays unchecked until it succeeds.
-To re-check open requests, run the backfill with `--force` and a `--limit` that fits the
-daily cap. For local runs, set `GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME` to the
-parameter name, or `GOOGLE_ADDRESS_VALIDATION_API_KEY` to the key.
+The worker picks the key up on its next check; no deploy is needed. A quota error, or USPS
+processing being suspended for an address, counts as a failed lookup: the event is retried
+and the request stays unchecked until it succeeds.
+
+To move existing open requests onto USPS data, run the backfill with `--usps` and a `--limit`
+that fits the daily cap, once a day. `--usps` picks only US requests without a USPS verdict
+(Amazon-checked or unchecked), so each run moves on to new rows; requests USPS can't be asked
+about (no state, or no city and ZIP) keep their Amazon result. It needs the key: set
+`GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME` to the parameter name, or
+`GOOGLE_ADDRESS_VALIDATION_API_KEY` to the key.
 
 ```sh
 GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME="/ogf/okra/$ENV/google-address-validation-api-key" \
-  npm run seed-requests:check-addresses -- --table "$TABLE" --force --limit 25
+  npm run seed-requests:check-addresses -- --table "$TABLE" --usps --limit 25
 ```
 
 A confirmed deliverable USPS address is stored in `matchedComponents` and is what gets mailed:
 tier `ready` when it matches the submission, `corrected` when USPS changed it (PO Boxes
-included). A missing house number on either side, a unit USPS doesn't confirm or match, or a
-vacant address is `uncertain` with no correction (tier `risky`). An address USPS can't match
-or deliver to is `not_found`. An incomplete response is retried, never saved.
+included). A missing house number on either side, a unit USPS doesn't confirm or match, a
+vacant or no-stat address (USPS doesn't deliver there), or one USPS didn't run DPV on is
+`uncertain` with no correction (tier `risky`). An address USPS says it can't deliver to
+(DPV N) is `not_found`. An incomplete response is retried, never saved.

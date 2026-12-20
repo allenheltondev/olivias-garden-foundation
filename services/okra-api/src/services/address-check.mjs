@@ -38,7 +38,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
 import { splitZip, uspsState } from './mailing-list.mjs';
-import { getUspsLookup } from './usps-address.mjs';
+import { UNVERIFIED, getUspsLookup } from './usps-address.mjs';
 
 export const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
@@ -282,13 +282,18 @@ function enteredUnit(address) {
  * USPS Delivery Point Validation decides: fully deliverable (DPV Y) is
  * verified when the house number, street and ZIP Code agree with what was
  * entered, and otherwise carries USPS's corrected address in
- * `matchedComponents`. A missing or unconfirmed unit (DPV D/S) or a vacant
- * delivery point is uncertain with no correction. Not deliverable (DPV N)
- * or not resolvable is not_found.
+ * `matchedComponents`. A missing or unconfirmed unit (DPV D/S), a vacant or
+ * no-stat delivery point (USPS doesn't deliver there), or an address USPS
+ * didn't run DPV on is uncertain with no correction. Not deliverable (DPV N)
+ * is not_found.
  */
 export function evaluateUspsAddress(address, result, now = new Date()) {
   const checkedAt = now.toISOString();
   const base = { provider: 'usps', placeType: null };
+  if (result?.errorCode === UNVERIFIED) {
+    // USPS didn't run DPV on it: unconfirmed, not undeliverable. Held for review, never corrected.
+    return { ...base, status: 'uncertain', issues: ['unconfirmed'], matchedAddress: null, matchedComponents: null, matchedPostalCode: null, checkedAt };
+  }
   const found = result?.address;
   const info = result?.additionalInfo ?? {};
   const dpv = clean(info.DPVConfirmation)?.toUpperCase() ?? null;
@@ -300,7 +305,11 @@ export function evaluateUspsAddress(address, result, now = new Date()) {
       [clean(found.city), [clean(found.state), postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')]
       .filter(Boolean).join(', ') || null
     : null;
-  const usps = found ? { dpv, carrierRoute: clean(info.carrierRoute), vacant: info.vacant === 'Y', cmra: info.DPVCMRA === 'Y' } : undefined;
+  const noStat = clean(info.noStat)?.toUpperCase() === 'Y';
+  const usps = found ? {
+    dpv, carrierRoute: clean(info.carrierRoute), vacant: info.vacant === 'Y', cmra: info.DPVCMRA === 'Y',
+    noStat, ...(noStat && info.noStatReason != null ? { noStatReason: info.noStatReason } : {}),
+  } : undefined;
   if (!found || !dpv || dpv === 'N') {
     return { ...base, status: 'not_found', issues: found ? ['undeliverable'] : [], matchedAddress, matchedPostalCode: postalCode,
       ...(usps ? { usps } : {}), checkedAt };
@@ -334,8 +343,9 @@ export function evaluateUspsAddress(address, result, now = new Date()) {
   if (DPV_UNIT_ISSUES[dpv]) issues.push(DPV_UNIT_ISSUES[dpv]);
   else if (enteredUnit(address) !== unitId(found.secondaryAddress)) issues.push('unit_unconfirmed');
   if (info.vacant === 'Y') issues.push('vacant');
+  if (noStat) issues.push('no_stat');
 
-  const deliverable = dpv === 'Y' && info.vacant !== 'Y'
+  const deliverable = dpv === 'Y' && info.vacant !== 'Y' && !noStat
     && !issues.some((issue) => ['unconfirmed', 'unit_missing', 'unit_unconfirmed'].includes(issue));
   let status;
   if (issues.some((issue) => DISAGREEMENTS.includes(issue))) status = 'mismatch';
@@ -396,6 +406,7 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
   // US addresses go to USPS when it is configured and the address has what it needs.
   const address = item.shippingAddress;
   const uspsQuery = uspsLookup && clean(address.country)?.toUpperCase() === 'US' ? buildUspsQuery(address) : null;
+  if (deps.uspsOnly && !uspsQuery) return null; // backfill: only rows USPS can answer
   const verdict = uspsQuery
     ? evaluateUspsAddress(address, await uspsLookup(uspsQuery), deps.now?.())
     : evaluateAddressCheck(address, await geocode(buildAddressQuery(address)), deps.now?.());

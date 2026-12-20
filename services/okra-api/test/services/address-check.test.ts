@@ -380,9 +380,19 @@ describe('USPS address check', () => {
     expect(mailingFields({ fulfillmentMethod: 'mail', shippingAddress: austin, addressCheck: verdict }).batchTier).toBe('risky');
   });
 
-  it('reports undeliverable and unresolvable addresses', () => {
-    expect(evaluateUspsAddress(austin, found({}, { DPVConfirmation: 'N' }), NOW)).toMatchObject({ status: 'not_found', issues: ['undeliverable'] });
-    expect(evaluateUspsAddress(austin, { errorCode: 'not_found' }, NOW)).toMatchObject({ status: 'not_found', issues: [] });
+  it('tells an undeliverable address (DPV N) from one USPS did not verify', () => {
+    const undeliverable = evaluateUspsAddress(austin, found({}, { DPVConfirmation: 'N' }), NOW);
+    expect(undeliverable).toMatchObject({ status: 'not_found', issues: ['undeliverable'] });
+    const unverified = evaluateUspsAddress(austin, { errorCode: 'unverified' }, NOW);
+    expect(unverified).toMatchObject({ status: 'uncertain', issues: ['unconfirmed'], matchedComponents: null });
+    expect(mail(austin, unverified)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted' });
+  });
+
+  it('holds a no-stat address USPS does not deliver to (P1)', () => {
+    const verdict = evaluateUspsAddress(austin, found({}, { noStat: 'Y', noStatReason: 5 }), NOW);
+    expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null, usps: { noStat: true, noStatReason: 5 } });
+    expect(verdict.issues).toContain('no_stat');
+    expect(mail(austin, verdict)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted' });
   });
 
   it('turns a Google CASS response into the final mailing address', () => {
@@ -437,6 +447,15 @@ describe('USPS address check', () => {
     const uspsLookup = createUspsLookup({ apiKey: 'k' }, { fetchImpl });
     await expect(checkSeedRequestAddress('r1', { docClient: { send }, geocode: vi.fn(), uspsLookup, tableName: 't' }))
       .rejects.toThrow(/incomplete/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips rows USPS cannot answer in a USPS-only backfill', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail',
+      shippingAddress: { ...austin, country: 'CA', region: 'ON' } } });
+    const geocode = vi.fn();
+    expect(await checkSeedRequestAddress('r1', { docClient: { send }, geocode, uspsLookup: vi.fn(), uspsOnly: true, tableName: 't' })).toBeNull();
+    expect(geocode).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
   });
 
