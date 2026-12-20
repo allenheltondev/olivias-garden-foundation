@@ -4,7 +4,7 @@ import { createUspsLookup, getUspsLookup, resetUspsCache, uspsErrorCode } from '
 const reply = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
 const query = { streetAddress: '100 Garden Lane', secondaryAddress: null, city: 'Austin', state: 'TX', ZIPCode: '78701' };
 const token = reply(200, { access_token: 'tok-1', expires_in: '28799' });
-const ok = { address: { ZIPCode: '78701' }, additionalInfo: { DPVConfirmation: 'Y' } };
+const ok = { address: { streetAddress: '100 GARDEN LN', city: 'AUSTIN', state: 'TX', ZIPCode: '78701' }, additionalInfo: { DPVConfirmation: 'Y' } };
 
 describe('USPS Addresses client', () => {
   beforeEach(() => resetUspsCache());
@@ -46,9 +46,17 @@ describe('USPS Addresses client', () => {
     ['an unreadable body', { ok: true, status: 200, json: async () => { throw new SyntaxError('bad'); } }],
     ['no address', reply(200, {})],
     ['no DPV result', reply(200, { address: { ZIPCode: '78701' }, additionalInfo: {} })],
+    ['DPV Y without a ZIP Code', reply(200, { ...ok, address: { ...ok.address, ZIPCode: null } })],
+    ['DPV D without a street', reply(200, { address: { ...ok.address, streetAddress: '' }, additionalInfo: { DPVConfirmation: 'D' } })],
   ])('throws on a 200 with %s', async (_, response) => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValueOnce(response);
     await expect(createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query)).rejects.toThrow(/incomplete/);
+  });
+
+  it('accepts an undeliverable result without a full address', async () => {
+    const undeliverable = { address: { streetAddress: '9 NOWHERE RD' }, additionalInfo: { DPVConfirmation: 'N' } };
+    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValueOnce(reply(200, undeliverable));
+    expect(await createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query)).toEqual(undeliverable);
   });
 
   it('throws when the token request fails', async () => {

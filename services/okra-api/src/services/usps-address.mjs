@@ -89,6 +89,21 @@ export async function getUspsLookup({ env = process.env, ssm, fetchImpl = fetch 
   return createUspsLookup(credentials, { fetchImpl });
 }
 
+/**
+ * Whether a 200 can be trusted: it has a DPV result and, when USPS confirms
+ * any delivery point (DPV Y, D or S), the street, city, state and 5-digit ZIP
+ * Code a mailing address needs.
+ */
+export function isCompleteResult(body) {
+  const address = body?.address;
+  const dpv = String(body?.additionalInfo?.DPVConfirmation ?? '').trim().toUpperCase();
+  if (!address || typeof address !== 'object' || !dpv) return false;
+  if (dpv === 'N') return true;
+  const filled = (value) => typeof value === 'string' && value.trim() !== '';
+  return filled(address.streetAddress) && filled(address.city) && /^[A-Z]{2}$/i.test(String(address.state ?? '').trim())
+    && /^\d{5}$/.test(String(address.ZIPCode ?? '').trim());
+}
+
 let sharedToken = null;
 
 /** Test hook: forget cached credentials and token. */
@@ -130,7 +145,7 @@ export function createUspsLookup({ clientId, clientSecret }, { fetchImpl = fetch
       const body = await readJson(response);
       if (response.ok) {
         // An unreadable or partial success must not be saved as a verdict: throw so it is retried.
-        if (!body?.address || typeof body.address !== 'object' || !body.additionalInfo?.DPVConfirmation) {
+        if (!isCompleteResult(body)) {
           throw new UspsError(`USPS returned an incomplete address result (${response.status})`, { status: response.status });
         }
         return body;

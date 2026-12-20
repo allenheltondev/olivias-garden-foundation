@@ -263,10 +263,13 @@ export function poBoxNumber(line) {
   return match ? match[1].toUpperCase() : null;
 }
 
-/** Comparable unit identifier: "Apt 2", "APT 2" and "#2" are all "2". */
-function unitId(value) {
-  const text = clean(value)?.replace(UNIT_WORDS, ' ').replace(/[^0-9a-z]/gi, '').toUpperCase();
-  return text || null;
+/**
+ * Comparable unit identifier: "Apt 2", "APT 2" and "#2" are all "2". Separators
+ * inside it are kept, so "Apt 1-2" ("1-2") never equals "APT 12" ("12").
+ */
+export function unitId(value) {
+  const parts = clean(value)?.replace(UNIT_WORDS, ' ').toUpperCase().split(/[^0-9A-Z]+/).filter(Boolean) ?? [];
+  return parts.length ? parts.join('-') : null;
 }
 
 /** The unit an entered address names, in line 2 or at the end of line 1. */
@@ -326,6 +329,7 @@ export function evaluateUspsAddress(address, result, now = new Date()) {
     else if (street === 'partial') issues.push('street_partial');
   }
   if (!postalCodesAgree(address.postalCode, postalCode, 'US')) issues.push('postal_code');
+  else if (!postalCode) issues.push('unconfirmed'); // the client rejects this; never verify without a ZIP
   const enteredState = uspsState(address.region);
   if (enteredState && clean(found.state) && enteredState !== clean(found.state).toUpperCase()) issues.push('region');
   if (normalizePlaceName(address.city) && normalizePlaceName(found.city)

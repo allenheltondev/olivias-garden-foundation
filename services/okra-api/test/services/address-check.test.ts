@@ -18,6 +18,7 @@ import {
   checkSeedRequestAddress,
   evaluateAddressCheck,
   evaluateUspsAddress,
+  unitId,
   isCheckableRequest,
   normalizePostalCode,
   parseStreetLine
@@ -329,6 +330,25 @@ describe('USPS address check', () => {
     }
   });
 
+  it('keeps separators inside unit numbers, so a changed unit is held (P1)', () => {
+    expect(unitId('Apt 1-2')).toBe('1-2');
+    expect(unitId('APT 12')).toBe('12');
+    expect(unitId('#2')).toBe(unitId('Apt. 2'));
+    const entered = { ...austin, line2: 'Apt 1-2' };
+    const changed = evaluateUspsAddress(entered, found({ secondaryAddress: 'APT 12' }), NOW);
+    expect(changed).toMatchObject({ status: 'uncertain', matchedComponents: null });
+    expect(changed.issues).toContain('unit_unconfirmed');
+    expect(mail(entered, changed)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted', mailingAddress: { line2: 'Apt 1-2' } });
+    const same = evaluateUspsAddress(entered, found({ secondaryAddress: 'APT 1-2' }), NOW);
+    expect(mail(entered, same)).toMatchObject({ batchTier: 'ready', mailingAddress: { line2: 'APT 1-2' } });
+  });
+
+  it('never verifies a confirmation without a ZIP Code', () => {
+    const verdict = evaluateUspsAddress(austin, found({ ZIPCode: null, ZIPPlus4: null }), NOW);
+    expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null });
+    expect(mail(austin, verdict).batchTier).toBe('risky');
+  });
+
   it('mails a USPS-confirmed PO Box correction (P2)', () => {
     const entered = { ...austin, line1: 'P.O. Box 123', postalCode: '78702' };
     const verdict = evaluateUspsAddress(entered, found({ streetAddress: 'PO BOX 123' }), NOW);
@@ -396,6 +416,19 @@ describe('USPS address check', () => {
     await expect(checkSeedRequestAddress('r1', { docClient: { send }, geocode: vi.fn(), uspsLookup, tableName: 't' }))
       .rejects.toThrow(/incomplete/);
     expect(send).toHaveBeenCalledTimes(1); // the read only: no UpdateCommand
+  });
+
+  it('writes nothing for a DPV Y result missing its ZIP Code (P2)', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin } });
+    const partial = found({ ZIPCode: null, ZIPPlus4: null });
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: 't', expires_in: '3600' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => partial });
+    resetUspsCache();
+    const uspsLookup = createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl });
+    await expect(checkSeedRequestAddress('r1', { docClient: { send }, geocode: vi.fn(), uspsLookup, tableName: 't' }))
+      .rejects.toThrow(/incomplete/);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('throws when USPS fails, so the event is retried and nothing is written', async () => {
