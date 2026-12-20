@@ -44,31 +44,34 @@ A failed lookup leaves the row eligible for retry and sets a nonzero exit code.
 
 ### USPS address verification
 
-US addresses are checked with the USPS Addresses API (DPV and ZIP+4) once credentials exist;
-until then, and for every other country, checks use Amazon Location. USPS terms allow this
-only for addresses we mail to with USPS.
+US addresses get USPS delivery point data (DPV and ZIP+4) from the Google Maps Platform
+Address Validation API in CASS mode once its key exists; until then, and for every other
+country, checks use Amazon Location.
 
-1. Register an app at developers.usps.com and copy its consumer key and secret.
-2. Store them as a SecureString for the environment (EnvironmentName as deployed):
+1. In a Google Cloud project with billing enabled, enable the Address Validation API and
+   create an API key restricted to it.
+2. Cap usage so it stays within the free monthly calls: in Google Maps Platform > Quotas,
+   set a daily limit for the Address Validation API (for example 30 per day).
+3. Store the key as a SecureString for the environment (EnvironmentName as deployed):
 
 ```sh
-aws ssm put-parameter --type SecureString --name "/ogf/okra/$ENV/usps-api-credentials" \
-  --value '{"clientId":"<consumer key>","clientSecret":"<consumer secret>"}'
+aws ssm put-parameter --type SecureString --name "/ogf/okra/$ENV/google-address-validation-api-key" \
+  --value '<api key>'
 ```
 
-The worker picks the parameter up on its next check; no deploy is needed. To re-check
-open requests with USPS, run the backfill with `--force` and an interval that fits your USPS
-quota (a 429 counts as a failure and can be retried). For local runs, set
-`USPS_CREDENTIALS_PARAMETER_NAME` to the parameter name, or `USPS_CLIENT_ID` and
-`USPS_CLIENT_SECRET`.
+The worker picks the key up on its next check; no deploy is needed. A quota error counts
+as a failed lookup: the event is retried and the request stays unchecked until it succeeds.
+To re-check open requests, run the backfill with `--force` and a `--limit` that fits the
+daily cap. For local runs, set `GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME` to the
+parameter name, or `GOOGLE_ADDRESS_VALIDATION_API_KEY` to the key.
 
 ```sh
-USPS_CREDENTIALS_PARAMETER_NAME="/ogf/okra/$ENV/usps-api-credentials" \
-  npm run seed-requests:check-addresses -- --table "$TABLE" --force --interval-ms 60000 --limit 50
+GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME="/ogf/okra/$ENV/google-address-validation-api-key" \
+  npm run seed-requests:check-addresses -- --table "$TABLE" --force --limit 25
 ```
 
 A confirmed deliverable USPS address is stored in `matchedComponents` and is what gets mailed:
 tier `ready` when it matches the submission, `corrected` when USPS changed it (PO Boxes
-included). A missing house number on either side, a unit USPS doesn't confirm or match, a
-vacant address or several possible matches is `uncertain` with no correction (tier `risky`).
-An incomplete USPS response is retried, never saved.
+included). A missing house number on either side, a unit USPS doesn't confirm or match, or a
+vacant address is `uncertain` with no correction (tier `risky`). An address USPS can't match
+or deliver to is `not_found`. An incomplete response is retried, never saved.

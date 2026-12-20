@@ -154,7 +154,6 @@ export interface SeedRequestAddressCheck {
     | 'unit_missing'
     | 'unit_unconfirmed'
     | 'vacant'
-    | 'multiple_matches'
     | 'undeliverable'
   >;
   provider?: 'usps';

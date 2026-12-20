@@ -1,10 +1,10 @@
 /**
  * Does a mailed seed request's address exist? Derived data: a worker looks the
  * address up after the request is stored and writes the verdict to the
- * request's `addressCheck` attribute. US addresses go to the USPS Addresses
- * API when it is configured (usps-address.mjs, `evaluateUspsAddress`, verdicts
- * carry `provider: 'usps'`); everything else uses Amazon Location (Geo Places
- * `Geocode`).
+ * request's `addressCheck` attribute. US addresses get USPS delivery point
+ * data from Google Address Validation in CASS mode when it is configured
+ * (usps-address.mjs, `evaluateUspsAddress`, verdicts carry `provider: 'usps'`);
+ * everything else uses Amazon Location (Geo Places `Geocode`).
  * Nothing transactional reads it; it is there for the operator's review (admin
  * app, operator MCP server). Re-running a check overwrites the verdict.
  *
@@ -38,7 +38,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
 import { splitZip, uspsState } from './mailing-list.mjs';
-import { MULTIPLE_MATCHES_CODE, getUspsLookup } from './usps-address.mjs';
+import { getUspsLookup } from './usps-address.mjs';
 
 export const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
@@ -236,7 +236,7 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
 }
 
 /**
- * The USPS Addresses API query for a US shipping address, or null when it
+ * The USPS lookup query for a US shipping address, or null when it
  * lacks what USPS requires (a street, a state, and a city or ZIP Code).
  */
 export function buildUspsQuery(address) {
@@ -278,20 +278,17 @@ function enteredUnit(address) {
 }
 
 /**
- * The verdict for a US address from a USPS Addresses API result. Pure.
+ * The verdict for a US address from USPS delivery point data (usps-address.mjs). Pure.
  * USPS Delivery Point Validation decides: fully deliverable (DPV Y) is
  * verified when the house number, street and ZIP Code agree with what was
  * entered, and otherwise carries USPS's corrected address in
- * `matchedComponents`. A missing or unconfirmed unit (DPV D/S), a vacant
- * delivery point, or several possible matches is uncertain with no
- * correction. Not deliverable (DPV N) or not resolvable is not_found.
+ * `matchedComponents`. A missing or unconfirmed unit (DPV D/S) or a vacant
+ * delivery point is uncertain with no correction. Not deliverable (DPV N)
+ * or not resolvable is not_found.
  */
 export function evaluateUspsAddress(address, result, now = new Date()) {
   const checkedAt = now.toISOString();
   const base = { provider: 'usps', placeType: null };
-  if (result?.errorCode === MULTIPLE_MATCHES_CODE) {
-    return { ...base, status: 'uncertain', issues: ['multiple_matches'], matchedAddress: null, matchedComponents: null, matchedPostalCode: null, checkedAt };
-  }
   const found = result?.address;
   const info = result?.additionalInfo ?? {};
   const dpv = clean(info.DPVConfirmation)?.toUpperCase() ?? null;

@@ -78,7 +78,6 @@ const UNCERTAINTY_LABELS: Record<string, string> = {
   unit_missing: 'the apartment or unit number is missing',
   unit_unconfirmed: 'USPS doesn\u2019t recognize the apartment or unit number',
   vacant: 'USPS lists the address as vacant',
-  multiple_matches: 'USPS found more than one possible address',
 };
 
 function listInWords(items: string[]): string {
@@ -117,7 +116,7 @@ export function describeAddressCheck(request: SeedRequestQueueItem): string | nu
   }
 }
 
-const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed', 'unit_missing', 'unit_unconfirmed', 'vacant', 'multiple_matches']);
+const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed', 'unit_missing', 'unit_unconfirmed', 'vacant']);
 
 /**
  * Whether the address check calls for a closer look before mailing. An

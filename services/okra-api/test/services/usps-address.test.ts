@@ -1,78 +1,85 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createUspsLookup, getUspsLookup, resetUspsCache, uspsErrorCode } from '../../src/services/usps-address.mjs';
+import { createUspsLookup, fromGoogle, getUspsLookup, resetUspsCache } from '../../src/services/usps-address.mjs';
 
 const reply = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
 const query = { streetAddress: '100 Garden Lane', secondaryAddress: null, city: 'Austin', state: 'TX', ZIPCode: '78701' };
-const token = reply(200, { access_token: 'tok-1', expires_in: '28799' });
-const ok = { address: { streetAddress: '100 GARDEN LN', city: 'AUSTIN', state: 'TX', ZIPCode: '78701' }, additionalInfo: { DPVConfirmation: 'Y' } };
+const google = (uspsData: Record<string, unknown> = {}, standardizedAddress: Record<string, unknown> = {}) => ({
+  result: {
+    verdict: { addressComplete: true },
+    uspsData: {
+      standardizedAddress: { firstAddressLine: '100 GARDEN LN', city: 'AUSTIN', state: 'TX', zipCode: '78701', zipCodeExtension: '1234', ...standardizedAddress },
+      dpvConfirmation: 'Y', dpvVacant: 'N', dpvCmra: 'N', carrierRoute: 'C001', ...uspsData,
+    },
+  },
+});
 
-describe('USPS Addresses client', () => {
+describe('Google Address Validation lookup', () => {
   beforeEach(() => resetUspsCache());
 
-  it('gets a token once, reuses it, and sends only the fields it has', async () => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValue(reply(200, ok));
-    const lookup = createUspsLookup({ clientId: 'id', clientSecret: 'secret' }, { fetchImpl });
-    await lookup(query);
-    expect(await lookup(query)).toEqual(ok);
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ client_id: 'id', client_secret: 'secret', grant_type: 'client_credentials' });
-    const url = new URL(fetchImpl.mock.calls[1][0]);
-    expect(url.pathname).toBe('/addresses/v3/address');
-    expect(url.searchParams.has('secondaryAddress')).toBe(false);
-    expect(url.searchParams.get('state')).toBe('TX');
-    expect(fetchImpl.mock.calls[2][1].headers.authorization).toBe('Bearer tok-1');
+  it('asks for CASS mode with the address components and the key in a header', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(reply(200, google()));
+    const result = await createUspsLookup({ apiKey: 'key-1' }, { fetchImpl })({ ...query, secondaryAddress: 'Apt 2' });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://addressvalidation.googleapis.com/v1:validateAddress');
+    expect(init.headers['x-goog-api-key']).toBe('key-1');
+    expect(JSON.parse(init.body)).toEqual({
+      address: { regionCode: 'US', addressLines: ['100 Garden Lane', 'Apt 2'], locality: 'Austin', administrativeArea: 'TX', postalCode: '78701' },
+      enableUspsCass: true,
+    });
+    expect(result).toEqual({
+      address: { streetAddress: '100 GARDEN LN', secondaryAddress: null, city: 'AUSTIN', state: 'TX', ZIPCode: '78701', ZIPPlus4: '1234' },
+      additionalInfo: { DPVConfirmation: 'Y', DPVCMRA: 'N', vacant: 'N', carrierRoute: 'C001' },
+    });
   });
 
-  it('gets a new token once after a 401', async () => {
-    const fetchImpl = vi.fn()
-      .mockResolvedValueOnce(token).mockResolvedValueOnce(reply(401, {}))
-      .mockResolvedValueOnce(reply(200, { access_token: 'tok-2', expires_in: '28799' }))
-      .mockResolvedValueOnce(reply(200, ok));
-    await createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query);
-    expect(fetchImpl.mock.calls[3][1].headers.authorization).toBe('Bearer tok-2');
+  it('splits a unit off the standardized first line, or takes the second line', () => {
+    expect(fromGoogle(google({}, { firstAddressLine: '111 8TH AVE FL 4' }))?.address)
+      .toMatchObject({ streetAddress: '111 8TH AVE', secondaryAddress: 'FL 4' });
+    expect(fromGoogle(google({}, { firstAddressLine: '100 GARDEN LN APT 1-2' }))?.address)
+      .toMatchObject({ streetAddress: '100 GARDEN LN', secondaryAddress: 'APT 1-2' });
+    expect(fromGoogle(google({}, { firstAddressLine: '100 GARDEN LN', secondAddressLine: 'APT 2' }))?.address)
+      .toMatchObject({ streetAddress: '100 GARDEN LN', secondaryAddress: 'APT 2' });
+    expect(fromGoogle(google({}, { firstAddressLine: 'PO BOX 123' }))?.address).toMatchObject({ streetAddress: 'PO BOX 123', secondaryAddress: null });
   });
 
-  it('returns USPS address errors and throws for everything else', async () => {
-    const notFound = { error: { code: '400', message: 'Address Not Found', errors: [{ code: '010005' }] } };
-    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValueOnce(reply(400, notFound))
-      .mockResolvedValueOnce(reply(429, { error: { message: 'Too many requests' } }));
-    const lookup = createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl });
-    expect(await lookup(query)).toEqual({ errorCode: '010005' });
-    await expect(lookup(query)).rejects.toThrow(/429/);
-    expect(uspsErrorCode({ error: { code: '010006' } })).toBe('010006');
+  it('reports no DPV result or suspended USPS processing as not found', async () => {
+    for (const body of [google({ dpvConfirmation: '' }), google({ errorMessage: 'AMS API processing was terminated' })]) {
+      const fetchImpl = vi.fn().mockResolvedValue(reply(200, body));
+      expect(await createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).toEqual({ errorCode: 'not_found' });
+    }
   });
 
   it.each([
     ['an unreadable body', { ok: true, status: 200, json: async () => { throw new SyntaxError('bad'); } }],
-    ['no address', reply(200, {})],
-    ['no DPV result', reply(200, { address: { ZIPCode: '78701' }, additionalInfo: {} })],
-    ['DPV Y without a ZIP Code', reply(200, { ...ok, address: { ...ok.address, ZIPCode: null } })],
-    ['DPV D without a street', reply(200, { address: { ...ok.address, streetAddress: '' }, additionalInfo: { DPVConfirmation: 'D' } })],
+    ['no USPS data', reply(200, { result: { verdict: {} } })],
+    ['DPV Y without a ZIP Code', reply(200, google({}, { zipCode: null }))],
+    ['DPV D without a street', reply(200, google({ dpvConfirmation: 'D' }, { firstAddressLine: '' }))],
   ])('throws on a 200 with %s', async (_, response) => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValueOnce(response);
-    await expect(createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query)).rejects.toThrow(/incomplete/);
+    const fetchImpl = vi.fn().mockResolvedValue(response);
+    await expect(createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).rejects.toThrow(/incomplete/);
   });
 
   it('accepts an undeliverable result without a full address', async () => {
-    const undeliverable = { address: { streetAddress: '9 NOWHERE RD' }, additionalInfo: { DPVConfirmation: 'N' } };
-    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValueOnce(reply(200, undeliverable));
-    expect(await createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query)).toEqual(undeliverable);
+    const fetchImpl = vi.fn().mockResolvedValue(reply(200, google({ dpvConfirmation: 'N' }, { firstAddressLine: '9 NOWHERE RD', zipCode: null })));
+    expect((await createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).additionalInfo.DPVConfirmation).toBe('N');
   });
 
-  it('throws when the token request fails', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(reply(401, { error: 'invalid_client' }));
-    await expect(createUspsLookup({ clientId: 'id', clientSecret: 'bad' }, { fetchImpl })(query)).rejects.toThrow(/token/);
+  it('throws on quota, auth and server errors so the event is retried', async () => {
+    for (const [status, reason] of [[429, 'RESOURCE_EXHAUSTED'], [403, 'PERMISSION_DENIED'], [503, 'UNAVAILABLE']] as const) {
+      const fetchImpl = vi.fn().mockResolvedValue(reply(status, { error: { code: status, status: reason } }));
+      await expect(createUspsLookup({ apiKey: 'k' }, { fetchImpl })(query)).rejects.toThrow(new RegExp(`${status} ${reason}`));
+    }
   });
 
-  it('is off without credentials and while the parameter does not exist', async () => {
+  it('is off without a key and while the parameter does not exist', async () => {
     expect(await getUspsLookup({ env: {} })).toBeNull();
     const missing = { send: vi.fn().mockRejectedValue({ name: 'ParameterNotFound' }) };
-    expect(await getUspsLookup({ env: { USPS_CREDENTIALS_PARAMETER_NAME: '/p' }, ssm: missing })).toBeNull();
-    const ssm = { send: vi.fn().mockResolvedValue({ Parameter: { Value: '{"clientId":"a","clientSecret":"b"}' } }) };
-    expect(await getUspsLookup({ env: { USPS_CREDENTIALS_PARAMETER_NAME: '/p' }, ssm })).toBeTypeOf('function');
-    expect(await getUspsLookup({ env: { USPS_CLIENT_ID: 'a', USPS_CLIENT_SECRET: 'b' } })).toBeTypeOf('function');
-    const denied = { send: vi.fn().mockRejectedValue({ name: 'AccessDeniedException' }) };
+    expect(await getUspsLookup({ env: { GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME: '/p' }, ssm: missing })).toBeNull();
+    const ssm = { send: vi.fn().mockResolvedValue({ Parameter: { Value: 'key-1\n' } }) };
+    expect(await getUspsLookup({ env: { GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME: '/p' }, ssm })).toBeTypeOf('function');
+    expect(await getUspsLookup({ env: { GOOGLE_ADDRESS_VALIDATION_API_KEY: 'k' } })).toBeTypeOf('function');
     resetUspsCache();
-    await expect(getUspsLookup({ env: { USPS_CREDENTIALS_PARAMETER_NAME: '/p' }, ssm: denied })).rejects.toMatchObject({ name: 'AccessDeniedException' });
+    const denied = { send: vi.fn().mockRejectedValue({ name: 'AccessDeniedException' }) };
+    await expect(getUspsLookup({ env: { GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME: '/p' }, ssm: denied })).rejects.toMatchObject({ name: 'AccessDeniedException' });
   });
 });

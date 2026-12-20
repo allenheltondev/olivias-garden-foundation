@@ -413,13 +413,13 @@ two things recorded for review:
   - `street_not_found`: only the street, town or postal code matched.
   - `not_found`: nothing matched.
 
-  US addresses are checked with the USPS Addresses API instead when its
-  credentials are configured (`provider: 'usps'` on the result). There,
-  `verified` needs USPS to confirm the delivery point. A missing or
-  unrecognized apartment or unit (`unit_missing`, `unit_unconfirmed`), an
-  address USPS lists as vacant (`vacant`) or several possible matches
-  (`multiple_matches`) is `uncertain`, and an address USPS can't deliver to
-  is `not_found` (`undeliverable`). A USPS correction of a deliverable
+  US addresses get USPS delivery point data from Google Address Validation
+  (CASS mode) instead when its key is configured (`provider: 'usps'` on the
+  result). There, `verified` needs USPS to confirm the delivery point. A
+  missing or unrecognized apartment or unit (`unit_missing`,
+  `unit_unconfirmed`) or an address USPS lists as vacant (`vacant`) is
+  `uncertain`, and an address USPS can't deliver to is `not_found`
+  (`undeliverable`). A USPS correction of a deliverable
   address is kept in `matchedComponents` and used as the mailing address.
 
   `issues` names every reason. A different city alone is listed there but
