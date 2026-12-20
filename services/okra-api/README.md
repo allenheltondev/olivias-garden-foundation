@@ -67,6 +67,8 @@ USPS_CREDENTIALS_PARAMETER_NAME="/ogf/okra/$ENV/usps-api-credentials" \
   npm run seed-requests:check-addresses -- --table "$TABLE" --force --interval-ms 60000 --limit 50
 ```
 
-A deliverable USPS address that differs from the submission is stored in `matchedComponents`
-and used as the mailing address (tier `corrected`). A missing or unrecognized unit, a vacant
-address or several possible matches is `uncertain` with no correction (tier `risky`).
+A confirmed deliverable USPS address is stored in `matchedComponents` and is what gets mailed:
+tier `ready` when it matches the submission, `corrected` when USPS changed it (PO Boxes
+included). A missing house number on either side, a unit USPS doesn't confirm or match, a
+vacant address or several possible matches is `uncertain` with no correction (tier `risky`).
+An incomplete USPS response is retried, never saved.

@@ -4,15 +4,16 @@ import { createUspsLookup, getUspsLookup, resetUspsCache, uspsErrorCode } from '
 const reply = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
 const query = { streetAddress: '100 Garden Lane', secondaryAddress: null, city: 'Austin', state: 'TX', ZIPCode: '78701' };
 const token = reply(200, { access_token: 'tok-1', expires_in: '28799' });
+const ok = { address: { ZIPCode: '78701' }, additionalInfo: { DPVConfirmation: 'Y' } };
 
 describe('USPS Addresses client', () => {
   beforeEach(() => resetUspsCache());
 
   it('gets a token once, reuses it, and sends only the fields it has', async () => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValue(reply(200, { address: { ZIPCode: '78701' } }));
+    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValue(reply(200, ok));
     const lookup = createUspsLookup({ clientId: 'id', clientSecret: 'secret' }, { fetchImpl });
     await lookup(query);
-    expect(await lookup(query)).toEqual({ address: { ZIPCode: '78701' } });
+    expect(await lookup(query)).toEqual(ok);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ client_id: 'id', client_secret: 'secret', grant_type: 'client_credentials' });
     const url = new URL(fetchImpl.mock.calls[1][0]);
@@ -26,7 +27,7 @@ describe('USPS Addresses client', () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(token).mockResolvedValueOnce(reply(401, {}))
       .mockResolvedValueOnce(reply(200, { access_token: 'tok-2', expires_in: '28799' }))
-      .mockResolvedValueOnce(reply(200, { address: {} }));
+      .mockResolvedValueOnce(reply(200, ok));
     await createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query);
     expect(fetchImpl.mock.calls[3][1].headers.authorization).toBe('Bearer tok-2');
   });
@@ -39,6 +40,15 @@ describe('USPS Addresses client', () => {
     expect(await lookup(query)).toEqual({ errorCode: '010005' });
     await expect(lookup(query)).rejects.toThrow(/429/);
     expect(uspsErrorCode({ error: { code: '010006' } })).toBe('010006');
+  });
+
+  it.each([
+    ['an unreadable body', { ok: true, status: 200, json: async () => { throw new SyntaxError('bad'); } }],
+    ['no address', reply(200, {})],
+    ['no DPV result', reply(200, { address: { ZIPCode: '78701' }, additionalInfo: {} })],
+  ])('throws on a 200 with %s', async (_, response) => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(token).mockResolvedValueOnce(response);
+    await expect(createUspsLookup({ clientId: 'id', clientSecret: 's' }, { fetchImpl })(query)).rejects.toThrow(/incomplete/);
   });
 
   it('throws when the token request fails', async () => {

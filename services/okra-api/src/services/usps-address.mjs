@@ -128,7 +128,13 @@ export function createUspsLookup({ clientId, clientSecret }, { fetchImpl = fetch
       });
       if (response.status === 401 && attempt === 0) continue; // token revoked or expired early
       const body = await readJson(response);
-      if (response.ok) return body ?? {};
+      if (response.ok) {
+        // An unreadable or partial success must not be saved as a verdict: throw so it is retried.
+        if (!body?.address || typeof body.address !== 'object' || !body.additionalInfo?.DPVConfirmation) {
+          throw new UspsError(`USPS returned an incomplete address result (${response.status})`, { status: response.status });
+        }
+        return body;
+      }
       const code = uspsErrorCode(body);
       if ((response.status === 400 || response.status === 404) && (NOT_FOUND_CODES.has(code) || code === MULTIPLE_MATCHES_CODE)) {
         return { errorCode: code };
