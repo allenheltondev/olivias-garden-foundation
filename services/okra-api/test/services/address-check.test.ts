@@ -459,6 +459,22 @@ describe('USPS address check', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('never replaces a USPS verdict that arrived after the backfill scan (P3)', async () => {
+    const item = { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
+    const uspsLookup = vi.fn().mockResolvedValue(found());
+    const send = vi.fn().mockResolvedValueOnce({ Item: { ...item, addressCheck: { status: 'verified', provider: 'usps' } } });
+    const deps = { docClient: { send }, geocode: vi.fn(), uspsLookup, uspsOnly: true, tableName: 't', now: () => NOW };
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+    expect(uspsLookup).not.toHaveBeenCalled(); // no quota spent
+
+    send.mockReset().mockResolvedValueOnce({ Item: { ...item, addressCheck: { status: 'verified' } } })
+      .mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' }); // USPS verdict landed during the lookup
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+    const write = send.mock.calls[1][0].input;
+    expect(write.ConditionExpression).toContain('#check.#provider <> :usps');
+    expect(write.ExpressionAttributeValues[':usps']).toBe('usps');
+  });
+
   it('throws when USPS fails, so the event is retried and nothing is written', async () => {
     const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin } });
     const uspsLookup = vi.fn().mockRejectedValue(new Error('Address validation failed (429 RESOURCE_EXHAUSTED)'));
