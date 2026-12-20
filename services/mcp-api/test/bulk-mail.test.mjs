@@ -40,6 +40,7 @@ function fakeOkra(state) {
       state.batches.push(created);
       return ok({ created: true, batch: created }, 201);
     }
+    if (parts[2] === 'operations') return ok({ readiness: { defaultBatchSize: 12 } });
     if (!batch) return ok({ error: { message: 'Bulk mail batch not found' } }, 404);
     if (event.httpMethod === 'PATCH') {
       state.patches.push(body);
@@ -49,6 +50,7 @@ function fakeOkra(state) {
       return ok({ batch });
     }
     if (parts[3] === 'close') {
+      state.tiers = body.tiers;
       // Takes two calls, like a close that hit its time budget.
       state.closeCalls += 1;
       if (state.closeCalls < 2) return ok({ complete: false, assigned: 1, target: 3, batch: { ...batch, status: 'closing' } });
@@ -148,6 +150,13 @@ describe('bulk mail tools', () => {
   it('refuses set and add for the same count, and taking away from nothing', async () => {
     await assert.rejects(t.call('record_bulk_mail_progress', { packets: 1, add_packets: 1 }), /not both/);
     await assert.rejects(t.call('record_bulk_mail_progress', { add_envelopes: -5 }), /nothing to take away/);
+  });
+
+  it('reports readiness and passes selected tiers through close continuations', async () => {
+    assert.deepEqual(await t.call('get_seed_batch_readiness'), { defaultBatchSize: 12 });
+    t.state.batches.push({ id: BATCH, status: 'preparing', packetsPrepared: 3 });
+    await t.call('close_bulk_mail_batch', { tiers: ['ready', 'risky'] });
+    assert.deepEqual(t.state.tiers, ['ready', 'risky']);
   });
 
   it('closes the batch, calling again until it finishes, and returns the addresses as CSV', async () => {

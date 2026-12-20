@@ -35,7 +35,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
 
-const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
+export const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
 const UNCERTAINTIES = ['street_partial', 'interpolated', 'low_score', 'unconfirmed'];
 /** Below this overall match score a match isn't called verified. */
@@ -129,7 +129,7 @@ export function streetTokens(value) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => STREET_WORDS[word] ?? word);
+    .map((word) => Object.hasOwn(STREET_WORDS, word) ? STREET_WORDS[word] : word);
 }
 
 /**
@@ -216,6 +216,14 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
     issues,
     placeType: best.PlaceType ?? null,
     matchedAddress: clean(found.Label),
+    ...(['mismatch', 'uncertain'].includes(status) ? {
+      // Explicit null distinguishes an incomplete new result from a legacy label.
+      matchedComponents: addressLevel && found.AddressNumber && found.Street && found.Locality
+      && found.Region?.Code && found.PostalCode ? {
+          line1: [found.AddressNumber, found.Street].join(' '), city: found.Locality,
+          region: found.Region.Code, postalCode: found.PostalCode,
+        } : null
+    } : {}),
     matchedPostalCode: clean(found.PostalCode),
     ...(Number.isFinite(score) ? { matchScore: Math.round(score * 100) / 100 } : {}),
     checkedAt
@@ -251,8 +259,10 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
   if (!tableName) throw new Error('SEED_REQUESTS_TABLE_NAME is not configured');
 
   const { Item: item } = await docClient.send(new GetCommand({ TableName: tableName, Key: { requestId }, ConsistentRead: true }));
-  if (!item || !item.createdAt || !isCheckableRequest(item)) return null;
+  if (!item || !item.createdAt || item.bulkMailBatchId || !isCheckableRequest(item)) return null;
 
+  if (deps.onlyMissing && item.addressCheck) return null;
+  if (deps.status && (item.requestStatus ?? 'open') !== deps.status) return null;
   const verdict = evaluateAddressCheck(item.shippingAddress, await geocode(buildAddressQuery(item.shippingAddress)), deps.now?.());
 
   try {
@@ -260,9 +270,13 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
       TableName: tableName,
       Key: { requestId },
       UpdateExpression: 'SET #check = :check',
-      ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress',
+      ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress AND attribute_not_exists(bulkMailBatchId)'
+        + (deps.onlyMissing ? ' AND (attribute_not_exists(#check) OR #check = :empty)' : '')
+        + (deps.status === 'open' ? ' AND (attribute_not_exists(requestStatus) OR requestStatus = :status)'
+          : deps.status ? ' AND requestStatus = :status' : ''),
       ExpressionAttributeNames: { '#check': 'addressCheck' },
-      ExpressionAttributeValues: { ':check': verdict, ':checkedAddress': item.shippingAddress }
+      ExpressionAttributeValues: { ':check': verdict, ':checkedAddress': item.shippingAddress,
+        ...(deps.onlyMissing ? { ':empty': null } : {}), ...(deps.status ? { ':status': deps.status } : {}) }
     }));
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') return null; // deleted or corrected meanwhile

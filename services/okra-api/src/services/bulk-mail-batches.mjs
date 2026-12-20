@@ -12,6 +12,7 @@ import {
   scanAll,
   toQueueItem,
 } from './seed-request-admin.mjs';
+import { DEFAULT_TIERS, readiness } from './seed-mailing.mjs';
 import { MARKETING_MAIL_MIN_PIECES, isDomesticMail, mailingListCsv, mailingRow } from './mailing-list.mjs';
 
 /**
@@ -96,6 +97,7 @@ function toBatch(item) {
     packetsPrepared: item.packetsPrepared ?? 0,
     envelopesPrepared: item.envelopesPrepared ?? 0,
     // Set when closing starts: how many requests to set aside.
+    includedTiers: item.includedTiers ?? null,
     targetCount: item.targetCount ?? null,
     requestCount: requestIds.length,
     requestIds,
@@ -374,10 +376,10 @@ export function isConditionOnlyCancel(err) {
  * tell which); or 'busy' when it was cancelled for a transient reason, after
  * a few retries.
  */
-async function reserveRequests(ids, batchId, target, now, hold, members) {
+async function reserveRequests(ids, batchId, target, now, hold, members, snapshots) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await sendReservation(ids, batchId, target, now, hold, members);
+      await sendReservation(ids, batchId, target, now, hold, members, snapshots);
       return 'reserved';
     } catch (err) {
       if (isConditionOnlyCancel(err)) return 'ineligible';
@@ -393,21 +395,27 @@ async function reserveRequests(ids, batchId, target, now, hold, members) {
   }
 }
 
-async function sendReservation(ids, batchId, target, now, hold, members) {
+async function sendReservation(ids, batchId, target, now, hold, members, snapshots) {
   await dynamo.send(new TransactWriteCommand({
     TransactItems: [
       ...ids.map((requestId, index) => ({
         Update: {
           TableName: tableName(),
           Key: { requestId },
-          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now, bulkMailSlot = :slot',
+          UpdateExpression: 'SET #batch = :batchId, #assignedAt = :now, bulkMailSlot = :slot REMOVE duplicateOf',
           ConditionExpression: 'attribute_exists(createdAt) AND (attribute_not_exists(#status) OR #status = :openStatus) '
-            + 'AND attribute_not_exists(#batch)'
+            + 'AND attribute_not_exists(#batch) AND shippingAddress = :address '
+            + (snapshots.get(requestId).addressCheck ? 'AND addressCheck = :check' : 'AND (attribute_not_exists(addressCheck) OR addressCheck = :check)')
+            + (snapshots.get(requestId).storedDuplicateOf ? ' AND duplicateOf = :previousKeeper' : ' AND attribute_not_exists(duplicateOf)')
+            + (snapshots.get(requestId).addressQuality ? ' AND addressQuality = :quality' : ' AND (attribute_not_exists(addressQuality) OR addressQuality = :quality)')
             + (hold ? ' AND (addressQuality.#code = :verified OR (attribute_not_exists(addressQuality) '
               + 'AND (attribute_not_exists(addressCheck.#code) OR addressCheck.#code = :verified)))' : ''),
           ExpressionAttributeNames: { '#batch': 'bulkMailBatchId', '#assignedAt': 'bulkMailAssignedAt', '#status': 'requestStatus',
             ...(hold ? { '#code': 'status' } : {}) },
           ExpressionAttributeValues: { ':batchId': batchId, ':now': now, ':openStatus': 'open', ':slot': members + index,
+            ':quality': snapshots.get(requestId).addressQuality ?? null,
+            ...(snapshots.get(requestId).storedDuplicateOf ? { ':previousKeeper': snapshots.get(requestId).storedDuplicateOf } : {}),
+            ':address': snapshots.get(requestId).shippingAddress, ':check': snapshots.get(requestId).addressCheck ?? null,
             ...(hold ? { ':verified': 'verified' } : {}) },
         },
       })),
@@ -456,17 +464,22 @@ export function defaultCloseCount(item) {
 }
 
 /**
- * Close a batch: set aside the oldest open mailed US requests, `count` of them
+ * Close a batch: set aside the oldest eligible mail requests, `count` of them
  * (default: envelopes, else packets), and freeze the list. Stops at
  * `deadline` with `complete: false`; call again to carry on. Closing a batch
  * that is already ready (or later) returns it as it is.
  *
- * Only US addresses are taken: nonprofit bulk mail is domestic only. Other
- * mailed requests (Canada) stay open, to be sent one by one, and are counted
- * in `passedOver.outsideUs`.
+ * The first close sets the tiers. International selection prevents nonprofit induction.
  */
-export async function closeBulkMailBatch(batchId, { count, hold = false } = {}, { deadline = Date.now() + 6000 } = {}) {
+export async function closeBulkMailBatch(batchId, { count, tiers, hold = false } = {}, { deadline = Date.now() + 6000 } = {}) {
   let item = await requireBatchItem(batchId);
+  function checkSelection(batch) {
+    const selected = batch.includedTiers;
+    if (tiers && selected && (tiers.length !== selected.length || tiers.some((tier) => !selected.includes(tier)))) {
+      throw fail('INVALID_TIERS', 'This batch already uses ' + selected.join(', ') + '. Omit tiers to resume.');
+    }
+  }
+  checkSelection(item);
   if (['ready', 'sending', 'sent'].includes(item.batchStatus)) {
     return { complete: true, alreadyClosed: true, batch: toBatch(item) };
   }
@@ -482,57 +495,45 @@ export async function closeBulkMailBatch(batchId, { count, hold = false } = {}, 
     }
     const now = new Date().toISOString();
     const updated = await updateBatch(batchId, ['preparing'], {
-      set: ['indexedMail = :indexed', 'holdFlagged = :hold', '#batchStatus = :closing', '#targetCount = :target', '#closingAt = :now', '#requestIds = :empty'],
+      set: ['includedTiers = :tiers', 'indexedMail = :indexed', 'holdFlagged = :hold', '#batchStatus = :closing', '#targetCount = :target', '#closingAt = :now', '#requestIds = :empty'],
       names: { '#targetCount': 'targetCount', '#closingAt': 'closingStartedAt', '#requestIds': 'requestIds' },
-      values: { ':indexed': true, ':hold': hold, ':closing': 'closing', ':target': target, ':now': now, ':empty': [] },
+      values: { ':tiers': tiers ?? DEFAULT_TIERS, ':indexed': true, ':hold': hold, ':closing': 'closing', ':target': target, ':now': now, ':empty': [] },
     }, now);
     item = updated ?? await requireBatchItem(batchId);
-    if (item.batchStatus !== 'closing') return closeBulkMailBatch(batchId, { count }, { deadline });
+    checkSelection(item);
+    if (item.batchStatus !== 'closing') return closeBulkMailBatch(batchId, { count, tiers, hold }, { deadline });
   }
 
   const target = item.targetCount;
-  // Keep a bounded work list off the hot batch item across time budgets.
-  // This is only a hint: every tag and the append are conditional. Refresh
-  // from the queue if stale candidates exhaust the saved list.
+  // A correction or reopen can change the keeper even when a candidate's
+  // own tier is unchanged. Recompute across the current open queue on resume.
   const large = target > 100;
-  const key = 'mail-plan#' + batchId;
-  const plan = large ? (await dynamo.send(new GetCommand({
-    TableName: tableName(), Key: { requestId: key }, ConsistentRead: true,
-  }))).Item : null;
-  let passedOver = plan?.passedOver;
   let members = item.requestIds.length;
-  let candidates = plan?.ids;
-  let scanned = false;
+  const selected = item.includedTiers ?? DEFAULT_TIERS;
   const now = new Date().toISOString();
-  while (members < target && item.batchStatus === 'closing') {
+  const passedOver = { outsideUs: 0, tiers: {}, duplicates: 0 };
+  if (members < target && item.batchStatus === 'closing') {
     const listed = new Set(item.requestIds);
-    if (!candidates) {
-      const open = await listSeedRequests('open');
-      scanned = true;
-      const eligible = open.filter((r) => isDomesticMail(r) && !r.bulkMailBatchId && !listed.has(r.id)).sort(oldestFirst);
-      passedOver = {
-        outsideUs: open.filter((r) => r.fulfillmentMethod === 'mail' && !r.bulkMailBatchId && !isDomesticMail(r)).length,
-      };
-      if (item.holdFlagged) passedOver.heldBack = eligible.filter(flagged).length;
-      candidates = eligible.filter((r) => !item.holdFlagged || !flagged(r)).map((r) => r.id);
+    const open = await listSeedRequests('open', { mailSweep: true });
+    const eligible = open.filter((r) => selected.includes(r.batchTier) && !r.duplicateOf
+      && !r.bulkMailBatchId && !listed.has(r.id)).sort(oldestFirst);
+    const snapshots = new Map(eligible.map((row) => [row.id, row]));
+    for (const row of open) {
+      if (!row.batchTier || row.bulkMailBatchId || listed.has(row.id)) continue;
+      if (!selected.includes(row.batchTier)) {
+        passedOver.tiers[row.batchTier] = (passedOver.tiers[row.batchTier] ?? 0) + 1;
+      } else if (row.duplicateOf) passedOver.duplicates++;
     }
-    candidates = candidates.filter((id) => !listed.has(id));
+    passedOver.outsideUs = passedOver.tiers.international ?? 0;
+    if (item.holdFlagged) passedOver.heldBack = eligible.filter(flagged).length;
+    let candidates = eligible.filter((r) => !item.holdFlagged || !flagged(r)).map((r) => r.id);
     let width = large ? 90 : 1;
     while (candidates.length && members < target) {
       if (Date.now() >= deadline) {
-        if (large && scanned) {
-          await dynamo.send(new UpdateCommand({
-            TableName: tableName(), Key: { requestId: key },
-            UpdateExpression: 'SET #ids = :ids, passedOver = :passed, expiresAt = :expires',
-            ExpressionAttributeNames: { '#ids': 'ids' },
-            ExpressionAttributeValues: { ':ids': candidates.slice(0, MAX_BULK_MAIL_BATCH_SIZE),
-              ':passed': passedOver, ':expires': Math.floor(Date.now() / 1000) + 86400 },
-          }));
-        }
         return { complete: false, assigned: members, target, passedOver, batch: toBatch(item) };
       }
       const ids = candidates.slice(0, Math.min(width, target - members));
-      const outcome = await reserveRequests(ids, batchId, target, now, item.holdFlagged, members);
+      const outcome = await reserveRequests(ids, batchId, target, now, item.holdFlagged, members, snapshots);
       if (outcome === 'reserved') {
         members += ids.length;
         candidates.splice(0, ids.length);
@@ -556,10 +557,7 @@ export async function closeBulkMailBatch(batchId, { count, hold = false } = {}, 
         width = large ? 90 : 1;
       }
     }
-    if (scanned) break;
-    candidates = null;
   }
-  passedOver ??= { outsideUs: 0 };
 
   // Freeze the list, at the version we read so no join is missed in the shortfall.
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -600,7 +598,7 @@ export async function getBulkMailBatch(batchId, { offset = 0, pending = false } 
  * The mailing list for a closed batch, oldest request first, in the format a
  * nonprofit mail shop imports (mailing-list.mjs): rows, CSV, a file name and
  * notes for the shop. Requests cancelled or reopened since it closed, and any
- * address outside the US, are left out and listed in `excluded`; rows the
+ * unselected international address, are left out and listed in `excluded`; rows the
  * shop may need to fix are listed in `issues`.
  */
 export async function bulkMailBatchAddresses(batchId, offset = 0, expectedRevision) {
@@ -627,7 +625,7 @@ export async function bulkMailBatchAddresses(batchId, offset = 0, expectedRevisi
       excluded.push({ id: r.id, name: r.name, reason: `request is ${r.requestStatus}` });
       continue;
     }
-    if (!isDomesticMail(r)) {
+    if (!isDomesticMail(r) && !item.includedTiers?.includes('international')) {
       excluded.push({ id: r.id, name: r.name, reason: 'not a US address: nonprofit bulk mail is domestic only; mail it on its own' });
       continue;
     }
@@ -647,6 +645,7 @@ export async function bulkMailBatchAddresses(batchId, offset = 0, expectedRevisi
   const day = (batch.readyAt ?? new Date().toISOString()).slice(0, 10);
   const slug = String(batch.label ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   const notes = [];
+  if (item.includedTiers?.includes('international')) notes.push('International selection. Do not use USPS nonprofit mail.');
   if (total < MARKETING_MAIL_MIN_PIECES) {
     notes.push(
       `${total} pieces is under the USPS Marketing Mail minimum of ${MARKETING_MAIL_MIN_PIECES} pieces (or 50 lb) per mailing; ` +
@@ -663,7 +662,7 @@ export async function bulkMailBatchAddresses(batchId, offset = 0, expectedRevisi
     revision,
     notes,
     nextOffset,
-    csv: mailingListCsv(rows),
+    csv: mailingListCsv(rows, item.includedTiers?.includes('international')),
   };
 }
 
@@ -683,6 +682,9 @@ export async function sendBulkMailBatch(batchId, cognitoSub, { requestIds, mapLo
   const starting = item.batchStatus === 'ready';
   if (starting || (recordMissing && !item.mailing)) {
     const authorization = starting ? await setting('authorization') : item.authorization ?? await setting('authorization');
+    if (mailing?.nonprofit && item.includedTiers?.includes('international')) {
+      throw fail('INVALID_STATE', 'International batches cannot use USPS nonprofit mail');
+    }
     if (mailing?.nonprofit && (!authorization?.number || authorization.approved > mailing.induction)) {
       throw fail('INVALID_STATE', 'Record the approved authorization before nonprofit induction');
     }
@@ -884,8 +886,9 @@ export async function mailOperations() {
     authorization.useBy = due.toISOString().slice(0, 10);
     authorization.daysRemaining = Math.ceil((due.getTime() - Date.now()) / 86400000);
   }
-  const remaining = open.filter((r) => isDomesticMail(r) && !r.bulkMailBatchId).length;
-  if (!stock) return { authorization, remaining, supplies: null };
+  const report = readiness(open);
+  const remaining = report.defaultBatchSize;
+  if (!stock) return { readiness: report, authorization, remaining, supplies: null };
   const preparing = batches.filter((b) => b.status === 'preparing');
   const packets = consumption(batches, 'packetsPrepared') - stock.packetBase;
   const stuffed = consumption(batches, 'envelopesPrepared') - stock.envelopeBase;
@@ -896,7 +899,7 @@ export async function mailOperations() {
     const gap = Math.max(0, remaining - prepared) - amount;
     if (gap > 0) shortages[key] = gap;
   }
-  return { authorization, remaining, supplies: { revision: stock.revision, onHand, shortages } };
+  return { readiness: report, authorization, remaining, supplies: { revision: stock.revision, onHand, shortages } };
 }
 
 // One atomic chunk. A concurrent import must re-read both the request

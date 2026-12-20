@@ -240,6 +240,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin, scopes 
       description:
         'Okra seed requests by status (open = waiting to be sent; waitlisted = on the optional waitlist, not yet committed), with name, how they want them (mail or in person), ' +
         'address, notes and map pin. Newest first by default; order "oldest" lists the ones waiting longest first. ' +
+        'Open mail includes mailingAddress, mailingAddressSource, batchTier and duplicateOf (keeper ID if flagged). ' +
         'Each row also has addressCheck (whether the mailing address was found: verified, uncertain, mismatch, street_not_found, ' +
         'not_found; null until checked), source (where it came from: referrer, landing page, UTM tags, a hash and network ' +
         'of the IP, user agent; null for older requests) and heardAboutUs. For a fake/duplicate check use review_seed_requests.',

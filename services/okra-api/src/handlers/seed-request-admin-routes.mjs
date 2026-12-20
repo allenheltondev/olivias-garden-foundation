@@ -1,3 +1,4 @@
+import { readiness } from '../services/seed-mailing.mjs';
 import { errorResponse } from '../services/pagination.mjs';
 import { parseMapLocation } from '../services/seed-shipment-pins.mjs';
 import { normalizeAddress } from '../services/normalize-text.mjs';
@@ -115,7 +116,7 @@ export function registerSeedRequestAdminRoutes(app, { validateLimit, validatePag
       const total = all.length;
       const start = (page - 1) * limit;
       const data = await attachMapPins(all.slice(start, start + limit));
-      return { data, total, page, limit };
+      return { data, total, page, limit, ...(status === 'open' ? { readiness: readiness(all) } : {}) };
     } catch (err) {
       logError(err, 'GET /admin/requests');
       return errorResponse(500, 'INTERNAL_ERROR', 'An unexpected error occurred');

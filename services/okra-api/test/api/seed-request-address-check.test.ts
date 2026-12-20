@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { listSeedRequests, refreshHouseholds, indexIntake } = vi.hoisted(() => ({
+  listSeedRequests: vi.fn(async () => [{ id: 'r1', duplicateOf: 'r0' }]),
+  refreshHouseholds: vi.fn(), indexIntake: vi.fn(async () => 'r0')
+}));
+vi.mock('../../src/services/seed-households.mjs', () => ({ refreshHouseholds, indexIntake }));
+vi.mock('../../src/services/seed-request-admin.mjs', () => ({
+  listSeedRequests
+}));
+
 const { mockCheck } = vi.hoisted(() => ({ mockCheck: vi.fn() }));
 vi.mock('../../src/services/address-check.mjs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/services/address-check.mjs')>()),
@@ -10,6 +19,7 @@ import { handler } from '../../src/handlers/seed-request-address-check.mjs';
 import { selectRequests } from '../../scripts/backfill-seed-address-checks.mjs';
 
 beforeEach(() => {
+  vi.clearAllMocks();
   mockCheck.mockReset();
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -20,7 +30,16 @@ describe('seed request address check handler', () => {
   it('checks the request named in the event', async () => {
     mockCheck.mockResolvedValue({ status: 'verified', issues: [] });
     await handler({ id: 'evt', detail: { requestId: 'r1', correlationId: 'c1' } });
-    expect(mockCheck).toHaveBeenCalledWith('r1');
+    expect(mockCheck).toHaveBeenCalledWith('r1', { onlyMissing: true });
+    expect(listSeedRequests).not.toHaveBeenCalled();
+    expect(indexIntake).toHaveBeenCalledWith('r1');
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"duplicateOf":"r0"'));
+  });
+
+  it('reports older keepers during a daily sweep without rechecking', async () => {
+    expect(await handler({ sweep: true })).toEqual([{ id: 'r1', duplicateOf: 'r0' }]);
+    expect(refreshHouseholds).toHaveBeenCalledWith([{ id: 'r1', duplicateOf: 'r0' }]);
+    expect(mockCheck).not.toHaveBeenCalled();
   });
 
   it('ignores an event without a requestId', async () => {
@@ -38,6 +57,7 @@ describe('backfill selectRequests', () => {
   const mail = { fulfillmentMethod: 'mail', shippingAddress: { line1: '1 A St', country: 'US' }, createdAt: 'x' };
   const items = [
     { requestId: 'open-unchecked', ...mail },
+    { requestId: 'reserved', ...mail, bulkMailBatchId: 'batch' },
     { requestId: 'open-checked', ...mail, addressCheck: { status: 'verified' } },
     { requestId: 'done', ...mail, requestStatus: 'handled' },
     { requestId: 'in-person', fulfillmentMethod: 'in_person', createdAt: 'x' },

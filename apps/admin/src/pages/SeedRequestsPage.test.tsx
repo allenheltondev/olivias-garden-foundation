@@ -252,3 +252,22 @@ describe('the waitlist tab (#455)', () => {
     expect(screen.queryByText(/still waiting/)).toBeNull();
   });
 });
+
+it('shows queue-wide mail counts, both addresses and the older keeper', async () => {
+  api.listSeedRequestQueue.mockResolvedValue({
+    data: [doneInPerson({
+      requestStatus: 'open', fulfillmentMethod: 'mail', pinAddress: null, mapPin: null,
+      shippingAddress: { line1: '1 Main Street' }, mailingAddress: { line1: '1 Main St' },
+      mailingAddressSource: 'matched', batchTier: 'corrected', duplicateOf: 'older-id',
+    })],
+    readiness: { tiers: { corrected: 12, risky: 0 }, defaultBatchSize: 11, duplicates: [{ id: 'req-1', keeperId: 'older-id' }] },
+    total: 12, page: 1, limit: 1,
+  });
+  render(<SeedRequestsPage session={session} />);
+  expect(await screen.findByText(/11 available for standard batches/)).toBeTruthy();
+  expect(screen.getByText(/12 corrected/)).toBeTruthy();
+  expect(screen.queryByText(/0 risky/)).toBeNull();
+  expect(screen.getByText('1 Main Street')).toBeTruthy();
+  expect(screen.getByText('1 Main St')).toBeTruthy();
+  expect(screen.getByText(/Keep older-id/)).toBeTruthy();
+});

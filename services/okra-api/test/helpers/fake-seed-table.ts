@@ -65,6 +65,7 @@ function checkCondition(item: any, input: any): boolean {
   const condition: string | undefined = input.ConditionExpression;
   if (!condition) return true;
   const vals = input.ExpressionAttributeValues ?? {};
+  if (condition.includes('attribute_not_exists(bulkMailBatchId)') && item?.bulkMailBatchId) return false;
   if (condition === 'attribute_not_exists(requestId)') return item === undefined;
   if (':previous' in vals && condition.startsWith('mailSetting')) return JSON.stringify(item.mailSetting) === JSON.stringify(vals[':previous']);
   if (':handled' in vals && ':batch' in vals) return item?.bulkMailBatchId === vals[':batch'] && item.requestStatus === 'handled';
@@ -81,6 +82,9 @@ function checkCondition(item: any, input: any): boolean {
     return true;
   }
   if (':openStatus' in vals) {
+    // A duplicate flag arriving after the scan invalidates the selection.
+    if (condition.includes('attribute_not_exists(duplicateOf)') && item?.duplicateOf) return false;
+    if (':previousKeeper' in vals && item?.duplicateOf !== vals[':previousKeeper']) return false;
     // Bulk mail reservation, request side: an open request in no batch.
     const status = item?.requestStatus ?? 'open';
     return Boolean(item?.createdAt) && status === 'open' && item.bulkMailBatchId === undefined;

@@ -10,6 +10,7 @@ import {
   removeSeedRequestMapPin,
   reopenSeedRequest,
   setSeedRequestPinAddress,
+  type SeedReadiness,
   type SeedRequestAddress,
   type SeedRequestQueueItem,
   type SeedRequestStatus,
@@ -106,6 +107,7 @@ function statusDate(request: SeedRequestQueueItem, status: SeedRequestStatus): s
 export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
   const [status, setStatus] = useState<SeedRequestStatus>('open');
   const [requests, setRequests] = useState<SeedRequestQueueItem[]>([]);
+  const [readiness, setReadiness] = useState<SeedReadiness>();
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -128,7 +130,7 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
           ? await getSeedWaitlist(session.accessToken).then((waitlist) => {
               if (isActive()) setWaitlistEnabled(waitlist.waitlistEnabled);
               const start = (targetPage - 1) * PAGE_SIZE;
-              return { data: waitlist.data.slice(start, start + PAGE_SIZE), total: waitlist.total };
+              return { readiness: undefined, data: waitlist.data.slice(start, start + PAGE_SIZE), total: waitlist.total };
             })
           : await listSeedRequestQueue(session.accessToken, {
               status: targetStatus,
@@ -137,6 +139,7 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
             });
         if (!isActive()) return;
         setRequests(next.data);
+        setReadiness(next.readiness);
         setTotal(next.total);
         setLoadCount((n) => n + 1);
         setError(null);
@@ -445,6 +448,14 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
       <div className="admin-section__header">
         <PageHeading title={`${copy.title} (${total})`}>
           <p>{copy.body}</p>
+          {status === 'open' && readiness && Object.values(readiness.tiers).some(Boolean) && (
+            <p>
+              <strong>{readiness.defaultBatchSize} available for standard batches</strong>
+              {' · '}{readiness.duplicates.length} potential duplicates
+              <br />
+              Open mail · {Object.entries(readiness.tiers).filter(([, count]) => count > 0).map(([tier, count]) => count + ' ' + tier).join(' · ')}
+            </p>
+          )}
         </PageHeading>
         <Button
           className="admin-refresh-action"
@@ -517,6 +528,13 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
                         : request.visitDetails?.approximateDate || 'No date provided'}
                     </dd>
                   </div>
+                  {request.mailingAddress && status === 'open' && (
+                    <div>
+                      <dt>Mailing address · {request.batchTier} ({request.mailingAddressSource})</dt>
+                      <dd>{formatAddress({ ...request, shippingAddress: request.mailingAddress })}</dd>
+                      {request.duplicateOf && <dd><strong>Potential duplicate · Keep {request.duplicateOf}</strong></dd>}
+                    </div>
+                  )}
                   {describeAddressCheck(request) ? (
                     <div>
                       <dt>Address check</dt>

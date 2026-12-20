@@ -13,7 +13,7 @@ headers:
     value: postman-okra-bulk-mail-close-missing
 body:
   mode: raw
-  raw: '{}'
+  raw: '{"tiers":["ready","corrected"]}'
 scripts:
   - type: afterResponse
     language: text/javascript

@@ -1,3 +1,4 @@
+import { TIERS } from '../services/seed-mailing.mjs';
 import { uspsState } from '../services/mailing-list.mjs';
 import { z } from 'zod';
 import { errorResponse } from '../services/pagination.mjs';
@@ -92,7 +93,7 @@ function batchIdParam(ctx) {
 
 function transitionErrorResponse(err) {
   if (err.code === 'NOT_FOUND') return errorResponse(404, 'NOT_FOUND', err.message);
-  if (err.code === 'INVALID_COUNT' || err.code === 'NOTHING_TO_CLOSE' || err.code === 'TOO_MANY') {
+  if (err.code === 'INVALID_TIERS' || err.code === 'INVALID_COUNT' || err.code === 'NOTHING_TO_CLOSE' || err.code === 'TOO_MANY') {
     return errorResponse(400, err.code, err.message);
   }
   return errorResponse(409, 'INVALID_STATE', err.message);
@@ -264,6 +265,10 @@ export function registerBulkMailAdminRoutes(app) {
     if (!batchId) return errorResponse(404, 'NOT_FOUND', 'Bulk mail batch not found');
     const body = parseBody(ctx);
     if (!body) return errorResponse(400, 'INVALID_BODY', 'Request body must be a JSON object');
+    if (body.tiers !== undefined && (!Array.isArray(body.tiers) || !body.tiers.length ||
+      body.tiers.some((tier) => !TIERS.includes(tier)) || new Set(body.tiers).size !== body.tiers.length)) {
+      return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'Choose distinct tiers from ' + TIERS.join(', '));
+    }
     if (body.hold_flagged !== undefined && typeof body.hold_flagged !== 'boolean') {
       return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', 'hold_flagged must be boolean');
     }
@@ -271,7 +276,7 @@ export function registerBulkMailAdminRoutes(app) {
     if (!count.ok) return errorResponse(400, 'INVALID_BULK_MAIL_INPUT', count.message);
     if (!adminSub(ctx)) return errorResponse(403, 'FORBIDDEN', 'Admin user not found');
     return run('POST /admin/requests/bulk-mail/:id/close', { batchId }, () =>
-      closeBulkMailBatch(batchId, { count: count.value, hold: body.hold_flagged }, { deadline: Date.now() + WORK_BUDGET_MS }));
+      closeBulkMailBatch(batchId, { count: count.value, hold: body.hold_flagged, tiers: body.tiers }, { deadline: Date.now() + WORK_BUDGET_MS }));
   });
 
   app.get('/requests/bulk-mail/:id/addresses', async (ctx) => {

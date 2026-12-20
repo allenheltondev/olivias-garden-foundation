@@ -702,6 +702,8 @@ paths:
                 required:
                   - data
                 properties:
+                  readiness:
+                    $ref: '#/components/schemas/SeedMailReadiness'
                   data:
                     type: array
                     items:
@@ -935,10 +937,18 @@ paths:
   /admin/requests/bulk-mail/operations:
     get:
       operationId: getMailOperations
-      summary: Authorization and use deadline, stock on hand and shortages against unassigned domestic mail.
+      summary: Authorization and use deadline, stock on hand and shortages against available ready and corrected mail.
       tags: [admin]
       responses:
-        '200': { description: Mail operations summary or import counts }
+        '200':
+          description: Mail operations including readiness for all open mail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  readiness:
+                    $ref: '#/components/schemas/SeedMailReadiness'
         '400': { description: Invalid input }
         '403': { description: Forbidden }
         '404': { description: Record missing }
@@ -1156,15 +1166,14 @@ paths:
       operationId: closeBulkMailBatch
       summary: Set aside the oldest open mailed requests for a batch
       description: >-
-        Tags the oldest open mailed US requests that are in no other batch, as
+        Tags the oldest eligible open mail requests that are in no other batch, as
         many as `count` (default: envelopes prepared, else packets prepared),
         with a conditional write per request, then freezes the list
         (`ready`). Requests stay open. Works for a few seconds per call: when
         `complete` is false the batch is `closing`; call again to carry on.
         Closing a batch already ready, sending or sent returns it with
-        `alreadyClosed: true`. Nonprofit bulk mail is domestic only, so
-        requests with an address outside the US stay open; `passedOver.outsideUs`
-        counts them.
+        `alreadyClosed: true`. Choose tiers on first close. Duplicate households are held for review.
+        Selecting international adds Country to the CSV and disallows USPS nonprofit terms.
       tags:
         - admin
       parameters:
@@ -1181,6 +1190,12 @@ paths:
             schema:
               type: object
               properties:
+                tiers:
+                  type: array
+                  uniqueItems: true
+                  minItems: 1
+                  default: [ready, corrected]
+                  items: { type: string, enum: [ready, corrected, risky, unchecked, international] }
                 hold_flagged: { type: boolean, default: false }
                 count:
                   type: integer
@@ -1207,10 +1222,17 @@ paths:
                   passedOver:
                     type: object
                     properties:
+                      tiers:
+                        type: object
+                        description: Unassigned requests excluded by tier, omitting zero counts.
+                        additionalProperties: { type: integer }
+                      duplicates:
+                        type: integer
+                        description: Duplicate households held within selected tiers.
                       outsideUs:
                         type: integer
         '400':
-          description: Nothing to close (NOTHING_TO_CLOSE), too many (TOO_MANY) or invalid count
+          description: Nothing to close (NOTHING_TO_CLOSE), too many (TOO_MANY) or invalid count or conflicting retry tiers
           content:
             application/json:
               schema:
@@ -1240,7 +1262,7 @@ paths:
         `issues` lists rows with an unrecognised state or ZIP or a failed
         address check; `notes` warns when the list is under the USPS
         Marketing Mail minimum of 200 pieces. Requests cancelled or reopened
-        since the batch closed, and addresses outside the US, are left out
+        since the batch closed, and international addresses unless explicitly included, are left out
         and listed in `excluded`.
       tags:
         - admin
@@ -2338,6 +2360,31 @@ components:
         version:
           type: integer
 
+    SeedMailTierCounts:
+      type: object
+      required: [ready, corrected, risky, unchecked, international]
+      properties:
+        ready: { type: integer }
+        corrected: { type: integer }
+        risky: { type: integer }
+        unchecked: { type: integer }
+        international: { type: integer }
+    SeedMailReadiness:
+      type: object
+      description: All open mail before pagination. Available counts exclude reserved requests and later copies of a household.
+      properties:
+        tiers:
+          $ref: '#/components/schemas/SeedMailTierCounts'
+        available:
+          $ref: '#/components/schemas/SeedMailTierCounts'
+        defaultBatchSize: { type: integer }
+        duplicates:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              keeperId: { type: string }
     SeedRequestQueueItem:
       type: object
       required:
@@ -2391,6 +2438,12 @@ components:
           type: string
           format: date-time
           nullable: true
+        mailingAddress:
+          type: object
+          description: Derived delivery address. The original remains in shippingAddress.
+        mailingAddressSource: { type: string, enum: [submitted, matched] }
+        batchTier: { type: string, enum: [ready, corrected, risky, unchecked, international] }
+        duplicateOf: { type: string, description: Open keeper request ID (reservations take priority) }
         addressCheck:
           type: object
           nullable: true

@@ -204,6 +204,20 @@ describe('checkSeedRequestAddress', () => {
     geocode.mockReset();
   });
 
+  it('skips checked or closed rows on resume and guards a concurrent check', async () => {
+    const item = { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
+    const options = { ...deps, onlyMissing: true, status: 'open' };
+    for (const extra of [{ addressCheck: { status: 'verified' } }, { requestStatus: 'handled' }]) {
+      send.mockResolvedValueOnce({ Item: { ...item, ...extra } });
+      expect(await checkSeedRequestAddress('r1', options)).toBeNull();
+    }
+    expect(geocode).not.toHaveBeenCalled();
+    geocode.mockResolvedValue(geocodeResult());
+    send.mockResolvedValueOnce({ Item: item }).mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' });
+    expect(await checkSeedRequestAddress('r1', options)).toBeNull();
+    expect(send.mock.calls[3][0].input.ConditionExpression).toContain('attribute_not_exists(#check)');
+  });
+
   it('looks up a mailed request and saves the verdict', async () => {
     send.mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin } });
     send.mockResolvedValueOnce({});
@@ -217,7 +231,7 @@ describe('checkSeedRequestAddress', () => {
     expect(send.mock.calls[0][0].input).toEqual({ TableName: 'seed-requests', Key: { requestId: 'r1' }, ConsistentRead: true });
     const update = send.mock.calls[1][0].input;
     expect(update.Key).toEqual({ requestId: 'r1' });
-    expect(update.ConditionExpression).toBe('attribute_exists(createdAt) AND shippingAddress = :checkedAddress');
+    expect(update.ConditionExpression).toBe('attribute_exists(createdAt) AND shippingAddress = :checkedAddress AND attribute_not_exists(bulkMailBatchId)');
     expect(update.ExpressionAttributeValues[':checkedAddress']).toEqual(austin);
     expect(update.ExpressionAttributeValues[':check']).toEqual(verdict);
   });
