@@ -476,6 +476,7 @@ Resources:
         Variables:
           SEED_HOUSEHOLDS_TABLE_NAME: !Ref SeedHouseholdsTable
           SEED_REQUESTS_TABLE_NAME: !Ref SeedRequestsTable
+          USPS_CREDENTIALS_PARAMETER_NAME: !Sub '/ogf/okra/${EnvironmentName}/usps-api-credentials'
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -484,6 +485,9 @@ Resources:
                 - dynamodb:Query
                 - dynamodb:BatchWriteItem
               Resource: !GetAtt SeedHouseholdsTable.Arn
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ogf/okra/${EnvironmentName}/usps-api-credentials'
             - Effect: Allow
               Action:
                 - dynamodb:GetItem

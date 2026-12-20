@@ -1,7 +1,10 @@
 /**
  * Does a mailed seed request's address exist? Derived data: a worker looks the
- * address up with Amazon Location (Geo Places `Geocode`) after the request is
- * stored and writes the verdict to the request's `addressCheck` attribute.
+ * address up after the request is stored and writes the verdict to the
+ * request's `addressCheck` attribute. US addresses go to the USPS Addresses
+ * API when it is configured (usps-address.mjs, `evaluateUspsAddress`, verdicts
+ * carry `provider: 'usps'`); everything else uses Amazon Location (Geo Places
+ * `Geocode`).
  * Nothing transactional reads it; it is there for the operator's review (admin
  * app, operator MCP server). Re-running a check overwrites the verdict.
  *
@@ -34,6 +37,8 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
+import { splitZip, uspsState } from './mailing-list.mjs';
+import { MULTIPLE_MATCHES_CODE, getUspsLookup } from './usps-address.mjs';
 
 export const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
@@ -230,6 +235,100 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
   };
 }
 
+/**
+ * The USPS Addresses API query for a US shipping address, or null when it
+ * lacks what USPS requires (a street, a state, and a city or ZIP Code).
+ */
+export function buildUspsQuery(address) {
+  const state = uspsState(address.region);
+  const zip = splitZip(address.postalCode);
+  const city = clean(address.city);
+  if (!clean(address.line1) || !state || (!city && !zip)) return null;
+  return {
+    streetAddress: clean(address.line1),
+    secondaryAddress: clean(address.line2),
+    city,
+    state,
+    ZIPCode: zip?.zip5 ?? null,
+  };
+}
+
+/** USPS DPV results short of fully deliverable: the building is known but the unit isn't. */
+const DPV_UNIT_ISSUES = { D: 'unit_missing', S: 'unit_unconfirmed' };
+
+/**
+ * The verdict for a US address from a USPS Addresses API result. Pure.
+ * USPS Delivery Point Validation decides: fully deliverable (DPV Y) is
+ * verified when the house number, street and ZIP Code agree with what was
+ * entered, and otherwise carries USPS's corrected address in
+ * `matchedComponents`. A missing or unconfirmed unit (DPV D/S), a vacant
+ * delivery point, or several possible matches is uncertain with no
+ * correction. Not deliverable (DPV N) or not resolvable is not_found.
+ */
+export function evaluateUspsAddress(address, result, now = new Date()) {
+  const checkedAt = now.toISOString();
+  const base = { provider: 'usps', placeType: null };
+  if (result?.errorCode === MULTIPLE_MATCHES_CODE) {
+    return { ...base, status: 'uncertain', issues: ['multiple_matches'], matchedAddress: null, matchedComponents: null, matchedPostalCode: null, checkedAt };
+  }
+  const found = result?.address;
+  const info = result?.additionalInfo ?? {};
+  const dpv = clean(info.DPVConfirmation)?.toUpperCase() ?? null;
+  const zip5 = clean(found?.ZIPCode);
+  const zip4 = clean(found?.ZIPPlus4);
+  const postalCode = zip5 ? zip5 + (zip4 ? '-' + zip4 : '') : null;
+  const matchedAddress = found
+    ? [[clean(found.streetAddress), clean(found.secondaryAddress)].filter(Boolean).join(' '),
+      [clean(found.city), [clean(found.state), postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')]
+      .filter(Boolean).join(', ') || null
+    : null;
+  const usps = found ? { dpv, carrierRoute: clean(info.carrierRoute), vacant: info.vacant === 'Y', cmra: info.DPVCMRA === 'Y' } : undefined;
+  if (!found || !dpv || dpv === 'N') {
+    return { ...base, status: 'not_found', issues: found ? ['undeliverable'] : [], matchedAddress, matchedPostalCode: postalCode,
+      ...(usps ? { usps } : {}), checkedAt };
+  }
+
+  const entered = parseStreetLine(address.line1);
+  const standardized = parseStreetLine(found.streetAddress);
+  const issues = [];
+  const enteredNumber = normalizeHouseNumber(entered.number);
+  const foundNumber = normalizeHouseNumber(standardized.number);
+  if (enteredNumber && foundNumber && enteredNumber !== foundNumber) issues.push('house_number');
+  const street = compareStreets(entered.street, standardized.street);
+  if (street === 'different') issues.push('street_name');
+  else if (street === 'partial') issues.push('street_partial');
+  if (!postalCodesAgree(address.postalCode, postalCode, 'US')) issues.push('postal_code');
+  const enteredState = uspsState(address.region);
+  if (enteredState && clean(found.state) && enteredState !== clean(found.state).toUpperCase()) issues.push('region');
+  if (normalizePlaceName(address.city) && normalizePlaceName(found.city)
+    && normalizePlaceName(address.city) !== normalizePlaceName(found.city)) issues.push('city');
+  if (DPV_UNIT_ISSUES[dpv]) issues.push(DPV_UNIT_ISSUES[dpv]);
+  if (info.vacant === 'Y') issues.push('vacant');
+
+  const deliverable = dpv === 'Y' && info.vacant !== 'Y';
+  let status;
+  if (issues.some((issue) => DISAGREEMENTS.includes(issue))) status = 'mismatch';
+  else if (!deliverable || issues.includes('street_partial')) status = 'uncertain';
+  else status = 'verified';
+
+  return {
+    ...base,
+    status,
+    issues,
+    matchedAddress,
+    ...(status === 'verified' ? {} : {
+      // Only a deliverable USPS address is safe to mail in place of what was entered.
+      matchedComponents: deliverable && clean(found.streetAddress) && clean(found.city) && clean(found.state) && postalCode ? {
+        line1: clean(found.streetAddress), line2: clean(found.secondaryAddress) ?? '', city: clean(found.city),
+        region: clean(found.state), postalCode,
+      } : null,
+    }),
+    matchedPostalCode: postalCode,
+    usps,
+    checkedAt,
+  };
+}
+
 function amazonLocationGeocoder(client) {
   // IntendedUse Storage: Amazon Location's terms require it when results are stored.
   return (query) => client.send(new GeocodeCommand({ ...query, MaxResults: 1, IntendedUse: 'Storage' }));
@@ -255,6 +354,7 @@ function getDefaultDeps() {
  */
 export async function checkSeedRequestAddress(requestId, deps = {}) {
   const { docClient, geocode } = { ...getDefaultDeps(), ...deps };
+  const uspsLookup = deps.uspsLookup !== undefined ? deps.uspsLookup : await getUspsLookup();
   const tableName = deps.tableName ?? process.env.SEED_REQUESTS_TABLE_NAME;
   if (!tableName) throw new Error('SEED_REQUESTS_TABLE_NAME is not configured');
 
@@ -263,7 +363,12 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
 
   if (deps.onlyMissing && item.addressCheck) return null;
   if (deps.status && (item.requestStatus ?? 'open') !== deps.status) return null;
-  const verdict = evaluateAddressCheck(item.shippingAddress, await geocode(buildAddressQuery(item.shippingAddress)), deps.now?.());
+  // US addresses go to USPS when it is configured and the address has what it needs.
+  const address = item.shippingAddress;
+  const uspsQuery = uspsLookup && clean(address.country)?.toUpperCase() === 'US' ? buildUspsQuery(address) : null;
+  const verdict = uspsQuery
+    ? evaluateUspsAddress(address, await uspsLookup(uspsQuery), deps.now?.())
+    : evaluateAddressCheck(address, await geocode(buildAddressQuery(address)), deps.now?.());
 
   try {
     await docClient.send(new UpdateCommand({

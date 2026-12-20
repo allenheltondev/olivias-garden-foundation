@@ -201,6 +201,17 @@ describe('describeAddressCheck', () => {
     expect(addressNeedsAttention(check('not_found'))).toBe(true);
     expect(addressNeedsAttention(check('street_not_found', ['not_address_level']))).toBe(true);
   });
+
+  it('describes USPS delivery point results', () => {
+    expect(describeAddressCheck(check('uncertain', ['unit_missing']))).toBe(
+      'Probably real, but not confirmed: the apartment or unit number is missing.'
+    );
+    expect(addressNeedsAttention(check('uncertain', ['vacant']))).toBe(true);
+    expect(addressNeedsAttention(check('uncertain', ['multiple_matches']))).toBe(true);
+    expect(describeAddressCheck(check('not_found', ['undeliverable'], '1 MAIN ST, AUSTIN, TX 78701-1234'))).toBe(
+      'USPS knows this address but can\u2019t deliver to it. Closest match: 1 MAIN ST, AUSTIN, TX 78701-1234.'
+    );
+  });
 });
 
 describe('describeSource', () => {

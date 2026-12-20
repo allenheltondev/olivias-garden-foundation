@@ -2462,12 +2462,22 @@ components:
                 only partly matched, the match was interpolated, the score was
                 low or missing, or either side lacked a field to compare. mismatch: the house number, street, postal code or
                 state disagree. street_not_found: only the street, town or
-                postal code matched. not_found: nothing matched.
+                postal code matched. not_found: nothing matched. US addresses
+                are checked with the USPS Addresses API when configured
+                (provider: usps): verified needs USPS delivery point
+                confirmation; a missing or unrecognized unit (unit_missing,
+                unit_unconfirmed), a vacant address (vacant) or several
+                possible matches (multiple_matches) is uncertain; an address
+                USPS can't deliver to is not_found (undeliverable).
+            provider:
+              type: string
+              enum: [usps]
+              description: Set when USPS made the check; absent for Amazon Location.
             issues:
               type: array
               items:
                 type: string
-                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed]
+                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed, unit_missing, unit_unconfirmed, vacant, multiple_matches, undeliverable]
             placeType:
               type: string
               nullable: true

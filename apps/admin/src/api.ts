@@ -151,7 +151,13 @@ export interface SeedRequestAddressCheck {
     | 'interpolated'
     | 'low_score'
     | 'unconfirmed'
+    | 'unit_missing'
+    | 'unit_unconfirmed'
+    | 'vacant'
+    | 'multiple_matches'
+    | 'undeliverable'
   >;
+  provider?: 'usps';
   placeType?: string | null;
   matchedAddress?: string | null;
   matchedPostalCode?: string | null;
