@@ -14,12 +14,17 @@ vi.mock('@aws-sdk/client-geo-places', () => ({
 import {
   MIN_VERIFIED_SCORE,
   buildAddressQuery,
+  buildUspsQuery,
   checkSeedRequestAddress,
   evaluateAddressCheck,
+  evaluateUspsAddress,
+  unitId,
   isCheckableRequest,
   normalizePostalCode,
   parseStreetLine
 } from '../../src/services/address-check.mjs';
+import { mailingFields } from '../../src/services/seed-mailing.mjs';
+import { createUspsLookup, fromGoogle, resetUspsCache } from '../../src/services/usps-address.mjs';
 
 const NOW = new Date('2026-12-06T12:00:00Z');
 const austin = { line1: '100 Garden Lane', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' };
@@ -275,5 +280,205 @@ describe('checkSeedRequestAddress', () => {
     send.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'ConditionalCheckFailedException' }));
     geocode.mockResolvedValue(geocodeResult());
     expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+  });
+});
+
+describe('USPS address check', () => {
+  const found = (address: Record<string, unknown> = {}, info: Record<string, unknown> = {}) => ({
+    address: { streetAddress: '100 GARDEN LN', secondaryAddress: null, city: 'AUSTIN', state: 'TX', ZIPCode: '78701', ZIPPlus4: '1234', ...address },
+    additionalInfo: { DPVConfirmation: 'Y', DPVCMRA: 'N', vacant: 'N', carrierRoute: 'C001', ...info },
+  });
+
+  it('builds a query only when USPS can resolve it, with state codes and five-digit ZIPs', () => {
+    expect(buildUspsQuery({ ...austin, region: 'Texas', postalCode: '78701-9999', line2: 'Apt 2' }))
+      .toEqual({ streetAddress: '100 Garden Lane', secondaryAddress: 'Apt 2', city: 'Austin', state: 'TX', ZIPCode: '78701' });
+    expect(buildUspsQuery({ ...austin, region: 'Nowhere' })).toBeNull();
+    expect(buildUspsQuery({ ...austin, city: '', postalCode: '' })).toBeNull();
+  });
+
+  const mail = (shippingAddress: Record<string, unknown>, addressCheck: unknown) =>
+    mailingFields({ fulfillmentMethod: 'mail', shippingAddress, addressCheck });
+
+  it('verifies a deliverable address that matches and mails the USPS form of it', () => {
+    const verdict = evaluateUspsAddress({ ...austin, region: 'Texas' }, found(), NOW);
+    expect(verdict).toMatchObject({ provider: 'usps', status: 'verified', issues: [], matchedPostalCode: '78701-1234', usps: { dpv: 'Y' } });
+    expect(mail(austin, verdict)).toEqual({
+      batchTier: 'ready', mailingAddressSource: 'matched',
+      mailingAddress: { line1: '100 GARDEN LN', line2: '', city: 'AUSTIN', region: 'TX', postalCode: '78701-1234', country: 'US' },
+    });
+  });
+
+  it('holds a street without a house number even when USPS returns a numbered address (P1)', () => {
+    const entered = { ...austin, line1: 'Garden Lane' };
+    const verdict = evaluateUspsAddress(entered, found(), NOW);
+    expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null });
+    expect(verdict.issues).toContain('unconfirmed');
+    expect(mail(entered, verdict)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted', mailingAddress: { line1: 'Garden Lane' } });
+  });
+
+  it('keeps the confirmed unit and holds a unit USPS did not match (P1)', () => {
+    for (const entered of [{ ...austin, line2: 'Apt 2' }, { ...austin, line1: '100 Garden Lane #2' }]) {
+      const verdict = evaluateUspsAddress(entered, found({ secondaryAddress: 'APT 2' }), NOW);
+      expect(verdict.status).toBe('verified');
+      expect(mail(entered, verdict)).toMatchObject({ batchTier: 'ready', mailingAddress: { line1: '100 GARDEN LN', line2: 'APT 2' } });
+    }
+    for (const [entered, secondary] of [[austin, 'APT 2'], [{ ...austin, line2: 'Apt 3' }, 'APT 2'], [{ ...austin, line2: 'Apt 2' }, null]] as const) {
+      const verdict = evaluateUspsAddress(entered, found({ secondaryAddress: secondary }), NOW);
+      expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null });
+      expect(verdict.issues).toContain('unit_unconfirmed');
+      expect(mail(entered, verdict).batchTier).toBe('risky');
+    }
+  });
+
+  it('keeps separators inside unit numbers, so a changed unit is held (P1)', () => {
+    expect(unitId('Apt 1-2')).toBe('1-2');
+    expect(unitId('APT 12')).toBe('12');
+    expect(unitId('#2')).toBe(unitId('Apt. 2'));
+    const entered = { ...austin, line2: 'Apt 1-2' };
+    const changed = evaluateUspsAddress(entered, found({ secondaryAddress: 'APT 12' }), NOW);
+    expect(changed).toMatchObject({ status: 'uncertain', matchedComponents: null });
+    expect(changed.issues).toContain('unit_unconfirmed');
+    expect(mail(entered, changed)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted', mailingAddress: { line2: 'Apt 1-2' } });
+    const same = evaluateUspsAddress(entered, found({ secondaryAddress: 'APT 1-2' }), NOW);
+    expect(mail(entered, same)).toMatchObject({ batchTier: 'ready', mailingAddress: { line2: 'APT 1-2' } });
+  });
+
+  it('never verifies a confirmation without a ZIP Code', () => {
+    const verdict = evaluateUspsAddress(austin, found({ ZIPCode: null, ZIPPlus4: null }), NOW);
+    expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null });
+    expect(mail(austin, verdict).batchTier).toBe('risky');
+  });
+
+  it('mails a USPS-confirmed PO Box correction (P2)', () => {
+    const entered = { ...austin, line1: 'P.O. Box 123', postalCode: '78702' };
+    const verdict = evaluateUspsAddress(entered, found({ streetAddress: 'PO BOX 123' }), NOW);
+    expect(verdict).toMatchObject({ status: 'mismatch', issues: ['postal_code'] });
+    expect(mail(entered, verdict)).toMatchObject({
+      batchTier: 'corrected', mailingAddressSource: 'matched', mailingAddress: { line1: 'PO BOX 123', postalCode: '78701-1234' },
+    });
+    expect(evaluateUspsAddress({ ...entered, postalCode: '78701' }, found({ streetAddress: 'PO BOX 124' }), NOW).issues).toContain('house_number');
+    expect(evaluateUspsAddress(austin, found({ streetAddress: 'PO BOX 123' }), NOW).issues).toContain('street_name');
+  });
+
+  it('carries the USPS correction for a deliverable address that differs', () => {
+    const verdict = evaluateUspsAddress({ ...austin, postalCode: '78702' }, found({ streetAddress: '100 N GARDEN LN' }), NOW);
+    expect(verdict.status).toBe('mismatch');
+    expect(verdict.issues).toEqual(expect.arrayContaining(['postal_code', 'street_partial']));
+    expect(verdict.matchedComponents).toEqual({ line1: '100 N GARDEN LN', line2: '', city: 'AUSTIN', region: 'TX', postalCode: '78701-1234' });
+    expect(mail(austin, verdict))
+      .toMatchObject({ batchTier: 'corrected', mailingAddressSource: 'matched', mailingAddress: { line1: '100 N GARDEN LN' } });
+  });
+
+  it.each([
+    [{ DPVConfirmation: 'D' }, 'unit_missing'],
+    [{ DPVConfirmation: 'S' }, 'unit_unconfirmed'],
+    [{ vacant: 'Y' }, 'vacant'],
+  ])('leaves a known building with an unconfirmed delivery point uncertain and uncorrected (%o)', (info, issue) => {
+    const verdict = evaluateUspsAddress(austin, found({}, info), NOW);
+    expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null });
+    expect(verdict.issues).toContain(issue);
+    expect(mailingFields({ fulfillmentMethod: 'mail', shippingAddress: austin, addressCheck: verdict }).batchTier).toBe('risky');
+  });
+
+  it('tells an undeliverable address (DPV N) from one USPS did not verify', () => {
+    const undeliverable = evaluateUspsAddress(austin, found({}, { DPVConfirmation: 'N' }), NOW);
+    expect(undeliverable).toMatchObject({ status: 'not_found', issues: ['undeliverable'] });
+    const unverified = evaluateUspsAddress(austin, { errorCode: 'unverified' }, NOW);
+    expect(unverified).toMatchObject({ status: 'uncertain', issues: ['unconfirmed'], matchedComponents: null });
+    expect(mail(austin, unverified)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted' });
+  });
+
+  it('holds a no-stat address USPS does not deliver to (P1)', () => {
+    const verdict = evaluateUspsAddress(austin, found({}, { noStat: 'Y', noStatReason: 5 }), NOW);
+    expect(verdict).toMatchObject({ status: 'uncertain', matchedComponents: null, usps: { noStat: true, noStatReason: 5 } });
+    expect(verdict.issues).toContain('no_stat');
+    expect(mail(austin, verdict)).toMatchObject({ batchTier: 'risky', mailingAddressSource: 'submitted' });
+  });
+
+  it('turns a Google CASS response into the final mailing address', () => {
+    const entered = { ...austin, line2: 'Apt 2' };
+    const google = { result: { uspsData: {
+      standardizedAddress: { firstAddressLine: '100 GARDEN LN APT 2', city: 'AUSTIN', state: 'TX', zipCode: '78701', zipCodeExtension: '1234' },
+      dpvConfirmation: 'Y', dpvVacant: 'N',
+    } } };
+    const verdict = evaluateUspsAddress(entered, fromGoogle(google), NOW);
+    expect(verdict.status).toBe('verified');
+    expect(mail(entered, verdict)).toEqual({
+      batchTier: 'ready', mailingAddressSource: 'matched',
+      mailingAddress: { line1: '100 GARDEN LN', line2: 'APT 2', city: 'AUSTIN', region: 'TX', postalCode: '78701-1234', country: 'US' },
+    });
+  });
+
+  it('uses USPS for US addresses and Amazon Location otherwise', async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const geocode = vi.fn().mockResolvedValue(geocodeResult());
+    const uspsLookup = vi.fn().mockResolvedValue(found());
+    const deps = { docClient: { send }, geocode, uspsLookup, tableName: 'seed-requests', now: () => NOW };
+    const item = { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
+    send.mockResolvedValueOnce({ Item: item });
+    expect(await checkSeedRequestAddress('r1', deps)).toMatchObject({ provider: 'usps', status: 'verified' });
+    expect(uspsLookup).toHaveBeenCalledWith(buildUspsQuery(austin));
+    expect(geocode).not.toHaveBeenCalled();
+
+    send.mockResolvedValueOnce({ Item: { ...item, shippingAddress: { ...austin, country: 'CA', region: 'ON' } } });
+    await checkSeedRequestAddress('r1', deps);
+    send.mockResolvedValueOnce({ Item: item });
+    await checkSeedRequestAddress('r1', { ...deps, uspsLookup: null });
+    expect(uspsLookup).toHaveBeenCalledTimes(1);
+    expect(geocode).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes nothing for an unreadable USPS success, so the event is retried (P2)', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin } });
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } });
+    resetUspsCache();
+    const uspsLookup = createUspsLookup({ apiKey: 'k' }, { fetchImpl });
+    await expect(checkSeedRequestAddress('r1', { docClient: { send }, geocode: vi.fn(), uspsLookup, tableName: 't' }))
+      .rejects.toThrow(/incomplete/);
+    expect(send).toHaveBeenCalledTimes(1); // the read only: no UpdateCommand
+  });
+
+  it('writes nothing for a DPV Y result missing its ZIP Code (P2)', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin } });
+    const partial = { result: { uspsData: { dpvConfirmation: 'Y', standardizedAddress: { firstAddressLine: '100 GARDEN LN', city: 'AUSTIN', state: 'TX' } } } };
+    const fetchImpl = vi.fn().mockResolvedValueOnce({ ok: true, status: 200, json: async () => partial });
+    resetUspsCache();
+    const uspsLookup = createUspsLookup({ apiKey: 'k' }, { fetchImpl });
+    await expect(checkSeedRequestAddress('r1', { docClient: { send }, geocode: vi.fn(), uspsLookup, tableName: 't' }))
+      .rejects.toThrow(/incomplete/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips rows USPS cannot answer in a USPS-only backfill', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail',
+      shippingAddress: { ...austin, country: 'CA', region: 'ON' } } });
+    const geocode = vi.fn();
+    expect(await checkSeedRequestAddress('r1', { docClient: { send }, geocode, uspsLookup: vi.fn(), uspsOnly: true, tableName: 't' })).toBeNull();
+    expect(geocode).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('never replaces a USPS verdict that arrived after the backfill scan (P3)', async () => {
+    const item = { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
+    const uspsLookup = vi.fn().mockResolvedValue(found());
+    const send = vi.fn().mockResolvedValueOnce({ Item: { ...item, addressCheck: { status: 'verified', provider: 'usps' } } });
+    const deps = { docClient: { send }, geocode: vi.fn(), uspsLookup, uspsOnly: true, tableName: 't', now: () => NOW };
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+    expect(uspsLookup).not.toHaveBeenCalled(); // no quota spent
+
+    send.mockReset().mockResolvedValueOnce({ Item: { ...item, addressCheck: { status: 'verified' } } })
+      .mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' }); // USPS verdict landed during the lookup
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+    const write = send.mock.calls[1][0].input;
+    expect(write.ConditionExpression).toContain('#check.#provider <> :usps');
+    expect(write.ExpressionAttributeValues[':usps']).toBe('usps');
+  });
+
+  it('throws when USPS fails, so the event is retried and nothing is written', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ Item: { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin } });
+    const uspsLookup = vi.fn().mockRejectedValue(new Error('Address validation failed (429 RESOURCE_EXHAUSTED)'));
+    await expect(checkSeedRequestAddress('r1', { docClient: { send }, geocode: vi.fn(), uspsLookup, tableName: 't' })).rejects.toThrow(/429/);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

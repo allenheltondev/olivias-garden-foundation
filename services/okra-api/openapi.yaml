@@ -2462,12 +2462,23 @@ components:
                 only partly matched, the match was interpolated, the score was
                 low or missing, or either side lacked a field to compare. mismatch: the house number, street, postal code or
                 state disagree. street_not_found: only the street, town or
-                postal code matched. not_found: nothing matched.
+                postal code matched. not_found: nothing matched. US addresses
+                get USPS delivery point data from Google Address Validation in
+                CASS mode when configured (provider: usps): verified needs
+                USPS delivery point confirmation; a missing or unrecognized
+                unit (unit_missing, unit_unconfirmed), a vacant or no-stat
+                address (vacant, no_stat), or one USPS didn't run DPV on
+                (unconfirmed) is uncertain; an address USPS can't deliver to
+                is not_found (undeliverable).
+            provider:
+              type: string
+              enum: [usps]
+              description: Set when the check used USPS delivery point data; absent for Amazon Location.
             issues:
               type: array
               items:
                 type: string
-                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed]
+                enum: [house_number, street_name, postal_code, region, city, not_address_level, street_partial, interpolated, low_score, unconfirmed, unit_missing, unit_unconfirmed, vacant, no_stat, undeliverable]
             placeType:
               type: string
               nullable: true

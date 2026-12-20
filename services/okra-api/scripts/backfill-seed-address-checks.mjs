@@ -3,7 +3,7 @@
  * requests that were stored before it existed, or re-run it with --force.
  * New requests are checked by SeedRequestAddressCheckFunction as they arrive.
  *
- *   node scripts/backfill-seed-address-checks.mjs --table <SeedRequestsTableName> [--interval-ms 500] [--limit 25] [--status open] [--force] [--dry-run]
+ *   node scripts/backfill-seed-address-checks.mjs --table <SeedRequestsTableName> [--interval-ms 500] [--limit 25] [--status open] [--force | --usps] [--dry-run]
  *
  * The table name is the `SeedRequestsTableName` output of ogf-okra-<env>.
  * Runs with your AWS credentials (dynamodb Scan/GetItem/UpdateItem on the
@@ -14,16 +14,25 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb';
-import { checkSeedRequestAddress, isCheckableRequest } from '../src/services/address-check.mjs';
+import { buildUspsQuery, checkSeedRequestAddress, isCheckableRequest } from '../src/services/address-check.mjs';
+import { getUspsLookup } from '../src/services/usps-address.mjs';
 
 const STATUSES = ['open', 'handled', 'cancelled', 'all'];
 
-export function selectRequests(items, { status = 'open', force = false } = {}) {
+/**
+ * With `usps`, only US requests USPS can be asked about that don't have a
+ * USPS verdict yet, whatever else they have: each run moves on to new rows,
+ * so a `--limit` sized to the daily quota works through the queue.
+ */
+export function selectRequests(items, { status = 'open', force = false, usps = false } = {}) {
   return items.filter((item) => {
     const id = String(item.requestId ?? '');
     if (!item.createdAt || id.startsWith('stats#') || id.startsWith('ratelimit#')) return false;
     if (item.bulkMailBatchId || !isCheckableRequest(item)) return false;
-    if (!force && item.addressCheck) return false;
+    if (usps) {
+      if (item.addressCheck?.provider === 'usps') return false;
+      if (String(item.shippingAddress.country).trim().toUpperCase() !== 'US' || !buildUspsQuery(item.shippingAddress)) return false;
+    } else if (!force && item.addressCheck) return false;
     if (status === 'all') return true;
     return (item.requestStatus ?? 'open') === status;
   });
@@ -48,6 +57,7 @@ async function main() {
       'interval-ms': { type: 'string', default: '500' },
       limit: { type: 'string' },
       force: { type: 'boolean', default: false },
+      usps: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false }
     }
   });
@@ -59,7 +69,10 @@ async function main() {
   if (!Number.isSafeInteger(interval) || interval < 250 || interval > 2147483647) throw new Error('Use --interval-ms of at least 250');
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Use a positive integer --limit');
   const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-  const targets = selectRequests(await scanAll(client, values.table), { status: values.status, force: values.force }).slice(0, limit);
+  if (values.usps && !(await getUspsLookup())) {
+    throw new Error('--usps needs GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME or GOOGLE_ADDRESS_VALIDATION_API_KEY');
+  }
+  const targets = selectRequests(await scanAll(client, values.table), { status: values.status, force: values.force, usps: values.usps }).slice(0, limit);
   console.log(`${targets.length} request(s) to check${values['dry-run'] ? ' (dry run)' : ''}`);
   if (values['dry-run']) return;
 
@@ -68,7 +81,8 @@ async function main() {
     if (index) await sleep(interval);
     try {
       const verdict = await checkSeedRequestAddress(item.requestId, {
-        tableName: values.table, onlyMissing: !values.force, status: values.status === 'all' ? undefined : values.status
+        tableName: values.table, onlyMissing: !values.force && !values.usps, uspsOnly: values.usps,
+        status: values.status === 'all' ? undefined : values.status
       });
       const status = verdict?.status ?? 'skipped';
       tally[status] = (tally[status] ?? 0) + 1;

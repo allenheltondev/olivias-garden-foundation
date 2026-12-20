@@ -1,4 +1,4 @@
-import { ADDRESS_LEVEL, parseStreetLine, normalizePlaceName, normalizePostalCode, streetTokens } from './address-check.mjs';
+import { ADDRESS_LEVEL, parseStreetLine, poBoxNumber, normalizePlaceName, normalizePostalCode, streetTokens } from './address-check.mjs';
 import { splitZip, uspsState } from './mailing-list.mjs';
 
 export const TIERS = ['ready', 'corrected', 'risky', 'unchecked', 'international'];
@@ -50,13 +50,19 @@ export function mailingFields(item) {
   // A verified audit (including NCOA) applies to the current shipping address.
   const check = item.addressQuality?.status === 'verified' ? { status: 'verified' } : item.addressCheck;
   const status = check?.status;
-  const canCorrect = (status === 'mismatch' || status === 'uncertain')
-    && (!check.placeType || ADDRESS_LEVEL.has(check.placeType))
-    && !check.issues?.includes('not_address_level');
+  // USPS sends matchedComponents only for a confirmed deliverable address,
+  // verified ones included, so the standardized form is what gets mailed.
+  const usps = check?.provider === 'usps';
+  const canCorrect = usps ? Boolean(check.matchedComponents)
+    : (status === 'mismatch' || status === 'uncertain')
+      && (!check.placeType || ADDRESS_LEVEL.has(check.placeType))
+      && !check.issues?.includes('not_address_level');
   const verifiedZip = splitZip(check?.matchedPostalCode);
   const match = canCorrect || (status === 'verified' && !verifiedZip?.zip4) ? parseMatch(check, country) : null;
   const matchedZip = splitZip(match?.postalCode);
-  const matched = Boolean(canCorrect && match && parseStreetLine(match.line1).number && clean(match.city) && clean(match.region)
+  // Amazon street-level results can't replace a submission; a USPS-confirmed PO Box can.
+  const numbered = match && (parseStreetLine(match.line1).number || (usps && poBoxNumber(match.line1)));
+  const matched = Boolean(canCorrect && numbered && clean(match.city) && clean(match.region)
     && clean(match.postalCode) && (country !== 'US' || matchedZip));
   const verifierZip = matchedZip?.zip4 ? matchedZip : verifiedZip;
   const mailingAddress = normalize(matched ? match : submitted, country, matched || status === 'verified' ? verifierZip : null);

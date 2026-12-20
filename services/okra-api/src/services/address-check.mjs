@@ -1,7 +1,10 @@
 /**
  * Does a mailed seed request's address exist? Derived data: a worker looks the
- * address up with Amazon Location (Geo Places `Geocode`) after the request is
- * stored and writes the verdict to the request's `addressCheck` attribute.
+ * address up after the request is stored and writes the verdict to the
+ * request's `addressCheck` attribute. US addresses get USPS delivery point
+ * data from Google Address Validation in CASS mode when it is configured
+ * (usps-address.mjs, `evaluateUspsAddress`, verdicts carry `provider: 'usps'`);
+ * everything else uses Amazon Location (Geo Places `Geocode`).
  * Nothing transactional reads it; it is there for the operator's review (admin
  * app, operator MCP server). Re-running a check overwrites the verdict.
  *
@@ -34,6 +37,8 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GeoPlacesClient, GeocodeCommand } from '@aws-sdk/client-geo-places';
+import { splitZip, uspsState } from './mailing-list.mjs';
+import { UNVERIFIED, getUspsLookup } from './usps-address.mjs';
 
 export const ADDRESS_LEVEL = new Set(['PointAddress', 'InterpolatedAddress']);
 const DISAGREEMENTS = ['house_number', 'street_name', 'postal_code', 'region'];
@@ -230,6 +235,140 @@ export function evaluateAddressCheck(address, geocodeOutput, now = new Date()) {
   };
 }
 
+/**
+ * The USPS lookup query for a US shipping address, or null when it
+ * lacks what USPS requires (a street, a state, and a city or ZIP Code).
+ */
+export function buildUspsQuery(address) {
+  const state = uspsState(address.region);
+  const zip = splitZip(address.postalCode);
+  const city = clean(address.city);
+  if (!clean(address.line1) || !state || (!city && !zip)) return null;
+  return {
+    streetAddress: clean(address.line1),
+    secondaryAddress: clean(address.line2),
+    city,
+    state,
+    ZIPCode: zip?.zip5 ?? null,
+  };
+}
+
+/** USPS DPV results short of fully deliverable: the building is known but the unit isn't. */
+const DPV_UNIT_ISSUES = { D: 'unit_missing', S: 'unit_unconfirmed' };
+const UNIT_WORDS = /\b(?:apt|apartment|unit|suite|ste|bldg|building|fl|floor|rm|room|lot|spc|space)\b|#|,/gi;
+
+/** "PO Box 123" / "P.O. Box 123" / "Post Office Box 123" -> "123"; null for anything else. */
+export function poBoxNumber(line) {
+  const match = clean(line)?.match(/^(?:p\.?\s*o\.?\s*box|post\s+office\s+box)\s*#?\s*([\w-]+)$/i);
+  return match ? match[1].toUpperCase() : null;
+}
+
+/**
+ * Comparable unit identifier: "Apt 2", "APT 2" and "#2" are all "2". Separators
+ * inside it are kept, so "Apt 1-2" ("1-2") never equals "APT 12" ("12").
+ */
+export function unitId(value) {
+  const parts = clean(value)?.replace(UNIT_WORDS, ' ').toUpperCase().split(/[^0-9A-Z]+/).filter(Boolean) ?? [];
+  return parts.length ? parts.join('-') : null;
+}
+
+/** The unit an entered address names, in line 2 or at the end of line 1. */
+function enteredUnit(address) {
+  return unitId(address.line2) ?? unitId(clean(address.line1)?.match(UNIT_MARKER)?.[0]);
+}
+
+/**
+ * The verdict for a US address from USPS delivery point data (usps-address.mjs). Pure.
+ * USPS Delivery Point Validation decides: fully deliverable (DPV Y) is
+ * verified when the house number, street and ZIP Code agree with what was
+ * entered, and otherwise carries USPS's corrected address in
+ * `matchedComponents`. A missing or unconfirmed unit (DPV D/S), a vacant or
+ * no-stat delivery point (USPS doesn't deliver there), or an address USPS
+ * didn't run DPV on is uncertain with no correction. Not deliverable (DPV N)
+ * is not_found.
+ */
+export function evaluateUspsAddress(address, result, now = new Date()) {
+  const checkedAt = now.toISOString();
+  const base = { provider: 'usps', placeType: null };
+  if (result?.errorCode === UNVERIFIED) {
+    // USPS didn't run DPV on it: unconfirmed, not undeliverable. Held for review, never corrected.
+    return { ...base, status: 'uncertain', issues: ['unconfirmed'], matchedAddress: null, matchedComponents: null, matchedPostalCode: null, checkedAt };
+  }
+  const found = result?.address;
+  const info = result?.additionalInfo ?? {};
+  const dpv = clean(info.DPVConfirmation)?.toUpperCase() ?? null;
+  const zip5 = clean(found?.ZIPCode);
+  const zip4 = clean(found?.ZIPPlus4);
+  const postalCode = zip5 ? zip5 + (zip4 ? '-' + zip4 : '') : null;
+  const matchedAddress = found
+    ? [[clean(found.streetAddress), clean(found.secondaryAddress)].filter(Boolean).join(' '),
+      [clean(found.city), [clean(found.state), postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')]
+      .filter(Boolean).join(', ') || null
+    : null;
+  const noStat = clean(info.noStat)?.toUpperCase() === 'Y';
+  const usps = found ? {
+    dpv, carrierRoute: clean(info.carrierRoute), vacant: info.vacant === 'Y', cmra: info.DPVCMRA === 'Y',
+    noStat, ...(noStat && info.noStatReason != null ? { noStatReason: info.noStatReason } : {}),
+  } : undefined;
+  if (!found || !dpv || dpv === 'N') {
+    return { ...base, status: 'not_found', issues: found ? ['undeliverable'] : [], matchedAddress, matchedPostalCode: postalCode,
+      ...(usps ? { usps } : {}), checkedAt };
+  }
+
+  const issues = [];
+  const enteredBox = poBoxNumber(address.line1);
+  const foundBox = poBoxNumber(found.streetAddress);
+  if (enteredBox || foundBox) {
+    // A PO Box has a box number instead of a house number and street.
+    if (!enteredBox || !foundBox) issues.push('street_name');
+    else if (enteredBox !== foundBox) issues.push('house_number');
+  } else {
+    const entered = parseStreetLine(address.line1);
+    const standardized = parseStreetLine(found.streetAddress);
+    const enteredNumber = normalizeHouseNumber(entered.number);
+    const foundNumber = normalizeHouseNumber(standardized.number);
+    // Without a house number on both sides the match can't be checked: hold it.
+    if (!enteredNumber || !foundNumber) issues.push('unconfirmed');
+    else if (enteredNumber !== foundNumber) issues.push('house_number');
+    const street = compareStreets(entered.street, standardized.street);
+    if (street === 'different') issues.push('street_name');
+    else if (street === 'partial') issues.push('street_partial');
+  }
+  if (!postalCodesAgree(address.postalCode, postalCode, 'US')) issues.push('postal_code');
+  else if (!postalCode) issues.push('unconfirmed'); // the client rejects this; never verify without a ZIP
+  const enteredState = uspsState(address.region);
+  if (enteredState && clean(found.state) && enteredState !== clean(found.state).toUpperCase()) issues.push('region');
+  if (normalizePlaceName(address.city) && normalizePlaceName(found.city)
+    && normalizePlaceName(address.city) !== normalizePlaceName(found.city)) issues.push('city');
+  if (DPV_UNIT_ISSUES[dpv]) issues.push(DPV_UNIT_ISSUES[dpv]);
+  else if (enteredUnit(address) !== unitId(found.secondaryAddress)) issues.push('unit_unconfirmed');
+  if (info.vacant === 'Y') issues.push('vacant');
+  if (noStat) issues.push('no_stat');
+
+  const deliverable = dpv === 'Y' && info.vacant !== 'Y' && !noStat
+    && !issues.some((issue) => ['unconfirmed', 'unit_missing', 'unit_unconfirmed'].includes(issue));
+  let status;
+  if (issues.some((issue) => DISAGREEMENTS.includes(issue))) status = 'mismatch';
+  else if (!deliverable || issues.includes('street_partial')) status = 'uncertain';
+  else status = 'verified';
+
+  return {
+    ...base,
+    status,
+    issues,
+    matchedAddress,
+    // Only a confirmed deliverable USPS address is mailed in place of what was
+    // entered; it is used even when verified, so the standardized form goes out.
+    matchedComponents: deliverable && clean(found.streetAddress) && clean(found.city) && clean(found.state) && postalCode ? {
+      line1: clean(found.streetAddress), line2: clean(found.secondaryAddress) ?? '', city: clean(found.city),
+      region: clean(found.state), postalCode,
+    } : null,
+    matchedPostalCode: postalCode,
+    usps,
+    checkedAt,
+  };
+}
+
 function amazonLocationGeocoder(client) {
   // IntendedUse Storage: Amazon Location's terms require it when results are stored.
   return (query) => client.send(new GeocodeCommand({ ...query, MaxResults: 1, IntendedUse: 'Storage' }));
@@ -255,6 +394,7 @@ function getDefaultDeps() {
  */
 export async function checkSeedRequestAddress(requestId, deps = {}) {
   const { docClient, geocode } = { ...getDefaultDeps(), ...deps };
+  const uspsLookup = deps.uspsLookup !== undefined ? deps.uspsLookup : await getUspsLookup();
   const tableName = deps.tableName ?? process.env.SEED_REQUESTS_TABLE_NAME;
   if (!tableName) throw new Error('SEED_REQUESTS_TABLE_NAME is not configured');
 
@@ -262,8 +402,16 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
   if (!item || !item.createdAt || item.bulkMailBatchId || !isCheckableRequest(item)) return null;
 
   if (deps.onlyMissing && item.addressCheck) return null;
+  // USPS backfill: the intake worker may have saved a USPS verdict since the scan.
+  if (deps.uspsOnly && item.addressCheck?.provider === 'usps') return null;
   if (deps.status && (item.requestStatus ?? 'open') !== deps.status) return null;
-  const verdict = evaluateAddressCheck(item.shippingAddress, await geocode(buildAddressQuery(item.shippingAddress)), deps.now?.());
+  // US addresses go to USPS when it is configured and the address has what it needs.
+  const address = item.shippingAddress;
+  const uspsQuery = uspsLookup && clean(address.country)?.toUpperCase() === 'US' ? buildUspsQuery(address) : null;
+  if (deps.uspsOnly && !uspsQuery) return null; // backfill: only rows USPS can answer
+  const verdict = uspsQuery
+    ? evaluateUspsAddress(address, await uspsLookup(uspsQuery), deps.now?.())
+    : evaluateAddressCheck(address, await geocode(buildAddressQuery(address)), deps.now?.());
 
   try {
     await docClient.send(new UpdateCommand({
@@ -272,11 +420,13 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
       UpdateExpression: 'SET #check = :check',
       ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress AND attribute_not_exists(bulkMailBatchId)'
         + (deps.onlyMissing ? ' AND (attribute_not_exists(#check) OR #check = :empty)' : '')
+        + (deps.uspsOnly ? ' AND (attribute_not_exists(#check.#provider) OR #check.#provider <> :usps)' : '')
         + (deps.status === 'open' ? ' AND (attribute_not_exists(requestStatus) OR requestStatus = :status)'
           : deps.status ? ' AND requestStatus = :status' : ''),
-      ExpressionAttributeNames: { '#check': 'addressCheck' },
+      ExpressionAttributeNames: { '#check': 'addressCheck', ...(deps.uspsOnly ? { '#provider': 'provider' } : {}) },
       ExpressionAttributeValues: { ':check': verdict, ':checkedAddress': item.shippingAddress,
-        ...(deps.onlyMissing ? { ':empty': null } : {}), ...(deps.status ? { ':status': deps.status } : {}) }
+        ...(deps.onlyMissing ? { ':empty': null } : {}), ...(deps.uspsOnly ? { ':usps': 'usps' } : {}),
+        ...(deps.status ? { ':status': deps.status } : {}) }
     }));
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') return null; // deleted or corrected meanwhile

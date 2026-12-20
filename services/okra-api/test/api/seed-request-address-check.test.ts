@@ -69,6 +69,22 @@ describe('backfill selectRequests', () => {
     expect(selectRequests(items).map((i) => i.requestId)).toEqual(['open-unchecked']);
   });
 
+  it('advances a USPS migration across consecutive limited runs', () => {
+    const us = { ...mail, shippingAddress: { line1: '1 A St', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' } };
+    const queue = [
+      { requestId: 'amazon-checked', ...us, addressCheck: { status: 'verified' } },
+      { requestId: 'unchecked', ...us },
+      { requestId: 'usps-checked', ...us, addressCheck: { status: 'verified', provider: 'usps' } },
+      { requestId: 'later', ...us, addressCheck: { status: 'mismatch' } },
+      { requestId: 'canada', ...us, shippingAddress: { ...us.shippingAddress, country: 'CA', region: 'ON' } },
+      { requestId: 'no-state', ...us, shippingAddress: { ...us.shippingAddress, region: '' } },
+    ];
+    const first = selectRequests(queue, { usps: true }).slice(0, 2).map((i) => i.requestId);
+    expect(first).toEqual(['amazon-checked', 'unchecked']);
+    for (const item of queue) if (first.includes(item.requestId)) item.addressCheck = { status: 'verified', provider: 'usps' };
+    expect(selectRequests(queue, { usps: true }).slice(0, 2).map((i) => i.requestId)).toEqual(['later']);
+  });
+
   it('re-checks with force and widens with status all', () => {
     expect(selectRequests(items, { force: true }).map((i) => i.requestId)).toEqual(['open-unchecked', 'open-checked']);
     expect(selectRequests(items, { status: 'all' }).map((i) => i.requestId)).toEqual(['open-unchecked', 'done']);

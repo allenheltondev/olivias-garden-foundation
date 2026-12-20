@@ -75,6 +75,10 @@ const UNCERTAINTY_LABELS: Record<string, string> = {
   interpolated: 'the house number\u2019s place on the street was estimated',
   low_score: 'the match is a weak one',
   unconfirmed: 'the lookup didn\u2019t return every detail to compare',
+  unit_missing: 'the apartment or unit number is missing',
+  unit_unconfirmed: 'USPS doesn\u2019t recognize the apartment or unit number',
+  vacant: 'USPS lists the address as vacant',
+  no_stat: 'USPS doesn\u2019t deliver to this address',
 };
 
 function listInWords(items: string[]): string {
@@ -105,13 +109,15 @@ export function describeAddressCheck(request: SeedRequestQueueItem): string | nu
     case 'street_not_found':
       return `Couldn\u2019t find the house itself, only the street, town or postal code.${found}`;
     case 'not_found':
-      return 'Couldn\u2019t find this address.';
+      return check.issues.includes('undeliverable')
+        ? `USPS knows this address but can\u2019t deliver to it.${found}`
+        : 'Couldn\u2019t find this address.';
     default:
       return null;
   }
 }
 
-const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed']);
+const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed', 'unit_missing', 'unit_unconfirmed', 'vacant', 'no_stat']);
 
 /**
  * Whether the address check calls for a closer look before mailing. An
