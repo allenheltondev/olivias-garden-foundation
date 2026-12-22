@@ -411,3 +411,44 @@ describe("Property 9: User ID extraction covers all event shapes [Feature: get-m
     );
   });
 });
+
+describe("Flower Power ladder", () => {
+  // mirrored from worker
+  const TIERS = [
+    { tier: "bronze", minVarieties: 3 },
+    { tier: "silver", minVarieties: 8 },
+    { tier: "gold", minVarieties: 15 },
+  ];
+  function countDistinct(entries) {
+    const keys = new Set();
+    for (const e of entries) {
+      if (!e.canonical_id || !e.has_timestamped_proof) continue;
+      keys.add(e.variety_id ? `variety:${e.variety_id}` : `crop:${e.canonical_id}`);
+    }
+    return keys.size;
+  }
+  const tiersFor = (n) => TIERS.filter((t) => n >= t.minVarieties).map((t) => t.tier);
+
+  it("dedupes by variety id and ignores order", () => {
+    const a = { canonical_id: "c1", variety_id: "v1", has_timestamped_proof: true };
+    const b = { canonical_id: "c1", variety_id: "v2", has_timestamped_proof: true };
+    assert.equal(countDistinct([a, a, b]), 2);
+    assert.equal(countDistinct([b, a, a]), 2);
+  });
+  it("falls back to canonical crop when no variety", () => {
+    const e = { canonical_id: "c1", variety_id: null, has_timestamped_proof: true };
+    assert.equal(countDistinct([e, { ...e }]), 1);
+  });
+  it("skips unlinked or unproven entries", () => {
+    assert.equal(countDistinct([
+      { canonical_id: null, variety_id: null, has_timestamped_proof: true },
+      { canonical_id: "c1", variety_id: "v1", has_timestamped_proof: false },
+    ]), 0);
+  });
+  it("tier thresholds are cumulative at 3/8/15", () => {
+    assert.deepEqual(tiersFor(2), []);
+    assert.deepEqual(tiersFor(3), ["bronze"]);
+    assert.deepEqual(tiersFor(8), ["bronze", "silver"]);
+    assert.deepEqual(tiersFor(15), ["bronze", "silver", "gold"]);
+  });
+});

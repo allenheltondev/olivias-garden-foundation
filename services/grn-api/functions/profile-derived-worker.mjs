@@ -161,6 +161,7 @@ async function syncBadges(client, userId) {
   await syncFirstHarvest(client, userId);
   await syncSeasonLadder(client, userId);
   await syncFruitBadges(client, userId);
+  await syncFlowerPower(client, userId);
   await syncSharingBadges(client, userId);
   await syncPracticeBadges(client, userId);
 }
@@ -249,6 +250,66 @@ async function syncSeasonLadder(client, userId) {
       [userId, badgeKey, s.earnedAt,
        "Gardener Season awarded: met configured annual activity, crop completion, and evidence thresholds",
        JSON.stringify({ badgeFamily: "seasonal_mastery", seasonYear: s.seasonYear, level, criteria: { minActivityWeeks: c.min_activity_weeks, minCropCompletions: c.min_crop_completions, minEvidenceCount: c.min_evidence_count } })]
+    );
+  }
+}
+
+// ── flower power ladder ──────────────────────────────────────────────────────
+
+export const FLOWER_POWER_TIERS = [
+  { tier: "bronze", badgeKey: "flower_power_bronze", minVarieties: 3 },
+  { tier: "silver", badgeKey: "flower_power_silver", minVarieties: 8 },
+  { tier: "gold", badgeKey: "flower_power_gold", minVarieties: 15 },
+];
+
+// Deterministic dedupe: one key per canonical variety, falling back to the
+// canonical crop when the entry has no variety. Entries without a canonical
+// link, or without timestamped photo proof, are not counted.
+export function countDistinctFlowerVarieties(entries) {
+  const keys = new Set();
+  for (const e of entries) {
+    if (!e.canonical_id || !e.has_timestamped_proof) continue;
+    keys.add(e.variety_id ? `variety:${e.variety_id}` : `crop:${e.canonical_id}`);
+  }
+  return keys.size;
+}
+
+export function flowerPowerTiersFor(varietyCount) {
+  return FLOWER_POWER_TIERS.filter((t) => varietyCount >= t.minVarieties);
+}
+
+async function syncFlowerPower(client, userId) {
+  const { rows } = await client.query(
+    `select count(distinct coalesce('variety:' || gcl.variety_id::text, 'crop:' || gcl.canonical_id::text))::int as variety_count,
+            min(proof.proof_at) as first_proof_at
+     from grower_crop_library gcl
+     join crops cr on cr.id = gcl.canonical_id
+     join lateral (
+       select min(coalesce(bes.exif_taken_at, bes.captured_at)) as proof_at
+       from badge_evidence_submissions bes
+       where bes.user_id = gcl.user_id and bes.grower_crop_id = gcl.id
+         and bes.status in ('auto_approved','needs_review')
+         and coalesce(bes.exif_taken_at, bes.captured_at) is not null
+     ) proof on proof.proof_at is not null
+     where gcl.user_id = $1 and lower(coalesce(cr.category,'')) = 'flower'`,
+    [userId]
+  );
+  const varietyCount = rows[0]?.variety_count ?? 0;
+
+  for (const t of flowerPowerTiersFor(varietyCount)) {
+    // Unique index idx_badge_award_flower_power_once guards concurrent runs.
+    const existing = await client.query(
+      "select id from badge_award_audit where user_id = $1 and badge_key = $2 limit 1",
+      [userId, t.badgeKey]
+    );
+    if (existing.rows.length > 0) continue;
+    await client.query(
+      `insert into badge_award_audit (user_id, badge_key, awarded_at, trust_score_snapshot, decision_reason, evidence_submission_ids, award_snapshot)
+       values ($1, $2, now(), null, $3, '[]'::jsonb, $4::jsonb)
+       on conflict do nothing`,
+      [userId, t.badgeKey,
+       `Flower Power ${t.tier} awarded: ${t.minVarieties}+ distinct flower varieties with timestamped photo proof`,
+       JSON.stringify({ badgeFamily: "variety_depth", tier: t.tier, varietyCount, proofCount: varietyCount, minVarieties: t.minVarieties })]
     );
   }
 }

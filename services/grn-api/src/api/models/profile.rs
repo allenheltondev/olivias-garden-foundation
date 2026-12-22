@@ -52,6 +52,7 @@ pub struct MeProfileResponse {
     pub gardener_tier: GardenerTierProfile,
     pub badge_cabinet: Vec<BadgeCabinetEntry>,
     pub seasonal_timeline: Vec<SeasonalTimelineEntry>,
+    pub flower_power: Option<FlowerPowerSummary>,
     pub experience_level: ExperienceLevel,
     pub experience_signals: ExperienceSignals,
     pub curated_tips: Vec<GardeningTip>,
@@ -65,6 +66,80 @@ pub struct SeasonalTimelineEntry {
     pub badge_key: String,
     pub level: i32,
     pub earned_at: String,
+}
+
+/// Highest earned Flower Power tier plus a short evidence summary.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowerPowerSummary {
+    pub badge_key: String,
+    pub tier: String,
+    pub earned_at: String,
+    pub variety_count: i32,
+    pub evidence_summary: String,
+}
+
+impl FlowerPowerSummary {
+    fn tier_rank(badge_key: &str) -> Option<(u8, &'static str)> {
+        match badge_key {
+            "flower_power_bronze" => Some((1, "bronze")),
+            "flower_power_silver" => Some((2, "silver")),
+            "flower_power_gold" => Some((3, "gold")),
+            _ => None,
+        }
+    }
+
+    /// Picks the highest earned tier from the cabinet, or None if none earned.
+    pub fn from_cabinet(cabinet: &[BadgeCabinetEntry]) -> Option<Self> {
+        cabinet
+            .iter()
+            .filter_map(|e| Self::tier_rank(&e.badge_key).map(|(rank, tier)| (rank, tier, e)))
+            .max_by_key(|(rank, _, _)| *rank)
+            .map(|(_, tier, e)| {
+                let count = e.variety_count.unwrap_or(e.proof_count);
+                FlowerPowerSummary {
+                    badge_key: e.badge_key.clone(),
+                    tier: tier.to_string(),
+                    earned_at: e.earned_at.clone(),
+                    variety_count: count,
+                    evidence_summary: format!(
+                        "{count} distinct flower varieties grown with timestamped photo proof"
+                    ),
+                }
+            })
+    }
+}
+
+#[cfg(test)]
+mod flower_power_tests {
+    use super::*;
+
+    fn entry(key: &str, count: Option<i32>) -> BadgeCabinetEntry {
+        BadgeCabinetEntry {
+            badge_key: key.to_string(),
+            earned_at: "2025-01-01T00:00:00+00:00".to_string(),
+            proof_count: 0,
+            variety_count: count,
+        }
+    }
+
+    #[test]
+    fn none_without_flower_power_badges() {
+        assert!(FlowerPowerSummary::from_cabinet(&[entry("first_harvest", None)]).is_none());
+    }
+
+    #[test]
+    fn picks_highest_tier_with_variety_count() {
+        let cabinet = vec![
+            entry("flower_power_gold", Some(16)),
+            entry("flower_power_bronze", Some(3)),
+            entry("flower_power_silver", Some(8)),
+        ];
+        let s = FlowerPowerSummary::from_cabinet(&cabinet).unwrap();
+        assert_eq!(s.tier, "gold");
+        assert_eq!(s.variety_count, 16);
+        assert!(s.evidence_summary.starts_with("16 distinct flower varieties"));
+    }
 }
 
 #[derive(Debug, Serialize)]

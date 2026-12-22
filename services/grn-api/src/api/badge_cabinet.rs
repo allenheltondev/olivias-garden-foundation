@@ -8,6 +8,8 @@ pub struct BadgeCabinetEntry {
     pub badge_key: String,
     pub earned_at: String,
     pub proof_count: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variety_count: Option<i32>,
 }
 
 /// Read-only badge query — no evaluation, no inserts.
@@ -17,7 +19,7 @@ pub async fn load_badges_read_only(
 ) -> Result<Vec<BadgeCabinetEntry>, lambda_http::Error> {
     let rows = client
         .query(
-            "select badge_key, awarded_at, coalesce((award_snapshot->>'proofCount')::int, 0) as proof_count from badge_award_audit where user_id = $1 order by awarded_at asc",
+            "select badge_key, awarded_at, coalesce((award_snapshot->>'proofCount')::int, 0) as proof_count, (award_snapshot->>'varietyCount')::int as variety_count from badge_award_audit where user_id = $1 order by awarded_at asc",
             &[&user_id],
         )
         .await
@@ -31,6 +33,7 @@ pub async fn load_badges_read_only(
                 .get::<_, chrono::DateTime<chrono::Utc>>("awarded_at")
                 .to_rfc3339(),
             proof_count: row.get("proof_count"),
+            variety_count: row.get("variety_count"),
         })
         .collect())
 }
@@ -60,6 +63,7 @@ mod tests {
             badge_key: "first_harvest".to_string(),
             earned_at: "2024-06-01T00:00:00+00:00".to_string(),
             proof_count: 3,
+            variety_count: None,
         };
 
         assert_eq!(entry.badge_key, "first_harvest");

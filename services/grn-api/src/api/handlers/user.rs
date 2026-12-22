@@ -5,7 +5,7 @@ use crate::location;
 use crate::middleware::entitlements;
 use crate::models::crop::ErrorResponse;
 use crate::models::profile::{
-    GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse, PutMeRequest,
+    FlowerPowerSummary, GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse, PutMeRequest,
     SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
 };
 use crate::tips_framework::{
@@ -477,6 +477,8 @@ async fn to_me_response(
 
     let curated_tips = recommend_curated_tips(experience_level, season, zone, &[], 6);
 
+    let flower_power = FlowerPowerSummary::from_cabinet(&badge_cabinet);
+
     let seasonal_timeline = badge_cabinet
         .iter()
         .filter_map(|entry| {
@@ -524,6 +526,7 @@ async fn to_me_response(
         gardener_tier,
         badge_cabinet,
         seasonal_timeline,
+        flower_power,
         experience_level,
         experience_signals,
         curated_tips,

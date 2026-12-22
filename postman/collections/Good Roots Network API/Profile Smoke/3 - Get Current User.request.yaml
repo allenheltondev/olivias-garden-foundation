@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "flower_power_bronze",
+              "flower_power_silver",
+              "flower_power_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -197,6 +200,19 @@ scripts:
                   `Unexpected badge key in cabinet: ${key}`
               ).to.eql(true);
           });
+      });
+
+      pm.test("flowerPower summary reflects highest earned tier with variety count", function () {
+          if (!jsonData.flowerPower) {
+              return;
+          }
+
+          const minByTier = { bronze: 3, silver: 8, gold: 15 };
+          const fp = jsonData.flowerPower;
+          pm.expect(Object.keys(minByTier)).to.include(fp.tier);
+          pm.expect(fp.varietyCount).to.be.at.least(minByTier[fp.tier]);
+          pm.expect(fp.evidenceSummary).to.be.a("string");
+          pm.expect(fp.badgeKey).to.eql(`flower_power_${fp.tier}`);
       });
 
       pm.test("badgeCabinet earnedAt values are parseable timestamps", function () {
