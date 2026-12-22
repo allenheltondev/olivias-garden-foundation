@@ -1,5 +1,7 @@
 // Flower Power badge ladder: variety depth, counted from photo-proven flower crops.
 
+// Issue #123 spells these keys lower_power_*. That reads as a typo for the
+// badge's name, so they are deliberately flower_power_*.
 export const FLOWER_POWER_TIERS = Object.freeze([
   { tier: "bronze", badgeKey: "flower_power_bronze", minVarieties: 3 },
   { tier: "silver", badgeKey: "flower_power_silver", minVarieties: 8 },
