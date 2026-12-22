@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Card, Panel, SectionHeading } from '@olivias/ui';
+import { FlowerPowerBadge } from '../components/Settings/FlowerPowerBadge';
 import { ProfileForm } from '../components/Settings/ProfileForm';
 import type { UserProfile } from '../types/user';
 
@@ -33,6 +34,8 @@ export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
               <dt>Email</dt>
               <dd>{user.email || 'Not provided'}</dd>
             </dl>
+
+            {user.badgeCabinet ? <FlowerPowerBadge badges={user.badgeCabinet} /> : null}
 
             {user.growerProfile ? (
               <ProfileForm

@@ -38,6 +38,18 @@ export interface SubscriptionMetadata {
 }
 
 /**
+ * One earned badge. Mirrors `BadgeCabinetEntry` on the backend; the variety
+ * fields are only present on variety-depth badges such as Flower Power.
+ */
+export interface BadgeCabinetEntry {
+  badgeKey: string;
+  earnedAt: string;
+  proofCount: number;
+  varietyCount?: number;
+  varieties?: string[];
+}
+
+/**
  * User profile returned from `GET /me`.
  *
  * The shape mirrors the GRN backend's `MeProfileResponse` after the
@@ -57,4 +69,5 @@ export interface UserProfile {
   createdAt?: string;
   subscription: SubscriptionMetadata;
   growerProfile?: GrowerProfile | null;
+  badgeCabinet?: BadgeCabinetEntry[];
 }

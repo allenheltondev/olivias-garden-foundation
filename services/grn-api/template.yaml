@@ -819,6 +819,7 @@ Resources:
                 - listing.updated
                 - claim.created
                 - claim.updated
+                - journal.note.created
 
   # CatalogSeedFunction:
   #   Type: AWS::Serverless::Function

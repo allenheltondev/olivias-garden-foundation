@@ -31,6 +31,33 @@ MeProfileResponse:
     ratingSummary:
       $ref: '#/UserRatingSummary'
       nullable: true
+    badgeCabinet:
+      type: array
+      description: Badges the grower has earned, oldest first.
+      items:
+        $ref: '#/BadgeCabinetEntry'
+
+BadgeCabinetEntry:
+  type: object
+  required: [badgeKey, earnedAt, proofCount]
+  properties:
+    badgeKey:
+      type: string
+      description: Badge identifier, for example flower_power_bronze, flower_power_silver or flower_power_gold.
+    earnedAt:
+      type: string
+      format: date-time
+    proofCount:
+      type: integer
+      description: Pieces of proof recorded with the award.
+    varietyCount:
+      type: integer
+      description: Distinct flower varieties that supported a Flower Power award. Omitted for other badges.
+    varieties:
+      type: array
+      description: Names of those flower varieties at the time of the award. Omitted for other badges.
+      items:
+        type: string
 
 PutMeRequest:
   type: object
