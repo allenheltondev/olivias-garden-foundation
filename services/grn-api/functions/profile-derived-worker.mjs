@@ -1,4 +1,5 @@
 import pg from "pg";
+import { syncFlowerPowerBadges } from "./flower-power-badges.mjs";
 
 const { DATABASE_URL } = process.env;
 
@@ -158,6 +159,8 @@ async function maybeAward(client, userId, badgeKey, qualifies, snapshot, reason)
 }
 
 async function syncBadges(client, userId) {
+  // First, so that a failure in another ladder cannot hold these awards back.
+  await syncFlowerPowerBadges(client, userId);
   await syncFirstHarvest(client, userId);
   await syncSeasonLadder(client, userId);
   await syncFruitBadges(client, userId);

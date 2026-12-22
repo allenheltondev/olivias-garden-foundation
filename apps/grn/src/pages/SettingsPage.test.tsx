@@ -57,6 +57,20 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
   });
 
+  it('shows the highest Flower Power tier and its evidence on the profile card', () => {
+    const badge = { earnedAt: '2026-06-15T12:00:00+00:00', proofCount: 4, varietyCount: 3 };
+    const { container } = renderSettings({
+      ...user,
+      badgeCabinet: [{ ...badge, badgeKey: 'flower_power_bronze', varieties: ['Cosmos', 'Daisy', 'Zinnia'] }],
+    });
+
+    const profile = container.querySelector('#profile');
+    expect(profile).toHaveTextContent('Flower Power');
+    expect(profile).toHaveTextContent('Bronze');
+    expect(profile).toHaveTextContent('Earned with 3 flower varieties, backed by 4 photos.');
+    expect(profile).toHaveTextContent('Cosmos, Daisy, Zinnia');
+  });
+
   it('lets a grower open their location and sharing details for editing', () => {
     const { container } = renderSettings(user);
 

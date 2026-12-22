@@ -724,6 +724,23 @@ body {
   border-top: 1px solid rgba(79, 56, 37, 0.1);
 }
 
+.grn-settings-badge {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(79, 56, 37, 0.1);
+  overflow-wrap: anywhere;
+}
+
+.grn-settings-badge h3 {
+  margin: 0;
+  color: var(--og-color-soil);
+  font-size: 1rem;
+}
+
+.grn-settings-badge p {
+  margin: 0.4rem 0 0;
+}
+
 .grn-settings-empty {
   margin: 1rem 0 0;
   color: rgba(79, 56, 37, 0.72);

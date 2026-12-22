@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "flower_power_bronze",
+              "flower_power_silver",
+              "flower_power_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -197,6 +200,23 @@ scripts:
                   `Unexpected badge key in cabinet: ${key}`
               ).to.eql(true);
           });
+      });
+
+      pm.test("Flower Power badges report their supporting variety count", function () {
+          if (!Array.isArray(jsonData.badgeCabinet)) {
+              return;
+          }
+
+          const minimums = { flower_power_bronze: 3, flower_power_silver: 8, flower_power_gold: 15 };
+          const seen = new Set();
+          jsonData.badgeCabinet
+              .filter((entry) => Object.prototype.hasOwnProperty.call(minimums, entry.badgeKey))
+              .forEach((entry) => {
+                  pm.expect(seen.has(entry.badgeKey), `${entry.badgeKey} awarded twice`).to.eql(false);
+                  seen.add(entry.badgeKey);
+                  pm.expect(entry.varietyCount).to.be.at.least(minimums[entry.badgeKey]);
+                  pm.expect(entry.varieties).to.have.lengthOf(entry.varietyCount);
+              });
       });
 
       pm.test("badgeCabinet earnedAt values are parseable timestamps", function () {
