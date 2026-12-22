@@ -5,8 +5,8 @@ use crate::location;
 use crate::middleware::entitlements;
 use crate::models::crop::ErrorResponse;
 use crate::models::profile::{
-    FlowerPowerSummary, GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse, PutMeRequest,
-    SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
+    FlowerPowerSummary, GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse,
+    PutMeRequest, SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
 };
 use crate::tips_framework::{
     recommend_curated_tips, season_from_month, ExperienceLevel, ExperienceSignals,

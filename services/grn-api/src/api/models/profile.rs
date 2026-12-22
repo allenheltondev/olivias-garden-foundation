@@ -103,7 +103,7 @@ impl FlowerPowerSummary {
                     earned_at: e.earned_at.clone(),
                     variety_count: count,
                     evidence_summary: format!(
-                        "{count} distinct flower varieties grown with timestamped photo proof"
+                        "Awarded for {count} distinct flower varieties grown with timestamped photo proof"
                     ),
                 }
             })
@@ -111,6 +111,7 @@ impl FlowerPowerSummary {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod flower_power_tests {
     use super::*;
 
@@ -138,7 +139,7 @@ mod flower_power_tests {
         let s = FlowerPowerSummary::from_cabinet(&cabinet).unwrap();
         assert_eq!(s.tier, "gold");
         assert_eq!(s.variety_count, 16);
-        assert!(s.evidence_summary.starts_with("16 distinct flower varieties"));
+        assert!(s.evidence_summary.starts_with("Awarded for 16 distinct flower varieties"));
     }
 }
 

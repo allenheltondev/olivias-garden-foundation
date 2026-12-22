@@ -262,39 +262,50 @@ export const FLOWER_POWER_TIERS = [
   { tier: "gold", badgeKey: "flower_power_gold", minVarieties: 15 },
 ];
 
-// Deterministic dedupe: one key per canonical variety, falling back to the
-// canonical crop when the entry has no variety. Entries without a canonical
-// link, or without timestamped photo proof, are not counted.
+// Deterministic dedupe: one key per canonical variety. An entry without a
+// variety falls back to its canonical crop, but only when that crop has no
+// variety-specific entry, so a crop is never counted beside its own varieties.
+// Entries without a canonical link or timestamped photo proof are not counted.
 export function countDistinctFlowerVarieties(entries) {
-  const keys = new Set();
+  const varieties = new Set();
+  const cropsWithoutVariety = new Set();
+  const cropsWithVariety = new Set();
   for (const e of entries) {
     if (!e.canonical_id || !e.has_timestamped_proof) continue;
-    keys.add(e.variety_id ? `variety:${e.variety_id}` : `crop:${e.canonical_id}`);
+    if (e.variety_id) {
+      varieties.add(String(e.variety_id));
+      cropsWithVariety.add(String(e.canonical_id));
+    } else {
+      cropsWithoutVariety.add(String(e.canonical_id));
+    }
   }
-  return keys.size;
+  let count = varieties.size;
+  for (const c of cropsWithoutVariety) if (!cropsWithVariety.has(c)) count += 1;
+  return count;
 }
 
 export function flowerPowerTiersFor(varietyCount) {
   return FLOWER_POWER_TIERS.filter((t) => varietyCount >= t.minVarieties);
 }
 
-async function syncFlowerPower(client, userId) {
+export async function syncFlowerPower(client, userId) {
+  // One row per crop entry that has timestamped, non-duplicate photo proof.
+  // Dedupe and counting happen in countDistinctFlowerVarieties.
   const { rows } = await client.query(
-    `select count(distinct coalesce('variety:' || gcl.variety_id::text, 'crop:' || gcl.canonical_id::text))::int as variety_count,
-            min(proof.proof_at) as first_proof_at
+    `select gcl.canonical_id, gcl.variety_id, true as has_timestamped_proof
      from grower_crop_library gcl
      join crops cr on cr.id = gcl.canonical_id
-     join lateral (
-       select min(coalesce(bes.exif_taken_at, bes.captured_at)) as proof_at
-       from badge_evidence_submissions bes
-       where bes.user_id = gcl.user_id and bes.grower_crop_id = gcl.id
-         and bes.status in ('auto_approved','needs_review')
-         and coalesce(bes.exif_taken_at, bes.captured_at) is not null
-     ) proof on proof.proof_at is not null
-     where gcl.user_id = $1 and lower(coalesce(cr.category,'')) = 'flower'`,
+     where gcl.user_id = $1 and lower(coalesce(cr.category,'')) = 'flower'
+       and exists (
+         select 1 from badge_evidence_submissions bes
+         where bes.user_id = gcl.user_id and bes.grower_crop_id = gcl.id
+           and bes.status in ('auto_approved','needs_review')
+           and bes.duplicate_or_near_duplicate = false
+           and coalesce(bes.exif_taken_at, bes.captured_at) is not null
+       )`,
     [userId]
   );
-  const varietyCount = rows[0]?.variety_count ?? 0;
+  const varietyCount = countDistinctFlowerVarieties(rows);
 
   for (const t of flowerPowerTiersFor(varietyCount)) {
     // Unique index idx_badge_award_flower_power_once guards concurrent runs.
