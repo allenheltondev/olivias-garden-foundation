@@ -76,6 +76,7 @@ create table if not exists users (
   stripe_customer_id text,
   stripe_subscription_id text,
   stripe_last_event_created bigint,
+  cancel_at_period_end boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz

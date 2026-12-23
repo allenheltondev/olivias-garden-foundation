@@ -941,6 +941,42 @@
       ]
     },
     {
+      "path": "/billing/cancel-subscription",
+      "method": "POST",
+      "operationId": "cancelSubscription",
+      "summary": "Cancel the paid subscription at period end",
+      "description": "Schedules cancellation at the end of the current billing period. Access is kept until then. Repeating the call returns the same result.\n",
+      "tags": [
+        "Billing",
+        "Idempotent"
+      ],
+      "requiresAuth": true,
+      "parameters": [],
+      "requestBody": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "Cancellation scheduled",
+          "shape": "object"
+        },
+        {
+          "status": "401",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "409",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "500",
+          "description": "Error payload",
+          "shape": "object"
+        }
+      ]
+    },
+    {
       "path": "/billing/checkout-session",
       "method": "POST",
       "operationId": "createCheckoutSession",

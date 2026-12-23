@@ -136,6 +136,9 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
         ("POST", "/billing/checkout-session") => {
             handle(billing::create_checkout_session(event, &correlation_id).await)?
         }
+        ("POST", "/billing/cancel-subscription") => {
+            handle(billing::cancel_subscription(event, &correlation_id).await)?
+        }
         ("POST", "/billing/webhook") => {
             handle(billing::handle_webhook(event, &correlation_id).await)?
         }

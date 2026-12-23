@@ -99,6 +99,137 @@ pub async fn create_checkout_session(
     )
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelSubscriptionResponse {
+    pub status: &'static str,
+    pub cancel_at_period_end: bool,
+    pub current_period_end: Option<String>,
+}
+
+/// Returns the Stripe subscription id to cancel, or `None` when the caller has
+/// no paid subscription (free tier or no Stripe subscription on file).
+fn cancellable_subscription_id<'a>(
+    tier: &str,
+    subscription_id: Option<&'a str>,
+) -> Option<&'a str> {
+    if tier == "free" {
+        return None;
+    }
+    subscription_id.map(str::trim).filter(|id| !id.is_empty())
+}
+
+fn cancel_scheduled_response(current_period_end: Option<String>) -> CancelSubscriptionResponse {
+    CancelSubscriptionResponse {
+        status: "cancel_scheduled",
+        cancel_at_period_end: true,
+        current_period_end,
+    }
+}
+
+fn unix_to_iso(unix: i64) -> Option<String> {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(unix, 0).map(|dt| dt.to_rfc3339())
+}
+
+/// Cancels the caller's Stripe subscription at period end. Idempotent: Stripe
+/// accepts repeated `cancel_at_period_end=true` updates and the response is the
+/// same. Access and tier stay in place until the period ends (the webhook
+/// downgrades the user then).
+pub async fn cancel_subscription(
+    request: &Request,
+    correlation_id: &str,
+) -> Result<Response<Body>, lambda_http::Error> {
+    let auth = extract_auth_context(request)?;
+    let user_id = Uuid::parse_str(&auth.user_id)
+        .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
+
+    let client = db::connect().await?;
+    let row = client
+        .query_opt(
+            "
+            select tier, stripe_subscription_id, pro_expires_at
+              from users
+             where id = $1 and deleted_at is null
+            ",
+            &[&user_id],
+        )
+        .await
+        .map_err(|e| db_error(&e))?;
+
+    let Some(row) = row else {
+        return json_response(404, &serde_json::json!({"error": "user_not_found"}));
+    };
+    let tier: String = row.get("tier");
+    let stored_subscription_id: Option<String> = row.get("stripe_subscription_id");
+    let stored_period_end: Option<chrono::DateTime<chrono::Utc>> = row.get("pro_expires_at");
+
+    let Some(subscription_id) =
+        cancellable_subscription_id(&tier, stored_subscription_id.as_deref())
+    else {
+        tracing::info!(
+            correlation_id = correlation_id,
+            user_id = %user_id,
+            "Cancel requested without an active subscription"
+        );
+        return json_response(409, &serde_json::json!({"error": "no_active_subscription"}));
+    };
+
+    let stripe_secret = required_env_var("STRIPE_SECRET_KEY")?;
+    let url = format!("https://api.stripe.com/v1/subscriptions/{subscription_id}");
+    let stripe_resp = reqwest::Client::new()
+        .post(url)
+        .basic_auth(stripe_secret, Some(""))
+        .form(&[("cancel_at_period_end", "true")])
+        .send()
+        .await
+        .map_err(|e| lambda_http::Error::from(format!("Stripe request failed: {e}")))?;
+
+    if !stripe_resp.status().is_success() {
+        let status = stripe_resp.status();
+        let body = stripe_resp.text().await.unwrap_or_default();
+        return Err(lambda_http::Error::from(format!(
+            "Stripe subscription cancel failed ({status}): {body}"
+        )));
+    }
+
+    let payload: Value = stripe_resp
+        .json()
+        .await
+        .map_err(|e| lambda_http::Error::from(format!("Invalid Stripe response JSON: {e}")))?;
+    let current_period_end = extract_current_period_end_unix(&payload)
+        .and_then(unix_to_iso)
+        .or_else(|| stored_period_end.map(|dt| dt.to_rfc3339()));
+
+    client
+        .execute(
+            "
+            update users
+               set cancel_at_period_end = true,
+                   updated_at = now()
+             where id = $1 and deleted_at is null
+            ",
+            &[&user_id],
+        )
+        .await
+        .map_err(|e| db_error(&e))?;
+
+    let _ = analytics::log_backend_event(
+        &client,
+        Some(user_id),
+        "cancel",
+        Some(serde_json::json!({ "source": "api", "cancelAtPeriodEnd": true })),
+    )
+    .await;
+
+    tracing::info!(
+        correlation_id = correlation_id,
+        user_id = %user_id,
+        "Scheduled Stripe subscription cancellation at period end"
+    );
+
+    json_response(200, &cancel_scheduled_response(current_period_end))
+}
+
 pub async fn handle_webhook(
     request: &Request,
     correlation_id: &str,
@@ -509,6 +640,46 @@ mod tests {
         let (tier, status) = map_subscription_status("unpaid");
         assert_eq!(tier, "free");
         assert_eq!(status, "canceled");
+    }
+
+    #[test]
+    fn cancel_is_allowed_for_pro_with_subscription() {
+        assert_eq!(
+            cancellable_subscription_id("pro", Some("sub_123")),
+            Some("sub_123")
+        );
+    }
+
+    #[test]
+    fn cancel_is_rejected_for_free_tier_even_with_stale_subscription_id() {
+        assert_eq!(cancellable_subscription_id("free", Some("sub_123")), None);
+    }
+
+    #[test]
+    fn cancel_is_rejected_without_a_stripe_subscription() {
+        assert_eq!(cancellable_subscription_id("pro", None), None);
+        assert_eq!(cancellable_subscription_id("pro", Some("  ")), None);
+    }
+
+    #[test]
+    fn cancel_response_is_identical_on_repeat_and_serializes_contract_shape() {
+        let first = cancel_scheduled_response(unix_to_iso(1_767_225_600));
+        let second = cancel_scheduled_response(unix_to_iso(1_767_225_600));
+        assert_eq!(first, second);
+        assert_eq!(
+            serde_json::to_value(&first).unwrap(),
+            json!({
+                "status": "cancel_scheduled",
+                "cancelAtPeriodEnd": true,
+                "currentPeriodEnd": "2026-01-01T00:00:00+00:00"
+            })
+        );
+    }
+
+    #[test]
+    fn cancel_response_allows_null_period_end() {
+        let value = serde_json::to_value(cancel_scheduled_response(None)).unwrap();
+        assert_eq!(value["currentPeriodEnd"], serde_json::Value::Null);
     }
 
     #[test]
