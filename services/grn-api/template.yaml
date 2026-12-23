@@ -787,6 +787,30 @@ Resources:
                 - claim.updated
 
 
+  TrialExpiryFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        <<: *esbuild-properties
+        EntryPoints:
+          - trial-expiry.mjs
+    Properties:
+      CodeUri: functions
+      Handler: trial-expiry.handler
+      Runtime: nodejs24.x
+      Timeout: 30
+      Policies:
+        - AWSLambdaBasicExecutionRole
+      Environment:
+        Variables:
+          DATABASE_URL: !Ref DatabaseUrl
+      Events:
+        HourlySchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+
   ProfileDerivedWorkerFunction:
     Type: AWS::Serverless::Function
     Metadata:
