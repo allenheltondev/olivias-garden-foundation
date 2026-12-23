@@ -1,5 +1,3 @@
-import pg from "pg";
-
 const { DATABASE_URL } = process.env;
 
 // Single statement: the conditional UPDATE and the event INSERT commit together.
@@ -35,6 +33,7 @@ export async function downgradeExpiredTrials(client, now, correlationId) {
 
 export async function handler(event = {}) {
   const correlationId = event.id ?? event.correlationId ?? "unknown-correlation-id";
+  const { default: pg } = await import("pg");
   const client = new pg.Client({
     connectionString: DATABASE_URL,
     ssl: { rejectUnauthorized: false },
