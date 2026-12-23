@@ -29,13 +29,6 @@ pub async fn track_pro_event(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    let client = db::connect().await?;
-    if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
-    {
-        return json_response(403, &feature_locked.to_response());
-    }
-
     let payload: TrackEventRequest = parse_json_body(request)?;
 
     if !matches!(
@@ -43,6 +36,13 @@ pub async fn track_pro_event(
         "paywall_view" | "checkout_start" | "subscribe" | "cancel"
     ) {
         return error_response(400, "Unsupported analytics event");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) =
+        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
+    {
+        return json_response(403, &feature_locked.to_response());
     }
 
     client
