@@ -1,0 +1,13 @@
+$kind: http-request
+name: Cancel Subscription Without Auth
+description: Cancelling without a token is rejected.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1600
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.expect(pm.response.code).to.eql(401);
+      });

@@ -1381,6 +1381,18 @@ export async function createCheckoutSession(
   });
 }
 
+export interface CancelSubscriptionResponse {
+  status: 'cancel_scheduled';
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+}
+
+export async function cancelSubscription(): Promise<CancelSubscriptionResponse> {
+  return apiFetch<CancelSubscriptionResponse>('/billing/cancel-subscription', {
+    method: 'POST',
+  });
+}
+
 export async function listReminders(): Promise<ReminderListResponse> {
   return apiFetch<ReminderListResponse>('/reminders');
 }
