@@ -231,6 +231,23 @@ mod tests {
     }
 
     #[test]
+    fn supporter_tier_inherits_free_without_ai_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+        let Some(entitlements) = resolve_or_skip(config, "supporter") else {
+            return;
+        };
+
+        assert!(entitlements.contains(&"core.discovery".to_string()));
+        assert!(!entitlements.contains(&"ai.copilot.weekly_grow_plan".to_string()));
+        assert!(!entitlements.contains(&"ai.copilot.garden_review".to_string()));
+        assert!(!entitlements.contains(&"ai.feed_insights.read".to_string()));
+        assert!(!entitlements.contains(&"agent.tasks.automation".to_string()));
+        assert!(!entitlements.contains(&"pro.analytics.read".to_string()));
+    }
+
+    #[test]
     fn policy_flags_match_phase6_rules() {
         let Some(config) = config_or_skip() else {
             return;

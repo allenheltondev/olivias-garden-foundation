@@ -27,6 +27,14 @@
         "agent.tasks.automation",
         "pro.analytics.read"
       ]
+    },
+    "supporter": {
+      "name": "Supporter",
+      "description": "Everything in Free; supports the foundation without AI entitlements.",
+      "inherits": [
+        "free"
+      ],
+      "entitlements": []
     }
   },
   "policies": {
