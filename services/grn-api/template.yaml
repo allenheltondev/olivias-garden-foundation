@@ -43,6 +43,10 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional Stripe price id for GRN Pro checkout
+  StripeSupporterPriceId:
+    Type: String
+    Default: ""
+    Description: Optional Stripe price id for GRN Supporter checkout
   FirstPartyApiKeyValue:
     Type: String
     Default: ""
@@ -687,6 +691,7 @@ Resources:
           STRIPE_SECRET_KEY: !Ref StripeSecretKey
           STRIPE_WEBHOOK_SECRET: !Ref StripeWebhookSecret
           STRIPE_PRO_PRICE_ID: !Ref StripeProPriceId
+          STRIPE_SUPPORTER_PRICE_ID: !Ref StripeSupporterPriceId
           MEDIA_BUCKET_NAME: !ImportValue OGF-AssetsBucketName
           MEDIA_CDN_DOMAIN: !ImportValue OGF-AssetsPublicDomainName
           RUST_LOG: info

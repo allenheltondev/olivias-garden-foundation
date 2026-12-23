@@ -316,4 +316,21 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn supporter_tier_has_no_llm_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in LLM_BACKED_ENTITLEMENTS {
+            let lookup = tier_has_entitlement(config, "supporter", key);
+            assert!(lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(
+                !lookup.unwrap_or(true),
+                "supporter tier must not be granted LLM-backed entitlement {key}",
+            );
+        }
+        assert!(tier_has_entitlement(config, "supporter", "core.discovery").unwrap_or(false));
+    }
 }

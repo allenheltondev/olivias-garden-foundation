@@ -623,6 +623,7 @@ fn map_api_error_to_response(
     let message = error.to_string();
 
     if message.contains("Invalid JSON body")
+        || message.contains("Invalid tier")
         || message.contains("must be a valid UUID")
         || message.contains("Invalid status")
         || message.contains("status must be")
@@ -702,6 +703,7 @@ fn map_api_error_to_response(
     if message.contains("is not configured")
         || message.contains("STRIPE_SECRET_KEY")
         || message.contains("STRIPE_PRO_PRICE_ID")
+        || message.contains("STRIPE_SUPPORTER_PRICE_ID")
         || message.contains("STRIPE_WEBHOOK_SECRET")
         || message.contains("MEDIA_BUCKET_NAME")
     {

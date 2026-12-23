@@ -14,6 +14,8 @@ use uuid::Uuid;
 pub struct CreateCheckoutSessionRequest {
     pub success_url: String,
     pub cancel_url: String,
+    #[serde(default)]
+    pub tier: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -32,8 +34,15 @@ pub async fn create_checkout_session(
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
     let payload: CreateCheckoutSessionRequest = parse_json_body(request)?;
 
+    // Validate the tier before any config lookup or Stripe call.
+    let tier_param = payload.tier.as_deref();
+    let price_env_var = checkout_price_env_var(tier_param)
+        .map_err(|()| lambda_http::Error::from("Invalid tier: must be 'supporter' or 'pro'"))?;
+    let tier = normalized_checkout_tier(tier_param)
+        .map_err(|()| lambda_http::Error::from("Invalid tier: must be 'supporter' or 'pro'"))?;
+
     let stripe_secret = required_env_var("STRIPE_SECRET_KEY")?;
-    let stripe_price_id = required_env_var("STRIPE_PRO_PRICE_ID")?;
+    let stripe_price_id = required_env_var(price_env_var)?;
 
     let mut form = HashMap::new();
     form.insert("mode", "subscription".to_string());
@@ -42,7 +51,9 @@ pub async fn create_checkout_session(
     form.insert("success_url", payload.success_url);
     form.insert("cancel_url", payload.cancel_url);
     form.insert("metadata[user_id]", user_id.to_string());
+    form.insert("metadata[tier]", tier.to_string());
     form.insert("subscription_data[metadata][user_id]", user_id.to_string());
+    form.insert("subscription_data[metadata][tier]", tier.to_string());
 
     let client = reqwest::Client::new();
     let stripe_resp = client
@@ -97,6 +108,67 @@ pub async fn create_checkout_session(
             checkout_session_id: checkout_session_id.to_string(),
         },
     )
+}
+
+/// Env var holding the Stripe price id for the requested checkout tier.
+/// `None` defaults to Pro for backward compatibility.
+fn checkout_price_env_var(tier: Option<&str>) -> Result<&'static str, ()> {
+    match tier {
+        None | Some("pro") => Ok("STRIPE_PRO_PRICE_ID"),
+        Some("supporter") => Ok("STRIPE_SUPPORTER_PRICE_ID"),
+        Some(_) => Err(()),
+    }
+}
+
+fn normalized_checkout_tier(tier: Option<&str>) -> Result<&'static str, ()> {
+    match tier {
+        None | Some("pro") => Ok("pro"),
+        Some("supporter") => Ok("supporter"),
+        Some(_) => Err(()),
+    }
+}
+
+/// Maps a Stripe price id to the tier it grants. Blank/unknown ids grant nothing.
+fn tier_for_price_id(
+    price_id: &str,
+    supporter_price_id: &str,
+    pro_price_id: &str,
+) -> Option<&'static str> {
+    if price_id.is_empty() {
+        return None;
+    }
+    if !supporter_price_id.is_empty() && price_id == supporter_price_id {
+        Some("supporter")
+    } else if !pro_price_id.is_empty() && price_id == pro_price_id {
+        Some("pro")
+    } else {
+        None
+    }
+}
+
+fn extract_subscription_price_id(object: &Value) -> Option<&str> {
+    object
+        .get("items")
+        .and_then(|i| i.get("data"))
+        .and_then(|d| d.get(0))
+        .and_then(|i| i.get("price"))
+        .and_then(|p| p.get("id"))
+        .and_then(Value::as_str)
+}
+
+/// Tier granted by a checkout session's metadata. Legacy sessions without a
+/// tier are Pro; an unrecognized tier grants nothing.
+fn tier_from_session_metadata(object: &Value) -> Option<&'static str> {
+    match object
+        .get("metadata")
+        .and_then(|m| m.get("tier"))
+        .and_then(Value::as_str)
+    {
+        None => Some("pro"),
+        Some("pro") => Some("pro"),
+        Some("supporter") => Some("supporter"),
+        Some(_) => None,
+    }
 }
 
 pub async fn handle_webhook(
@@ -196,6 +268,10 @@ async fn apply_checkout_session_completed(
     object: &Value,
     event_created: i64,
 ) -> Result<(), String> {
+    let Some(granted_tier) = tier_from_session_metadata(object) else {
+        tracing::warn!("Checkout session has unrecognized tier metadata; no tier granted");
+        return Ok(());
+    };
     if let Some(user_id) = extract_user_id_from_object(object) {
         let stripe_customer_id = object.get("customer").and_then(Value::as_str);
         let stripe_subscription_id = object.get("subscription").and_then(Value::as_str);
@@ -204,7 +280,7 @@ async fn apply_checkout_session_completed(
             .execute(
                 "
                 update users
-                   set tier = 'pro',
+                   set tier = $5,
                        subscription_status = 'active',
                        stripe_customer_id = coalesce($2, stripe_customer_id),
                        stripe_subscription_id = coalesce($3, stripe_subscription_id),
@@ -214,7 +290,13 @@ async fn apply_checkout_session_completed(
                    and deleted_at is null
                    and coalesce(stripe_last_event_created, 0) <= $4
                 ",
-                &[&user_id, &stripe_customer_id, &stripe_subscription_id, &event_created],
+                &[
+                    &user_id,
+                    &stripe_customer_id,
+                    &stripe_subscription_id,
+                    &event_created,
+                    &granted_tier,
+                ],
             )
             .await
             .map_err(|e| format!("Failed to apply checkout completion: {e}"))?;
@@ -246,7 +328,27 @@ async fn apply_subscription_update(
         .unwrap_or("canceled");
 
     if let Some(subscription_id) = stripe_subscription_id {
-        let (tier, sub_status) = map_subscription_status(status);
+        let granting = matches!(status, "active" | "trialing" | "past_due");
+        let granted_tier = if granting {
+            let supporter_price = env::var("STRIPE_SUPPORTER_PRICE_ID").unwrap_or_default();
+            let pro_price = env::var("STRIPE_PRO_PRICE_ID").unwrap_or_default();
+            let price_id = extract_subscription_price_id(object).unwrap_or_default();
+            match tier_for_price_id(price_id, supporter_price.trim(), pro_price.trim()) {
+                Some(tier) => tier,
+                None => {
+                    // Never default to pro: an unknown price grants nothing.
+                    tracing::warn!(
+                        subscription_id,
+                        price_id,
+                        "Subscription price does not match a configured tier; ignoring"
+                    );
+                    return Ok(());
+                }
+            }
+        } else {
+            "free"
+        };
+        let (tier, sub_status) = map_subscription_status_for_tier(status, granted_tier);
         let current_period_end_unix = extract_current_period_end_unix(object);
         let updated = client
             .execute(
@@ -255,8 +357,8 @@ async fn apply_subscription_update(
                    set tier = $2,
                        subscription_status = $3,
                        pro_expires_at = case
-                           when $2 = 'pro' and $5 is not null then to_timestamp($5)
-                           when $2 = 'pro' then pro_expires_at
+                           when $2 <> 'free' and $5 is not null then to_timestamp($5)
+                           when $2 <> 'free' then pro_expires_at
                            else null
                        end,
                        stripe_last_event_created = greatest(coalesce(stripe_last_event_created, 0), $4),
@@ -270,7 +372,7 @@ async fn apply_subscription_update(
             .map_err(|e| format!("Failed to apply subscription update: {e}"))?;
 
         if updated > 0 {
-            let event_name = if tier == "pro" { "subscribe" } else { "cancel" };
+            let event_name = if tier != "free" { "subscribe" } else { "cancel" };
             let _ = analytics::log_backend_event(
                 client,
                 None,
@@ -309,12 +411,26 @@ fn is_supported_event_type(event_type: &str) -> bool {
     )
 }
 
-fn map_subscription_status(status: &str) -> (&'static str, &'static str) {
+fn map_subscription_status_for_tier(
+    status: &str,
+    granted_tier: &str,
+) -> (&'static str, &'static str) {
+    let tier = match granted_tier {
+        "supporter" => "supporter",
+        "pro" => "pro",
+        _ => return ("free", status_without_grant(status)),
+    };
     match status {
-        "active" | "trialing" => ("pro", "active"),
-        "past_due" => ("pro", "past_due"),
-        "incomplete" | "incomplete_expired" => ("free", "none"),
-        _ => ("free", "canceled"),
+        "active" | "trialing" => (tier, "active"),
+        "past_due" => (tier, "past_due"),
+        _ => ("free", status_without_grant(status)),
+    }
+}
+
+fn status_without_grant(status: &str) -> &'static str {
+    match status {
+        "incomplete" | "incomplete_expired" => "none",
+        _ => "canceled",
     }
 }
 
@@ -433,28 +549,28 @@ mod tests {
 
     #[test]
     fn map_subscription_status_active_maps_to_pro_active() {
-        let (tier, status) = map_subscription_status("active");
+        let (tier, status) = map_subscription_status_for_tier("active", "pro");
         assert_eq!(tier, "pro");
         assert_eq!(status, "active");
     }
 
     #[test]
     fn map_subscription_status_trialing_maps_to_pro_active() {
-        let (tier, status) = map_subscription_status("trialing");
+        let (tier, status) = map_subscription_status_for_tier("trialing", "pro");
         assert_eq!(tier, "pro");
         assert_eq!(status, "active");
     }
 
     #[test]
     fn map_subscription_status_past_due_maps_to_pro_past_due() {
-        let (tier, status) = map_subscription_status("past_due");
+        let (tier, status) = map_subscription_status_for_tier("past_due", "pro");
         assert_eq!(tier, "pro");
         assert_eq!(status, "past_due");
     }
 
     #[test]
     fn map_subscription_status_canceled_maps_to_free_canceled() {
-        let (tier, status) = map_subscription_status("canceled");
+        let (tier, status) = map_subscription_status_for_tier("canceled", "pro");
         assert_eq!(tier, "free");
         assert_eq!(status, "canceled");
     }
@@ -492,23 +608,133 @@ mod tests {
 
     #[test]
     fn map_subscription_status_incomplete_maps_to_free_none() {
-        let (tier, status) = map_subscription_status("incomplete");
+        let (tier, status) = map_subscription_status_for_tier("incomplete", "pro");
         assert_eq!(tier, "free");
         assert_eq!(status, "none");
     }
 
     #[test]
     fn map_subscription_status_incomplete_expired_maps_to_free_none() {
-        let (tier, status) = map_subscription_status("incomplete_expired");
+        let (tier, status) = map_subscription_status_for_tier("incomplete_expired", "pro");
         assert_eq!(tier, "free");
         assert_eq!(status, "none");
     }
 
     #[test]
     fn map_subscription_status_unpaid_maps_to_free_canceled() {
-        let (tier, status) = map_subscription_status("unpaid");
+        let (tier, status) = map_subscription_status_for_tier("unpaid", "pro");
         assert_eq!(tier, "free");
         assert_eq!(status, "canceled");
+    }
+
+    #[test]
+    fn checkout_price_env_var_selects_per_tier() {
+        assert_eq!(checkout_price_env_var(None), Ok("STRIPE_PRO_PRICE_ID"));
+        assert_eq!(checkout_price_env_var(Some("pro")), Ok("STRIPE_PRO_PRICE_ID"));
+        assert_eq!(
+            checkout_price_env_var(Some("supporter")),
+            Ok("STRIPE_SUPPORTER_PRICE_ID")
+        );
+    }
+
+    #[test]
+    fn checkout_tier_rejects_invalid_values() {
+        for bad in ["", "free", "Pro", "SUPPORTER", " pro"] {
+            assert_eq!(checkout_price_env_var(Some(bad)), Err(()));
+            assert_eq!(normalized_checkout_tier(Some(bad)), Err(()));
+        }
+    }
+
+    #[test]
+    fn normalized_checkout_tier_defaults_to_pro() {
+        assert_eq!(normalized_checkout_tier(None), Ok("pro"));
+        assert_eq!(normalized_checkout_tier(Some("pro")), Ok("pro"));
+        assert_eq!(normalized_checkout_tier(Some("supporter")), Ok("supporter"));
+    }
+
+    #[test]
+    fn checkout_request_deserializes_optional_tier() {
+        let with: CreateCheckoutSessionRequest = serde_json::from_value(
+            json!({"successUrl": "https://a", "cancelUrl": "https://b", "tier": "supporter"}),
+        )
+        .unwrap();
+        assert_eq!(with.tier.as_deref(), Some("supporter"));
+        let without: CreateCheckoutSessionRequest =
+            serde_json::from_value(json!({"successUrl": "https://a", "cancelUrl": "https://b"}))
+                .unwrap();
+        assert_eq!(without.tier, None);
+    }
+
+    #[test]
+    fn tier_for_price_id_maps_both_prices() {
+        assert_eq!(tier_for_price_id("price_s", "price_s", "price_p"), Some("supporter"));
+        assert_eq!(tier_for_price_id("price_p", "price_s", "price_p"), Some("pro"));
+    }
+
+    #[test]
+    fn tier_for_price_id_unknown_or_blank_grants_nothing() {
+        assert_eq!(tier_for_price_id("price_x", "price_s", "price_p"), None);
+        assert_eq!(tier_for_price_id("", "", ""), None);
+        assert_eq!(tier_for_price_id("price_p", "", "price_p"), Some("pro"));
+        assert_eq!(tier_for_price_id("price_s", "price_s", ""), Some("supporter"));
+    }
+
+    #[test]
+    fn subscription_status_keeps_granted_supporter_tier() {
+        assert_eq!(
+            map_subscription_status_for_tier("active", "supporter"),
+            ("supporter", "active")
+        );
+        assert_eq!(
+            map_subscription_status_for_tier("trialing", "supporter"),
+            ("supporter", "active")
+        );
+        assert_eq!(
+            map_subscription_status_for_tier("past_due", "supporter"),
+            ("supporter", "past_due")
+        );
+        assert_eq!(
+            map_subscription_status_for_tier("canceled", "supporter"),
+            ("free", "canceled")
+        );
+        assert_eq!(
+            map_subscription_status_for_tier("incomplete", "supporter"),
+            ("free", "none")
+        );
+    }
+
+    #[test]
+    fn webhook_mapping_is_deterministic_for_replayed_subscription_events() {
+        let event = json!({"id": "sub_1", "status": "active",
+            "items": {"data": [{"price": {"id": "price_s"}}]}});
+        let map = |e: &Value| {
+            let price = extract_subscription_price_id(e).unwrap_or_default();
+            let tier = tier_for_price_id(price, "price_s", "price_p").unwrap();
+            map_subscription_status_for_tier("active", tier)
+        };
+        assert_eq!(map(&event), map(&event.clone()));
+        assert_eq!(map(&event), ("supporter", "active"));
+    }
+
+    #[test]
+    fn extract_subscription_price_id_reads_first_item() {
+        let payload = json!({"items": {"data": [{"price": {"id": "price_1"}}, {"price": {"id": "price_2"}}]}});
+        assert_eq!(extract_subscription_price_id(&payload), Some("price_1"));
+        assert_eq!(extract_subscription_price_id(&json!({})), None);
+    }
+
+    #[test]
+    fn session_metadata_tier_defaults_legacy_to_pro() {
+        assert_eq!(tier_from_session_metadata(&json!({"metadata": {}})), Some("pro"));
+        assert_eq!(
+            tier_from_session_metadata(&json!({"metadata": {"tier": "supporter"}})),
+            Some("supporter")
+        );
+        assert_eq!(
+            tier_from_session_metadata(&json!({"metadata": {"tier": "pro"}})),
+            Some("pro")
+        );
+        assert_eq!(tier_from_session_metadata(&json!({"metadata": {"tier": "gold"}})), None);
     }
 
     #[test]

@@ -1,0 +1,33 @@
+$kind: http-request
+name: Create Checkout Session - Invalid Tier
+description: |-
+  Invalid `tier` values are rejected with 400 before any Stripe call.
+method: POST
+url: '{{baseUrl}}/billing/checkout-session'
+order: 1001
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "successUrl": "https://app.example.com/billing/success",
+      "cancelUrl": "https://app.example.com/billing/cancel",
+      "tier": "gold"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400 for invalid tier", function () {
+          pm.expect(pm.response.code).to.eql(400);
+      });
+
+      pm.test("Error response names the invalid tier", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("error");
+          pm.expect(response.error).to.include("Invalid tier");
+      });
