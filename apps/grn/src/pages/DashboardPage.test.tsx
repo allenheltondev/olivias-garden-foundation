@@ -116,6 +116,20 @@ describe('DashboardPage', () => {
     });
   });
 
+  it('shows the trial countdown only for trialing users', async () => {
+    const soon = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const { unmount } = renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt: soon },
+    });
+    expect(await screen.findByTestId('trial-banner')).toHaveTextContent(/days left/);
+    unmount();
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'Today, Ada' });
+    expect(screen.queryByTestId('trial-banner')).not.toBeInTheDocument();
+  });
+
   it('shows one clear first step when the garden is empty', async () => {
     renderPage();
 

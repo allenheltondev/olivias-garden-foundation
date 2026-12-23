@@ -1,0 +1,33 @@
+$kind: http-request
+name: Cancel Subscription
+description: |-
+  Cancel the caller's subscription at period end.
+
+  Returns 200 `cancel_scheduled` for a paid subscriber (repeat calls return the
+  same result) and 409 `no_active_subscription` for a free user.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1500
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 (paid) or 409 (free user)", function () {
+          pm.expect([200, 409]).to.include(pm.response.code);
+      });
+
+      if (pm.response.code === 200) {
+          pm.test("Cancel is scheduled at period end", function () {
+              const response = pm.response.json();
+              pm.expect(response.status).to.eql("cancel_scheduled");
+              pm.expect(response.cancelAtPeriodEnd).to.eql(true);
+              pm.expect(response).to.have.property("currentPeriodEnd");
+          });
+      } else {
+          pm.test("409 response reports no active subscription", function () {
+              pm.expect(pm.response.json().error).to.eql("no_active_subscription");
+          });
+      }

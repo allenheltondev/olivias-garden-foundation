@@ -99,6 +99,150 @@ pub async fn create_checkout_session(
     )
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelSubscriptionResponse {
+    pub status: &'static str,
+    pub cancel_at_period_end: bool,
+    pub current_period_end: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CancelPlan {
+    /// Free tier or no Stripe subscription: nothing to cancel.
+    NoSubscription,
+    /// Cancellation was already recorded: return the stored result.
+    AlreadyScheduled,
+    /// Ask Stripe to cancel at period end.
+    Schedule,
+}
+
+fn plan_cancel(tier: &str, stripe_subscription_id: Option<&str>, already: bool) -> CancelPlan {
+    let has_subscription = stripe_subscription_id.is_some_and(|id| !id.trim().is_empty());
+    if tier == "free" || !has_subscription {
+        CancelPlan::NoSubscription
+    } else if already {
+        CancelPlan::AlreadyScheduled
+    } else {
+        CancelPlan::Schedule
+    }
+}
+
+fn cancel_response(
+    period_end: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Response<Body>, lambda_http::Error> {
+    json_response(
+        200,
+        &CancelSubscriptionResponse {
+            status: "cancel_scheduled",
+            cancel_at_period_end: true,
+            current_period_end: period_end.map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        },
+    )
+}
+
+/// Cancels the caller's Stripe subscription at period end. Never deletes the
+/// subscription immediately, and leaves tier/access untouched until the
+/// webhook reports the period has ended. Repeat calls return the same result.
+pub async fn cancel_subscription(
+    request: &Request,
+    correlation_id: &str,
+) -> Result<Response<Body>, lambda_http::Error> {
+    let auth = extract_auth_context(request)?;
+    let user_id = Uuid::parse_str(&auth.user_id)
+        .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
+
+    let client = db::connect().await?;
+    let row = client
+        .query_opt(
+            "
+            select tier, stripe_subscription_id, cancel_at_period_end, pro_expires_at
+              from users
+             where id = $1 and deleted_at is null
+            ",
+            &[&user_id],
+        )
+        .await
+        .map_err(|e| db_error(&e))?;
+
+    let Some(row) = row else {
+        return json_response(409, &serde_json::json!({"error": "no_active_subscription"}));
+    };
+    let tier: String = row.get("tier");
+    let subscription_id: Option<String> = row.get("stripe_subscription_id");
+    let already: bool = row.get("cancel_at_period_end");
+    let stored_period_end: Option<chrono::DateTime<chrono::Utc>> = row.get("pro_expires_at");
+
+    match plan_cancel(&tier, subscription_id.as_deref(), already) {
+        CancelPlan::NoSubscription => {
+            json_response(409, &serde_json::json!({"error": "no_active_subscription"}))
+        }
+        CancelPlan::AlreadyScheduled => cancel_response(stored_period_end),
+        CancelPlan::Schedule => {
+            let subscription_id = subscription_id.unwrap_or_default();
+            let stripe_secret = required_env_var("STRIPE_SECRET_KEY")?;
+            let mut form = HashMap::new();
+            form.insert("cancel_at_period_end", "true".to_string());
+
+            let stripe_resp = reqwest::Client::new()
+                .post(format!(
+                    "https://api.stripe.com/v1/subscriptions/{subscription_id}"
+                ))
+                .basic_auth(stripe_secret, Some(""))
+                .header("Idempotency-Key", format!("cancel-subscription-{subscription_id}"))
+                .form(&form)
+                .send()
+                .await
+                .map_err(|e| lambda_http::Error::from(format!("Stripe request failed: {e}")))?;
+
+            if !stripe_resp.status().is_success() {
+                let status = stripe_resp.status();
+                let body = stripe_resp.text().await.unwrap_or_default();
+                return Err(lambda_http::Error::from(format!(
+                    "Stripe subscription cancel failed ({status}): {body}"
+                )));
+            }
+
+            let payload: Value = stripe_resp.json().await.map_err(|e| {
+                lambda_http::Error::from(format!("Invalid Stripe response JSON: {e}"))
+            })?;
+            let period_end = extract_current_period_end_unix(&payload)
+                .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+                .or(stored_period_end);
+
+            client
+                .execute(
+                    "
+                    update users
+                       set cancel_at_period_end = true,
+                           pro_expires_at = coalesce($2, pro_expires_at),
+                           updated_at = now()
+                     where id = $1 and deleted_at is null
+                    ",
+                    &[&user_id, &period_end],
+                )
+                .await
+                .map_err(|e| db_error(&e))?;
+
+            let _ = analytics::log_backend_event(
+                &client,
+                Some(user_id),
+                "cancel",
+                Some(serde_json::json!({ "source": "api", "atPeriodEnd": true })),
+            )
+            .await;
+
+            tracing::info!(
+                correlation_id = correlation_id,
+                user_id = %user_id,
+                "Scheduled subscription cancellation at period end"
+            );
+
+            cancel_response(period_end)
+        }
+    }
+}
+
 pub async fn handle_webhook(
     request: &Request,
     correlation_id: &str,
@@ -430,6 +574,43 @@ fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn plan_cancel_schedules_for_pro_with_subscription() {
+        assert_eq!(plan_cancel("pro", Some("sub_1"), false), CancelPlan::Schedule);
+    }
+
+    #[test]
+    fn plan_cancel_is_idempotent_when_already_scheduled() {
+        assert_eq!(
+            plan_cancel("pro", Some("sub_1"), true),
+            CancelPlan::AlreadyScheduled
+        );
+    }
+
+    #[test]
+    fn plan_cancel_rejects_free_tier_and_missing_subscription() {
+        assert_eq!(plan_cancel("free", Some("sub_1"), false), CancelPlan::NoSubscription);
+        assert_eq!(plan_cancel("pro", None, false), CancelPlan::NoSubscription);
+        assert_eq!(plan_cancel("pro", Some(" "), false), CancelPlan::NoSubscription);
+    }
+
+    #[test]
+    fn cancel_response_has_scheduled_shape() {
+        let when = chrono::DateTime::from_timestamp(1_767_225_600, 0);
+        let resp = cancel_response(when).unwrap();
+        assert_eq!(resp.status(), 200);
+        let Body::Text(text) = resp.body() else { panic!("expected text body") };
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(v["status"], "cancel_scheduled");
+        assert_eq!(v["cancelAtPeriodEnd"], true);
+        assert_eq!(v["currentPeriodEnd"], "2026-01-01T00:00:00Z");
+        let none: Value = match cancel_response(None).unwrap().body() {
+            Body::Text(t) => serde_json::from_str(t).unwrap(),
+            _ => panic!(),
+        };
+        assert!(none["currentPeriodEnd"].is_null());
+    }
 
     #[test]
     fn map_subscription_status_active_maps_to_pro_active() {

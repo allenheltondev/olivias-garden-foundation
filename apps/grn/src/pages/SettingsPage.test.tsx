@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { UserProfile } from '../types/user';
+import userEvent from '@testing-library/user-event';
+import { cancelSubscription } from '../services/api';
 import { SettingsPage } from './SettingsPage';
 
 vi.mock('../components/Settings/ApiKeysPanel', () => ({
@@ -11,6 +13,7 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 
 vi.mock('../services/api', () => ({
   updateMe: vi.fn(),
+  cancelSubscription: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
 }));
@@ -75,5 +78,52 @@ describe('SettingsPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Edit location and sharing' })
     ).not.toBeInTheDocument();
+  });
+
+  describe('cancel subscription', () => {
+    it('does not offer cancel on the free tier', () => {
+      renderSettings({ ...user, subscription: { tier: 'free' } });
+      expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
+    });
+
+    it('requires confirmation and lets the grower keep their membership', async () => {
+      const ask = userEvent.setup();
+      renderSettings(user);
+
+      await ask.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+      expect(cancelSubscription).not.toHaveBeenCalled();
+      await ask.click(screen.getByRole('button', { name: 'Keep membership' }));
+
+      expect(cancelSubscription).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeInTheDocument();
+    });
+
+    it('cancels after confirmation and shows the scheduled state', async () => {
+      vi.mocked(cancelSubscription).mockResolvedValueOnce({
+        status: 'cancel_scheduled',
+        cancelAtPeriodEnd: true,
+        currentPeriodEnd: '2026-07-01T00:00:00Z',
+      });
+      const ask = userEvent.setup();
+      renderSettings(user);
+
+      await ask.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+      await ask.click(screen.getByRole('button', { name: 'Yes, cancel' }));
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/set to end/i));
+      expect(cancelSubscription).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows an error and allows retry when cancelling fails', async () => {
+      vi.mocked(cancelSubscription).mockRejectedValueOnce(new Error('boom'));
+      const ask = userEvent.setup();
+      renderSettings(user);
+
+      await ask.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+      await ask.click(screen.getByRole('button', { name: 'Yes, cancel' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not cancel/i);
+      expect(screen.getByRole('button', { name: 'Yes, cancel' })).toBeEnabled();
+    });
   });
 });
