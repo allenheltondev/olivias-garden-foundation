@@ -5,8 +5,8 @@ use crate::location;
 use crate::middleware::entitlements;
 use crate::models::crop::ErrorResponse;
 use crate::models::profile::{
-    GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse, PutMeRequest,
-    SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
+    FlowerPowerSummary, GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse,
+    PutMeRequest, SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
 };
 use crate::tips_framework::{
     recommend_curated_tips, season_from_month, ExperienceLevel, ExperienceSignals,
@@ -504,6 +504,8 @@ async fn to_me_response(
         }
     };
 
+    let flower_power = load_flower_power_or_none(client, user_id).await;
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -529,7 +531,25 @@ async fn to_me_response(
         curated_tips,
         grower_profile,
         rating_summary: load_rating_summary(client, user_id).await?,
+        flower_power,
     })
+}
+
+async fn load_flower_power_or_none(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Option<FlowerPowerSummary> {
+    match badge_cabinet::load_flower_power_read_only(client, user_id).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load flower power summary; using safe defaults"
+            );
+            None
+        }
+    }
 }
 
 async fn load_grower_profile(
