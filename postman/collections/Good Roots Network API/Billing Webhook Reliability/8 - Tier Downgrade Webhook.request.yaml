@@ -1,0 +1,83 @@
+$kind: http-request
+name: '8 - Tier Downgrade Webhook'
+description: |-
+  Send a signed customer.subscription.updated event (status "canceled") for the
+  subscription created by request 6, so the webhook sets users.tier = 'free'
+  again (pro -> free downgrade).
+
+  The event's created timestamp is one second after the upgrade event's: the
+  webhook ignores events whose created timestamp predates the last applied one.
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 8000
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Stripe-Signature
+    value: '{{tierChangeSignature}}'
+body:
+  type: json
+  content: |-
+    {
+      "id": "{{tierChangeDowngradeEventId}}",
+      "type": "customer.subscription.updated",
+      "created": {{tierChangeDowngradeCreated}},
+      "data": {
+        "object": {
+          "id": "{{tierChangeSubscriptionId}}",
+          "status": "canceled"
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeAssertions") !== "false") {
+          return;
+      }
+
+      const secret = pm.collectionVariables.get("stripeWebhookSecret") || pm.environment.get("stripeWebhookSecret");
+      const subscriptionId = pm.collectionVariables.get("tierChangeSubscriptionId");
+      const upgradeCreated = parseInt(pm.collectionVariables.get("tierChangeCreated"), 10);
+      if (!secret || !subscriptionId || !upgradeCreated) {
+          pm.collectionVariables.set("skipTierChangeAssertions", "true");
+          return;
+      }
+
+      const nonce = Date.now().toString();
+      // Must not predate the upgrade event: the webhook ignores events whose
+      // created timestamp is older than the last applied one.
+      const created = upgradeCreated + 1;
+      const eventId = `evt_ci_tier_downgrade_${nonce}`;
+
+      let payload = pm.request.body.raw;
+      payload = payload.replace(/{{tierChangeDowngradeEventId}}/g, eventId);
+      payload = payload.replace(/{{tierChangeSubscriptionId}}/g, subscriptionId);
+      payload = payload.replace(/{{tierChangeDowngradeCreated}}/g, created.toString());
+      pm.request.body.update(payload);
+
+      const nowTs = Math.floor(Date.now() / 1000).toString();
+      const signedPayload = `${nowTs}.${payload}`;
+      const digest = CryptoJS.HmacSHA256(signedPayload, secret).toString(CryptoJS.enc.Hex);
+      const header = `t=${nowTs},v1=${digest}`;
+      pm.collectionVariables.set("tierChangeSignature", header);
+      pm.request.headers.upsert({ key: "Stripe-Signature", value: header });
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeAssertions") !== "false") {
+          pm.test("Tier change assertions skipped without webhook secret or token", function () {
+              pm.expect(true).to.be.true;
+          });
+          return;
+      }
+
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Downgrade webhook is acknowledged", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("received", true);
+      });

@@ -1,0 +1,35 @@
+$kind: http-request
+name: '7 - Entitlements Reflect Pro After Upgrade'
+description: |-
+  After the upgrade webhook (request 6) set users.tier = 'pro', the very next
+  authorized request must carry Pro: GET /me/entitlements with the same
+  grower's token returns tier "pro" with the pro entitlements.
+
+  Runs only when request 6 ran (stripeWebhookSecret + webhookAuthToken
+  present); otherwise records a skip, same pattern as requests 1-3.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 7000
+headers:
+  - key: Authorization
+    value: 'Bearer {{webhookAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeAssertions") !== "false") {
+          pm.test("Tier change assertions skipped without webhook secret or token", function () {
+              pm.expect(true).to.be.true;
+          });
+          return;
+      }
+
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Entitlements reflect the pro tier on the next request after the webhook", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("tier", "pro");
+          pm.expect(response.entitlements).to.include("ai.copilot.weekly_grow_plan");
+      });

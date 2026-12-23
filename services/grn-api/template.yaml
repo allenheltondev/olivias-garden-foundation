@@ -237,6 +237,12 @@ Resources:
             Identity:
               Headers:
                 - Authorization
+              # The authorizer resolves tier from the DB on every call, so the
+              # policy cache must stay off: a cached policy would carry a stale
+              # tier (and stale context) for up to 300s after a tier change.
+              # ReauthorizeEvery sets the result TTL to 0, so the next request
+              # after a tier change sees the new tier.
+              ReauthorizeEvery: true
       MethodSettings:
         - MetricsEnabled: True
           ResourcePath: "/*"
@@ -273,10 +279,11 @@ Resources:
   #
   # It was switched on in a separate deploy from the one that first populated
   # FIRST_PARTY_API_KEY_VALUE, and any future change here should respect the
-  # same ordering. ReauthorizeEvery is unset, so API Gateway caches each policy
-  # for 300s keyed on the Authorization header; a policy cached from before the
-  # identifier existed carries none, and serving one of those against a
-  # key-requiring method is a 403 for that caller until the entry expires.
+  # same ordering. ReauthorizeEvery is set on the authorizer, so API Gateway
+  # does not cache policies: the authorizer resolves tier from the DB on every
+  # request, and a cached policy would serve a stale tier for up to 300s after
+  # a tier change. Every request therefore carries a fresh usage identifier,
+  # which also retires the stale-cache 403 hazard this note used to describe.
   #
   # Everything except the three public reads is a single `/{proxy+}` ANY
   # method — path dispatch happens inside the Rust router, so API Gateway has

@@ -1,0 +1,35 @@
+$kind: http-request
+name: '9 - Entitlements Reflect Free After Downgrade'
+description: |-
+  After the downgrade webhook (request 8) set users.tier = 'free', the next
+  authorized request must see the downgrade: GET /me/entitlements with the same
+  grower's token returns tier "free" without the pro entitlements.
+
+  Runs only when request 6 ran (stripeWebhookSecret + webhookAuthToken
+  present); otherwise records a skip, same pattern as requests 1-3.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 9000
+headers:
+  - key: Authorization
+    value: 'Bearer {{webhookAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeAssertions") !== "false") {
+          pm.test("Tier change assertions skipped without webhook secret or token", function () {
+              pm.expect(true).to.be.true;
+          });
+          return;
+      }
+
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Entitlements reflect the free tier on the next request after the downgrade", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("tier", "free");
+          pm.expect(response.entitlements).to.not.include("ai.copilot.weekly_grow_plan");
+      });

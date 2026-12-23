@@ -70,6 +70,9 @@ variables:
   - key: stripeWebhookSignature
     value: ''
     description: Stripe signature header for webhook testing in non-production environments
+  - key: webhookAuthToken
+    value: ''
+    description: JWT for the grower whose tier the Billing Webhook Reliability tier-change requests (6-9) modify; enables the /me/entitlements tier-change assertions
   - key: putMeResponseSnapshot
     value: ''
     description: Temporary storage for PUT /me response snapshot (used for idempotency verification)
