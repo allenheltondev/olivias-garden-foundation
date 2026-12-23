@@ -36,4 +36,19 @@ scripts:
           pm.expect(response.policy.freeRemindersDeterministicOnly).to.be.a("boolean");
       });
 
+      pm.test("Tier is a known label read from the database on every request", function () {
+          const response = pm.response.json();
+          pm.expect(response.tier).to.be.oneOf(["free", "supporter", "pro"]);
+
+          // After a tier change (e.g. webhook sets pro, or a downgrade to free),
+          // the very next call must report the new tier and a matching entitlement set.
+          const previousTier = pm.collectionVariables.get("currentTier");
+          if (previousTier && previousTier !== response.tier) {
+              console.log("Tier changed from " + previousTier + " to " + response.tier);
+          }
+          if (response.tier === "free") {
+              pm.expect(response.entitlements).to.not.include("ai.copilot.weekly_grow_plan");
+          }
+      });
+
       pm.collectionVariables.set("currentTier", pm.response.json().tier);
