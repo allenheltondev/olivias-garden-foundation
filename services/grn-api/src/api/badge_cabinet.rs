@@ -1,3 +1,4 @@
+use crate::models::profile::FlowerPowerSummary;
 use serde::Serialize;
 use tokio_postgres::Client;
 use uuid::Uuid;
@@ -35,9 +36,90 @@ pub async fn load_badges_read_only(
         .collect())
 }
 
+/// Highest earned Flower Power tier, using the supporting variety count
+/// stored when the badge was awarded.
+pub async fn load_flower_power_read_only(
+    client: &Client,
+    user_id: Uuid,
+) -> Result<Option<FlowerPowerSummary>, lambda_http::Error> {
+    let rows = client
+        .query(
+            "select badge_key, awarded_at, coalesce((award_snapshot->>'supportingVarietyCount')::int, 0) as supporting_count from badge_award_audit where user_id = $1 and badge_key in ('flower_power_bronze','flower_power_silver','flower_power_gold')",
+            &[&user_id],
+        )
+        .await
+        .map_err(|e| lambda_http::Error::from(format!("Database query error: {e}")))?;
+
+    let entries = rows.into_iter().map(|row| {
+        (
+            row.get::<_, String>("badge_key"),
+            row.get::<_, chrono::DateTime<chrono::Utc>>("awarded_at")
+                .to_rfc3339(),
+            row.get::<_, i32>("supporting_count"),
+        )
+    });
+    Ok(highest_flower_power(entries))
+}
+
+fn flower_power_rank(badge_key: &str) -> Option<(u8, &'static str)> {
+    match badge_key {
+        "flower_power_bronze" => Some((1, "bronze")),
+        "flower_power_silver" => Some((2, "silver")),
+        "flower_power_gold" => Some((3, "gold")),
+        _ => None,
+    }
+}
+
+pub fn highest_flower_power(
+    entries: impl IntoIterator<Item = (String, String, i32)>,
+) -> Option<FlowerPowerSummary> {
+    entries
+        .into_iter()
+        .filter_map(|(key, earned_at, count)| {
+            flower_power_rank(&key).map(|(rank, tier)| (rank, key, tier, earned_at, count))
+        })
+        .max_by_key(|(rank, ..)| *rank)
+        .map(|(_, badge_key, tier, earned_at, count)| FlowerPowerSummary {
+            badge_key,
+            tier: tier.to_string(),
+            earned_at,
+            supporting_variety_count: count,
+            evidence_summary: format!(
+                "{count} distinct flower {} with photo proof",
+                if count == 1 { "variety" } else { "varieties" }
+            ),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flower_power_none_without_awards() {
+        assert_eq!(highest_flower_power(vec![]), None);
+        assert_eq!(
+            highest_flower_power(vec![("first_harvest".into(), "t".into(), 9)]),
+            None
+        );
+    }
+
+    #[test]
+    fn flower_power_picks_highest_tier_with_award_time_count() {
+        let got = highest_flower_power(vec![
+            ("flower_power_bronze".into(), "a".into(), 3),
+            ("flower_power_silver".into(), "b".into(), 9),
+        ])
+        .unwrap();
+        assert_eq!(got.badge_key, "flower_power_silver");
+        assert_eq!(got.tier, "silver");
+        assert_eq!(got.earned_at, "b");
+        assert_eq!(got.supporting_variety_count, 9);
+        assert_eq!(
+            got.evidence_summary,
+            "9 distinct flower varieties with photo proof"
+        );
+    }
 
     /// Validates: Requirements 1.2, 11.1
     /// Verifies that `load_badges_read_only` returns an empty Vec when the

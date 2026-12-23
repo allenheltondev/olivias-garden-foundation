@@ -51,12 +51,23 @@ pub struct MeProfileResponse {
     pub subscription: SubscriptionMetadata,
     pub gardener_tier: GardenerTierProfile,
     pub badge_cabinet: Vec<BadgeCabinetEntry>,
+    pub flower_power: Option<FlowerPowerSummary>,
     pub seasonal_timeline: Vec<SeasonalTimelineEntry>,
     pub experience_level: ExperienceLevel,
     pub experience_signals: ExperienceSignals,
     pub curated_tips: Vec<GardeningTip>,
     pub grower_profile: Option<GrowerProfile>,
     pub rating_summary: Option<UserRatingSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowerPowerSummary {
+    pub badge_key: String,
+    pub tier: String,
+    pub earned_at: String,
+    pub supporting_variety_count: i32,
+    pub evidence_summary: String,
 }
 
 #[derive(Debug, Serialize)]
