@@ -1,0 +1,13 @@
+$kind: http-request
+name: Cancel Subscription Unauthenticated
+description: Cancel requires authentication.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 5000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401 without a token", function () {
+          pm.expect(pm.response.code).to.eql(401);
+      });

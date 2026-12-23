@@ -23,6 +23,28 @@
       '500':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
 
+/billing/cancel-subscription:
+  post:
+    tags: [Billing, Idempotent]
+    summary: Cancel the paid subscription at period end
+    description: >
+      Schedules cancellation at the end of the current billing period. Access
+      is kept until then. Repeating the call returns the same result.
+    operationId: cancelSubscription
+    responses:
+      '200':
+        description: Cancellation scheduled
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/billing.yaml#/CancelSubscriptionResponse'
+      '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '409':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '500':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+
 /billing/webhook:
   post:
     tags: [Billing, Idempotent, Public]

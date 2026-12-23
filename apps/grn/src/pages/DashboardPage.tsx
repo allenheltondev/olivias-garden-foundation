@@ -12,6 +12,7 @@ import { buildTodayActions } from './todayActions';
 import { SeasonalGuide } from '../components/Seasonality/SeasonalGuide';
 import { HarvestTimeline } from '../components/HarvestTimeline/HarvestTimeline';
 import { FirstStepsPanel } from '../components/FirstSteps/FirstStepsPanel';
+import { TrialBanner } from '../billing/TrialBanner';
 import './DashboardPage.css';
 
 const logger = createLogger('today');
@@ -149,6 +150,8 @@ export function DashboardPage({ user }: DashboardPageProps) {
           ? 'One plant is enough to begin. Let’s make this garden yours.'
           : 'Your next useful step, and a little perspective on the season ahead.'}
       />
+
+      <TrialBanner subscription={user?.subscription} />
 
       {!isOnline ? (
         <div className="grn-today-notice" role="status">

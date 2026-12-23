@@ -302,4 +302,23 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Finding your next steps…')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /top actions today/i })).not.toBeInTheDocument();
   });
+
+  it('shows the trial countdown for trialing users only', () => {
+    mockListMyCrops.mockReturnValue(new Promise(() => undefined));
+    mockListReminders.mockReturnValue(new Promise(() => undefined));
+    mockListMyBeds.mockReturnValue(new Promise(() => undefined));
+    mockGetDerivedFeed.mockReturnValue(new Promise(() => undefined));
+    mockListClaims.mockReturnValue(new Promise(() => undefined));
+
+    const soon = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const { unmount } = renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt: soon },
+    });
+    expect(screen.getByTestId('trial-banner')).toHaveTextContent(/trial ends in/i);
+    unmount();
+
+    renderPage();
+    expect(screen.queryByTestId('trial-banner')).not.toBeInTheDocument();
+  });
 });

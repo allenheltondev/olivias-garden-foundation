@@ -19,6 +19,21 @@ CreateCheckoutSessionResponse:
     checkoutSessionId:
       type: string
 
+CancelSubscriptionResponse:
+  type: object
+  required: [status, cancelAtPeriodEnd, currentPeriodEnd]
+  properties:
+    status:
+      type: string
+      enum: [cancel_scheduled]
+    cancelAtPeriodEnd:
+      type: boolean
+      enum: [true]
+    currentPeriodEnd:
+      type: string
+      format: date-time
+      nullable: true
+
 WebhookAckResponse:
   type: object
   required: [received]

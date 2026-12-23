@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Card, Panel, SectionHeading } from '@olivias/ui';
 import { ProfileForm } from '../components/Settings/ProfileForm';
+import { CancelSubscription } from '../components/Settings/CancelSubscription';
 import type { UserProfile } from '../types/user';
 
 const membershipLabels = {
@@ -55,6 +56,7 @@ export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
               <dt>Status</dt>
               <dd>{user.subscription.subscriptionStatus || 'Active'}</dd>
             </dl>
+            {user.subscription.tier !== 'free' ? <CancelSubscription /> : null}
           </Card>
         </div>
       ) : (
