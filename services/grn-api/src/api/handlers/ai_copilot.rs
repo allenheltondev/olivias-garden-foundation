@@ -57,16 +57,6 @@ pub async fn generate_weekly_plan(
     }
     let geo_prefix = geo_key[..4].to_string();
 
-    if !has_weekly_plan_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: "ai.copilot.weekly_grow_plan".to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
@@ -174,10 +164,6 @@ pub async fn generate_weekly_plan(
     }
 }
 
-fn has_weekly_plan_access(tier: &str) -> bool {
-    matches!(tier, "pro")
-}
-
 fn build_recommendations(rows: &[Row]) -> Vec<WeeklyPlanRecommendation> {
     if rows.is_empty() {
         return vec![WeeklyPlanRecommendation {
@@ -280,10 +266,15 @@ mod tests {
     }
 
     #[test]
-    fn weekly_plan_access_requires_pro_tier() {
-        assert!(has_weekly_plan_access("pro"));
-        assert!(!has_weekly_plan_access("free"));
-        assert!(!has_weekly_plan_access("supporter"));
-        assert!(!has_weekly_plan_access(""));
+    fn weekly_plan_gate_denies_free_and_supporter_tiers() {
+        // The handler gates on the DB entitlement snapshot via
+        // entitlements::require_entitlement; the JWT tier is never pre-checked.
+        const KEY: &str = "ai.copilot.weekly_grow_plan";
+        assert!(!entitlements::tier_has_entitlement_for_key("free", KEY));
+        assert!(!entitlements::tier_has_entitlement_for_key(
+            "supporter",
+            KEY
+        ));
+        assert!(entitlements::tier_has_entitlement_for_key("pro", KEY));
     }
 }

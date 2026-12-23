@@ -29,13 +29,6 @@ pub async fn track_pro_event(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    let client = db::connect().await?;
-    if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
-    {
-        return json_response(403, &feature_locked.to_response());
-    }
-
     let payload: TrackEventRequest = parse_json_body(request)?;
 
     if !matches!(
@@ -43,6 +36,13 @@ pub async fn track_pro_event(
         "paywall_view" | "checkout_start" | "subscribe" | "cancel"
     ) {
         return error_response(400, "Unsupported analytics event");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) =
+        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
+    {
+        return json_response(403, &feature_locked.to_response());
     }
 
     client
@@ -187,4 +187,22 @@ fn count_to_f64(value: i64) -> f64 {
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pro_analytics_gate_denies_free_and_supporter_tiers() {
+        // Both pro analytics handlers gate on the DB entitlement snapshot via
+        // entitlements::require_entitlement with this key.
+        const KEY: &str = "pro.analytics.read";
+        assert!(!entitlements::tier_has_entitlement_for_key("free", KEY));
+        assert!(!entitlements::tier_has_entitlement_for_key(
+            "supporter",
+            KEY
+        ));
+        assert!(entitlements::tier_has_entitlement_for_key("pro", KEY));
+    }
 }

@@ -668,6 +668,20 @@ mod tests {
     }
 
     #[test]
+    fn ai_summary_gate_denies_free_and_supporter_tiers() {
+        // Mixed endpoint: the feed itself stays 200 for every tier; only the
+        // AI summary is gated on ai.feed_insights.read, so free and supporter
+        // growers get the feed with aiSummary absent.
+        const KEY: &str = "ai.feed_insights.read";
+        assert!(!entitlements::tier_has_entitlement_for_key("free", KEY));
+        assert!(!entitlements::tier_has_entitlement_for_key(
+            "supporter",
+            KEY
+        ));
+        assert!(entitlements::tier_has_entitlement_for_key("pro", KEY));
+    }
+
+    #[test]
     fn deterministic_grower_guidance_prefers_scarcity_strategy() {
         let signals = vec![
             DerivedFeedSignal {

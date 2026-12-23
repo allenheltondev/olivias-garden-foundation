@@ -78,10 +78,6 @@ pub async fn create_agent_task(
 ) -> Result<Response<Body>, lambda_http::Error> {
     let user_id = extract_user_id(request)?;
     let payload: CreateAgentTaskRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if payload.name.trim().is_empty() || payload.instruction.trim().is_empty() {
         return error_response(400, "name and instruction are required");
@@ -89,6 +85,11 @@ pub async fn create_agent_task(
 
     if payload.schedule_cron.split_whitespace().count() < 5 {
         return error_response(400, "scheduleCron must look like a cron expression");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -127,13 +128,14 @@ pub async fn update_agent_task_status(
     let task_uuid = Uuid::parse_str(task_id)
         .map_err(|_| lambda_http::Error::from("taskId must be a valid UUID"))?;
     let payload: UpdateAgentTaskStatusRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if !matches!(payload.status.as_str(), "active" | "paused") {
         return error_response(400, "status must be active or paused");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -224,4 +226,22 @@ fn error_response(status: u16, message: &str) -> Result<Response<Body>, lambda_h
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_task_gate_denies_free_and_supporter_tiers() {
+        // List, create, and update all gate via require_premium_automation,
+        // which checks agent.tasks.automation on the DB entitlement snapshot.
+        const KEY: &str = "agent.tasks.automation";
+        assert!(!entitlements::tier_has_entitlement_for_key("free", KEY));
+        assert!(!entitlements::tier_has_entitlement_for_key(
+            "supporter",
+            KEY
+        ));
+        assert!(entitlements::tier_has_entitlement_for_key("pro", KEY));
+    }
 }

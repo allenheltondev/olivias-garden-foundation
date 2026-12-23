@@ -28,6 +28,8 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
+      const expectFeatureLocked = pm.variables.get("expectFeatureLocked") === "true";
+
       pm.test("Status code is 200", function () {
           pm.response.to.have.status(200);
       });
@@ -43,3 +45,12 @@ scripts:
           pm.expect(Array.isArray(response.items)).to.be.true;
           pm.expect(Array.isArray(response.signals)).to.be.true;
       });
+
+      if (expectFeatureLocked) {
+          // Mixed endpoint: the feed stays 200 for free/supporter tiers; only
+          // the ai.feed_insights.read AI summary is Pro-gated, so it is absent.
+          pm.test("AI summary is absent when the feed insights feature is locked", function () {
+              const response = pm.response.json();
+              pm.expect(response.aiSummary === null || response.aiSummary === undefined).to.be.true;
+          });
+      }

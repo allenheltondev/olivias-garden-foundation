@@ -117,6 +117,16 @@ fn tier_has_entitlement(
     Ok(entitlements.iter().any(|key| key == entitlement_key))
 }
 
+/// Test-only helper so handler test modules can assert the tier matrix for
+/// the entitlement key their handler gates on, without standing up a database.
+#[cfg(test)]
+pub fn tier_has_entitlement_for_key(tier: &str, entitlement_key: &str) -> bool {
+    let Ok(config) = load_entitlements_config() else {
+        return false;
+    };
+    tier_has_entitlement(config, tier, entitlement_key).unwrap_or(false)
+}
+
 fn load_entitlements_config() -> Result<&'static EntitlementsConfig, lambda_http::Error> {
     let config = ENTITLEMENTS_CONFIG.get_or_init(|| {
         serde_json::from_str::<EntitlementsConfig>(ENTITLEMENTS_CONFIG_JSON)
@@ -263,6 +273,19 @@ mod tests {
     }
 
     #[test]
+    fn supporter_tier_inherits_free_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+        let Some(entitlements) = resolve_or_skip(config, "supporter") else {
+            return;
+        };
+
+        assert!(entitlements.contains(&"core.discovery".to_string()));
+        assert!(entitlements.contains(&"core.derived_feed.read".to_string()));
+    }
+
+    #[test]
     fn feature_locked_error_response_contains_upgrade_hint_key() {
         let response = FeatureLockedError {
             entitlement_key: "ai.feed_insights.read".to_string(),
@@ -313,6 +336,64 @@ mod tests {
             assert!(
                 lookup.unwrap_or(false),
                 "pro tier must be granted LLM-backed entitlement {key}",
+            );
+        }
+    }
+
+    // Every entitlement listed under the pro tier in v1.tiers.json. Free and
+    // supporter must be denied all of these; pro must be granted all of them.
+    const PRO_TIER_ENTITLEMENTS: &[&str] = &[
+        "ai.copilot.weekly_grow_plan",
+        "ai.copilot.garden_review",
+        "ai.feed_insights.read",
+        "agent.tasks.automation",
+        "pro.analytics.read",
+    ];
+
+    #[test]
+    fn pro_tier_entitlements_are_denied_to_free_tier() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in PRO_TIER_ENTITLEMENTS {
+            let lookup = tier_has_entitlement(config, "free", key);
+            assert!(lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(
+                !lookup.unwrap_or(true),
+                "free tier must not be granted pro entitlement {key}",
+            );
+        }
+    }
+
+    #[test]
+    fn pro_tier_entitlements_are_denied_to_supporter_tier() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in PRO_TIER_ENTITLEMENTS {
+            let lookup = tier_has_entitlement(config, "supporter", key);
+            assert!(lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(
+                !lookup.unwrap_or(true),
+                "supporter tier must not be granted pro entitlement {key}",
+            );
+        }
+    }
+
+    #[test]
+    fn pro_tier_entitlements_are_granted_to_pro_tier() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in PRO_TIER_ENTITLEMENTS {
+            let lookup = tier_has_entitlement(config, "pro", key);
+            assert!(lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(
+                lookup.unwrap_or(false),
+                "pro tier must be granted pro entitlement {key}",
             );
         }
     }

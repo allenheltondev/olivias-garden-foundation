@@ -71,16 +71,6 @@ pub async fn generate_garden_review(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    if !has_garden_review_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: ENTITLEMENT_KEY.to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
@@ -177,10 +167,6 @@ pub async fn generate_garden_review(
             insights,
         },
     )
-}
-
-fn has_garden_review_access(tier: &str) -> bool {
-    matches!(tier, "pro")
 }
 
 // --- Insight engine ---------------------------------------------------------
@@ -473,10 +459,21 @@ mod tests {
     }
 
     #[test]
-    fn garden_review_access_requires_pro_tier() {
-        assert!(has_garden_review_access("pro"));
-        assert!(!has_garden_review_access("free"));
-        assert!(!has_garden_review_access("supporter"));
+    fn garden_review_gate_denies_free_and_supporter_tiers() {
+        // The handler gates on the DB entitlement snapshot via
+        // entitlements::require_entitlement; the JWT tier is never pre-checked.
+        assert!(!entitlements::tier_has_entitlement_for_key(
+            "free",
+            ENTITLEMENT_KEY
+        ));
+        assert!(!entitlements::tier_has_entitlement_for_key(
+            "supporter",
+            ENTITLEMENT_KEY
+        ));
+        assert!(entitlements::tier_has_entitlement_for_key(
+            "pro",
+            ENTITLEMENT_KEY
+        ));
     }
 
     #[test]
