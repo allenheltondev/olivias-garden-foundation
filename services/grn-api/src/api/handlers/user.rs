@@ -453,6 +453,18 @@ async fn to_me_response(
         }
     };
 
+    let flower_power = match badge_cabinet::load_flower_power_read_only(client, user_id).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load flower power badge; using safe defaults"
+            );
+            None
+        }
+    };
+
     let (experience_level, experience_signals) =
         match load_experience_level_read_only(client, user_id).await {
             Ok(result) => result,
@@ -523,6 +535,7 @@ async fn to_me_response(
         },
         gardener_tier,
         badge_cabinet,
+        flower_power,
         seasonal_timeline,
         experience_level,
         experience_signals,
