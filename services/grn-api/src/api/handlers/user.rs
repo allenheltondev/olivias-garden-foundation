@@ -1,5 +1,6 @@
 use crate::badge_cabinet;
 use crate::db;
+use crate::flower_power;
 use crate::gardener_tier;
 use crate::location;
 use crate::middleware::entitlements;
@@ -504,6 +505,8 @@ async fn to_me_response(
         }
     };
 
+    let flower_power = load_flower_power_or_none(client, user_id).await;
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -529,6 +532,7 @@ async fn to_me_response(
         curated_tips,
         grower_profile,
         rating_summary: load_rating_summary(client, user_id).await?,
+        flower_power,
     })
 }
 
@@ -578,6 +582,26 @@ async fn load_rating_summary(
         avg_score: rating.get("avg_score"),
         rating_count: rating.get("rating_count"),
     }))
+}
+
+/// Load the highest earned Flower Power tier for GET /me. Failures degrade to
+/// None (profile without the badge) rather than failing the whole response,
+/// matching the badge cabinet and gardener tier read paths.
+async fn load_flower_power_or_none(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Option<crate::flower_power::FlowerPowerProfile> {
+    match flower_power::load_flower_power_read_only(client, user_id).await {
+        Ok(profile) => profile,
+        Err(error) => {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load Flower Power badge; using safe defaults"
+            );
+            None
+        }
+    }
 }
 
 /// Read pre-computed experience level and signals from `user_experience_levels`.

@@ -1,5 +1,7 @@
 import pg from "pg";
 
+import { syncFlowerPowerBadges } from "./flower-power.mjs";
+
 const { DATABASE_URL } = process.env;
 
 // ── experience level ─────────────────────────────────────────────────────────
@@ -163,6 +165,7 @@ async function syncBadges(client, userId) {
   await syncFruitBadges(client, userId);
   await syncSharingBadges(client, userId);
   await syncPracticeBadges(client, userId);
+  await syncFlowerPowerBadges(client, userId);
 }
 
 async function syncFirstHarvest(client, userId) {

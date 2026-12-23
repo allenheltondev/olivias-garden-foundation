@@ -1,4 +1,5 @@
 use crate::badge_cabinet::BadgeCabinetEntry;
+use crate::flower_power::FlowerPowerProfile;
 use crate::gardener_tier::GardenerTierProfile;
 use crate::tips_framework::{ExperienceLevel, ExperienceSignals, GardeningTip};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,7 @@ pub struct MeProfileResponse {
     pub curated_tips: Vec<GardeningTip>,
     pub grower_profile: Option<GrowerProfile>,
     pub rating_summary: Option<UserRatingSummary>,
+    pub flower_power: Option<FlowerPowerProfile>,
 }
 
 #[derive(Debug, Serialize)]
