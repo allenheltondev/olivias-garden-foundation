@@ -237,6 +237,9 @@ Resources:
             Identity:
               Headers:
                 - Authorization
+              # The authorizer resolves tier from the DB, so a tier change
+              # must apply on the next request: do not cache its policy.
+              ReauthorizeEvery: 0
       MethodSettings:
         - MetricsEnabled: True
           ResourcePath: "/*"

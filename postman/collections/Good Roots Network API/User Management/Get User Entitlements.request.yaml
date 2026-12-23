@@ -36,4 +36,18 @@ scripts:
           pm.expect(response.policy.freeRemindersDeterministicOnly).to.be.a("boolean");
       });
 
+      pm.test("Tier is a known label", function () {
+          pm.expect(pm.response.json().tier).to.be.oneOf(["free", "supporter", "pro"]);
+      });
+
+      // Tier comes from the DB on every request, so right after a tier change
+      // (e.g. a Stripe webhook upgrade or downgrade) the next call must reflect
+      // it with no re-login. Set `expectedTier` to assert that.
+      const expectedTier = pm.collectionVariables.get("expectedTier");
+      if (expectedTier) {
+          pm.test("Entitlements reflect the tier change on the next request", function () {
+              pm.expect(pm.response.json().tier).to.eql(expectedTier);
+          });
+      }
+
       pm.collectionVariables.set("currentTier", pm.response.json().tier);
