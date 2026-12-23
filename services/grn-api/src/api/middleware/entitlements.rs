@@ -263,6 +263,72 @@ mod tests {
     }
 
     #[test]
+    fn supporter_tier_inherits_free_but_has_no_pro_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+        let Some(entitlements) = resolve_or_skip(config, "supporter") else {
+            return;
+        };
+
+        // Supporter inherits the free tier's core entitlements.
+        assert!(entitlements.contains(&"core.discovery".to_string()));
+        assert!(entitlements.contains(&"core.derived_feed.read".to_string()));
+
+        // But none of the Pro/AI entitlements.
+        let has_weekly_plan = tier_has_entitlement(config, "supporter", "ai.copilot.weekly_grow_plan");
+        assert!(has_weekly_plan.is_ok());
+        assert!(!has_weekly_plan.unwrap_or(true));
+
+        let has_analytics = tier_has_entitlement(config, "supporter", "pro.analytics.read");
+        assert!(has_analytics.is_ok());
+        assert!(!has_analytics.unwrap_or(true));
+    }
+
+    // Every Pro-gated endpoint key must follow the same matrix:
+    // free and supporter are denied, pro is granted.
+    const PRO_GATED_ENTITLEMENTS: &[&str] = &[
+        "ai.copilot.weekly_grow_plan",
+        "ai.copilot.garden_review",
+        "ai.feed_insights.read",
+        "agent.tasks.automation",
+        "pro.analytics.read",
+    ];
+
+    #[test]
+    fn pro_gated_entitlements_denied_for_free_and_supporter_granted_for_pro() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in PRO_GATED_ENTITLEMENTS {
+            let free_lookup = tier_has_entitlement(config, "free", key);
+            assert!(free_lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(
+                !free_lookup.unwrap_or(true),
+                "free tier must not be granted Pro entitlement {key}",
+            );
+
+            let supporter_lookup = tier_has_entitlement(config, "supporter", key);
+            assert!(
+                supporter_lookup.is_ok(),
+                "entitlement lookup failed for {key}"
+            );
+            assert!(
+                !supporter_lookup.unwrap_or(true),
+                "supporter tier must not be granted Pro entitlement {key}",
+            );
+
+            let pro_lookup = tier_has_entitlement(config, "pro", key);
+            assert!(pro_lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(
+                pro_lookup.unwrap_or(false),
+                "pro tier must be granted Pro entitlement {key}",
+            );
+        }
+    }
+
+    #[test]
     fn feature_locked_error_response_contains_upgrade_hint_key() {
         let response = FeatureLockedError {
             entitlement_key: "ai.feed_insights.read".to_string(),
