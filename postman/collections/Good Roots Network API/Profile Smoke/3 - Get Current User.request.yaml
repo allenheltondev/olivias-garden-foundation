@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "flower_power_bronze",
+              "flower_power_silver",
+              "flower_power_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -215,6 +218,38 @@ scripts:
                   `badgeCabinet[${index}].earnedAt should be parseable: ${entry.earnedAt}`
               ).to.eql(false);
           });
+      });
+
+      // --- Flower Power Badge Summary (Issue #123) ---
+      pm.test("flowerPower is null or a valid summary object", function () {
+          pm.expect(jsonData).to.have.property("flowerPower");
+          const fp = jsonData.flowerPower;
+          if (fp === null) {
+              return;
+          }
+
+          pm.expect(fp).to.be.an("object");
+          pm.expect(fp).to.have.property("badgeKey");
+          pm.expect(["flower_power_bronze", "flower_power_silver", "flower_power_gold"]).to.include(fp.badgeKey);
+          pm.expect(fp).to.have.property("tier");
+          pm.expect(["bronze", "silver", "gold"]).to.include(fp.tier);
+          pm.expect(fp).to.have.property("earnedAt");
+          const parsed = Date.parse(fp.earnedAt);
+          pm.expect(Number.isNaN(parsed), "flowerPower.earnedAt should be parseable").to.eql(false);
+          pm.expect(fp).to.have.property("supportingVarietyCount");
+          pm.expect(fp.supportingVarietyCount).to.be.a("number");
+          pm.expect(fp.supportingVarietyCount).to.be.at.least(0);
+          pm.expect(fp).to.have.property("evidenceSummary");
+          pm.expect(fp.evidenceSummary).to.be.a("string");
+      });
+
+      pm.test("flowerPower tier matches badgeKey when present", function () {
+          const fp = jsonData.flowerPower;
+          if (fp === null || fp === undefined) {
+              return;
+          }
+          const expectedTier = fp.badgeKey.replace("flower_power_", "");
+          pm.expect(fp.tier).to.eql(expectedTier);
       });
 
       // --- Subscription Metadata Validation (Issue #67) ---

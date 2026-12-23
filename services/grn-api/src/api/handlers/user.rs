@@ -5,8 +5,8 @@ use crate::location;
 use crate::middleware::entitlements;
 use crate::models::crop::ErrorResponse;
 use crate::models::profile::{
-    GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse, PutMeRequest,
-    SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
+    GrowerProfile, GrowerProfileInput, FlowerPowerSummary, MeProfileResponse, PublicUserResponse,
+    PutMeRequest, SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
 };
 use crate::tips_framework::{
     recommend_curated_tips, season_from_month, ExperienceLevel, ExperienceSignals,
@@ -504,6 +504,18 @@ async fn to_me_response(
         }
     };
 
+    let flower_power = match load_flower_power_read_only(client, user_id).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load flower power summary; using safe defaults"
+            );
+            None
+        }
+    };
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -529,6 +541,7 @@ async fn to_me_response(
         curated_tips,
         grower_profile,
         rating_summary: load_rating_summary(client, user_id).await?,
+        flower_power,
     })
 }
 
@@ -577,6 +590,58 @@ async fn load_rating_summary(
     Ok(row.map(|rating| UserRatingSummary {
         avg_score: rating.get("avg_score"),
         rating_count: rating.get("rating_count"),
+    }))
+}
+
+/// Read-only lookup of the highest earned Flower Power tier for GET /me.
+/// Uses the award-time supporting variety count from the award snapshot.
+/// Returns None when no flower_power badge has been awarded.
+async fn load_flower_power_read_only(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Result<Option<FlowerPowerSummary>, lambda_http::Error> {
+    let row = client
+        .query_opt(
+            "select badge_key, awarded_at, award_snapshot from badge_award_audit \
+             where user_id = $1 and badge_key in ('flower_power_bronze','flower_power_silver','flower_power_gold') \
+             order by case badge_key \
+               when 'flower_power_gold' then 3 \
+               when 'flower_power_silver' then 2 \
+               when 'flower_power_bronze' then 1 \
+               else 0 end desc \
+             limit 1",
+            &[&user_id],
+        )
+        .await
+        .map_err(|error| db_error(&error))?;
+
+    Ok(row.map(|r| {
+        let badge_key: String = r.get("badge_key");
+        let snapshot: serde_json::Value = r.get("award_snapshot");
+        let tier = badge_key
+            .strip_prefix("flower_power_")
+            .unwrap_or("bronze")
+            .to_string();
+        let supporting_variety_count = snapshot
+            .get("supportingVarietyCount")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32;
+        let proof_count = snapshot
+            .get("proofCount")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32;
+        FlowerPowerSummary {
+            badge_key,
+            tier,
+            earned_at: r
+                .get::<_, chrono::DateTime<chrono::Utc>>("awarded_at")
+                .to_rfc3339(),
+            supporting_variety_count,
+            evidence_summary: format!(
+                "{} distinct flower varieties with timestamped photo proof ({} evidence photos)",
+                supporting_variety_count, proof_count
+            ),
+        }
     }))
 }
 

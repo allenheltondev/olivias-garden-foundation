@@ -57,6 +57,7 @@ pub struct MeProfileResponse {
     pub curated_tips: Vec<GardeningTip>,
     pub grower_profile: Option<GrowerProfile>,
     pub rating_summary: Option<UserRatingSummary>,
+    pub flower_power: Option<FlowerPowerSummary>,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,6 +66,16 @@ pub struct SeasonalTimelineEntry {
     pub badge_key: String,
     pub level: i32,
     pub earned_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowerPowerSummary {
+    pub badge_key: String,
+    pub tier: String,
+    pub earned_at: String,
+    pub supporting_variety_count: i32,
+    pub evidence_summary: String,
 }
 
 #[derive(Debug, Serialize)]
