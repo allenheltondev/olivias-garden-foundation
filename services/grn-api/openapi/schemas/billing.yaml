@@ -8,6 +8,10 @@ CreateCheckoutSessionRequest:
     cancelUrl:
       type: string
       format: uri
+    tier:
+      type: string
+      enum: [supporter, pro]
+      description: Optional checkout tier; omitted defaults to pro. Any other value returns 400.
 
 CreateCheckoutSessionResponse:
   type: object

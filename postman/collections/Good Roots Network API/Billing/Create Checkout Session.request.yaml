@@ -1,9 +1,12 @@
 $kind: http-request
 name: Create Checkout Session
 description: |-
-  Create a Stripe checkout session for premium subscription.
+  Create a Stripe checkout session for a paid subscription.
 
   Redirects user to Stripe-hosted checkout page for payment processing.
+  The optional `tier` body field selects the price: `supporter` or `pro`.
+  Omitting it defaults to `pro` for backward compatibility; any other
+  value is rejected with 400 before any Stripe call.
 method: POST
 url: '{{baseUrl}}/billing/checkout-session'
 order: 1000
@@ -17,7 +20,8 @@ body:
   content: |-
     {
       "successUrl": "https://app.example.com/billing/success",
-      "cancelUrl": "https://app.example.com/billing/cancel"
+      "cancelUrl": "https://app.example.com/billing/cancel",
+      "tier": "pro"
     }
 scripts:
   - type: afterResponse

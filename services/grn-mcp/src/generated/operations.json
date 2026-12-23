@@ -225,7 +225,7 @@
       "operationId": "createCheckoutSession",
       "method": "POST",
       "path": "/billing/checkout-session",
-      "summary": "Create a Stripe checkout session for pro upgrade",
+      "summary": "Create a Stripe checkout session for a supporter or pro subscription",
       "description": null,
       "tags": [
         "Billing"
@@ -250,6 +250,14 @@
             "cancelUrl": {
               "type": "string",
               "format": "uri"
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "supporter",
+                "pro"
+              ],
+              "description": "Optional checkout tier; omitted defaults to pro. Any other value returns 400."
             }
           }
         }
