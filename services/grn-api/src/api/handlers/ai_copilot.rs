@@ -9,6 +9,7 @@ use tokio_postgres::Row;
 use uuid::Uuid;
 
 const DEFAULT_WINDOW_DAYS: i32 = 7;
+const WEEKLY_PLAN_ENTITLEMENT: &str = "ai.copilot.weekly_grow_plan";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,20 +58,10 @@ pub async fn generate_weekly_plan(
     }
     let geo_prefix = geo_key[..4].to_string();
 
-    if !has_weekly_plan_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: "ai.copilot.weekly_grow_plan".to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "ai.copilot.weekly_grow_plan").await
+        entitlements::require_entitlement(&client, user_id, WEEKLY_PLAN_ENTITLEMENT).await
     {
         return json_response(403, &feature_locked.to_response());
     }
@@ -172,10 +163,6 @@ pub async fn generate_weekly_plan(
             json_response(200, &fallback)
         }
     }
-}
-
-fn has_weekly_plan_access(tier: &str) -> bool {
-    matches!(tier, "pro")
 }
 
 fn build_recommendations(rows: &[Row]) -> Vec<WeeklyPlanRecommendation> {
@@ -280,10 +267,14 @@ mod tests {
     }
 
     #[test]
-    fn weekly_plan_access_requires_pro_tier() {
-        assert!(has_weekly_plan_access("pro"));
-        assert!(!has_weekly_plan_access("free"));
-        assert!(!has_weekly_plan_access("supporter"));
-        assert!(!has_weekly_plan_access(""));
+    fn weekly_plan_gate_uses_pro_entitlement_key() {
+        assert_eq!(WEEKLY_PLAN_ENTITLEMENT, "ai.copilot.weekly_grow_plan");
+        let body = entitlements::FeatureLockedError {
+            entitlement_key: WEEKLY_PLAN_ENTITLEMENT.to_string(),
+        }
+        .to_response();
+        assert_eq!(body.error, "feature_locked");
+        assert_eq!(body.entitlement_key, "ai.copilot.weekly_grow_plan");
+        assert_eq!(body.required_tier, "pro");
     }
 }

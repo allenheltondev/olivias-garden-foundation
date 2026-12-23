@@ -18,13 +18,29 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status code is 200", function () {
-          pm.response.to.have.status(200);
-      });
+      const expectFeatureLocked = pm.variables.get("expectFeatureLocked") === "true";
 
-      pm.test("Response matches pro KPI contract", function () {
-          const response = pm.response.json();
-          pm.expect(response).to.have.property("windowDays");
-          pm.expect(response).to.have.property("funnel");
-          pm.expect(response).to.have.property("conversionRate");
-      });
+      if (expectFeatureLocked) {
+          pm.test("Status code is 403 when feature is locked", function () {
+              pm.response.to.have.status(403);
+          });
+
+          pm.test("Feature lock response matches entitlement error contract", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("error", "feature_locked");
+              pm.expect(response).to.have.property("entitlementKey", "pro.analytics.read");
+              pm.expect(response).to.have.property("requiredTier", "pro");
+              pm.expect(response).to.have.property("upgradeHintKey", "upgrade.pro");
+          });
+      } else {
+        pm.test("Status code is 200", function () {
+            pm.response.to.have.status(200);
+        });
+
+        pm.test("Response matches pro KPI contract", function () {
+            const response = pm.response.json();
+            pm.expect(response).to.have.property("windowDays");
+            pm.expect(response).to.have.property("funnel");
+            pm.expect(response).to.have.property("conversionRate");
+        });
+      }

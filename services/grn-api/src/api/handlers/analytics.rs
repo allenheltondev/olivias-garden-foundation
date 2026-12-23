@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
+const PRO_ANALYTICS_ENTITLEMENT: &str = "pro.analytics.read";
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackEventRequest {
@@ -29,13 +31,6 @@ pub async fn track_pro_event(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    let client = db::connect().await?;
-    if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
-    {
-        return json_response(403, &feature_locked.to_response());
-    }
-
     let payload: TrackEventRequest = parse_json_body(request)?;
 
     if !matches!(
@@ -43,6 +38,13 @@ pub async fn track_pro_event(
         "paywall_view" | "checkout_start" | "subscribe" | "cancel"
     ) {
         return error_response(400, "Unsupported analytics event");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) =
+        entitlements::require_entitlement(&client, user_id, PRO_ANALYTICS_ENTITLEMENT).await
+    {
+        return json_response(403, &feature_locked.to_response());
     }
 
     client
@@ -71,7 +73,7 @@ pub async fn get_pro_kpis(
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
+        entitlements::require_entitlement(&client, user_id, PRO_ANALYTICS_ENTITLEMENT).await
     {
         return json_response(403, &feature_locked.to_response());
     }
@@ -187,4 +189,20 @@ fn count_to_f64(value: i64) -> f64 {
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn analytics_gate_uses_pro_entitlement_key() {
+        let body = entitlements::FeatureLockedError {
+            entitlement_key: PRO_ANALYTICS_ENTITLEMENT.to_string(),
+        }
+        .to_response();
+        assert_eq!(body.error, "feature_locked");
+        assert_eq!(body.entitlement_key, "pro.analytics.read");
+        assert_eq!(body.required_tier, "pro");
+    }
 }

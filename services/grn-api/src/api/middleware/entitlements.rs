@@ -316,4 +316,51 @@ mod tests {
             );
         }
     }
+
+    const PRO_ENTITLEMENTS: &[&str] = &[
+        "ai.copilot.weekly_grow_plan",
+        "ai.copilot.garden_review",
+        "ai.feed_insights.read",
+        "pro.analytics.read",
+        "agent.tasks.automation",
+    ];
+
+    #[test]
+    fn pro_entitlement_matrix_free_supporter_pro() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in PRO_ENTITLEMENTS {
+            let free = tier_has_entitlement(config, "free", key);
+            assert!(!free.unwrap_or(true), "free must not have {key}");
+            let supporter = tier_has_entitlement(config, "supporter", key);
+            assert!(!supporter.unwrap_or(true), "supporter must not have {key}");
+            let pro = tier_has_entitlement(config, "pro", key);
+            assert!(pro.unwrap_or(false), "pro must have {key}");
+        }
+    }
+
+    #[test]
+    fn supporter_tier_inherits_free_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+        let has_core = tier_has_entitlement(config, "supporter", "core.discovery");
+        assert!(has_core.unwrap_or(false));
+    }
+
+    #[test]
+    fn feature_locked_body_is_correct_for_each_pro_key() {
+        for key in PRO_ENTITLEMENTS {
+            let response = FeatureLockedError {
+                entitlement_key: (*key).to_string(),
+            }
+            .to_response();
+            assert_eq!(response.error, "feature_locked");
+            assert_eq!(response.entitlement_key, *key);
+            assert_eq!(response.required_tier, "pro");
+            assert_eq!(response.upgrade_hint_key, "upgrade.pro");
+        }
+    }
 }

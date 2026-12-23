@@ -71,16 +71,6 @@ pub async fn generate_garden_review(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    if !has_garden_review_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: ENTITLEMENT_KEY.to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
@@ -177,10 +167,6 @@ pub async fn generate_garden_review(
             insights,
         },
     )
-}
-
-fn has_garden_review_access(tier: &str) -> bool {
-    matches!(tier, "pro")
 }
 
 // --- Insight engine ---------------------------------------------------------
@@ -473,10 +459,14 @@ mod tests {
     }
 
     #[test]
-    fn garden_review_access_requires_pro_tier() {
-        assert!(has_garden_review_access("pro"));
-        assert!(!has_garden_review_access("free"));
-        assert!(!has_garden_review_access("supporter"));
+    fn garden_review_gate_uses_pro_entitlement_key() {
+        let body = entitlements::FeatureLockedError {
+            entitlement_key: ENTITLEMENT_KEY.to_string(),
+        }
+        .to_response();
+        assert_eq!(body.error, "feature_locked");
+        assert_eq!(body.entitlement_key, "ai.copilot.garden_review");
+        assert_eq!(body.required_tier, "pro");
     }
 
     #[test]
