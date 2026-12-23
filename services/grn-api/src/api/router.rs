@@ -648,6 +648,7 @@ fn map_api_error_to_response(
         || message.contains("bed name is required")
         || message.contains("bed name must be")
         || message.contains("Invalid sunExposure")
+        || message.contains("Invalid tier")
         || message.contains("bed dimensions must be non-negative")
         || message.contains("bed_id does not reference one of your garden beds")
         || is_garden_designer_validation_message(&message)
@@ -702,6 +703,7 @@ fn map_api_error_to_response(
     if message.contains("is not configured")
         || message.contains("STRIPE_SECRET_KEY")
         || message.contains("STRIPE_PRO_PRICE_ID")
+        || message.contains("STRIPE_SUPPORTER_PRICE_ID")
         || message.contains("STRIPE_WEBHOOK_SECRET")
         || message.contains("MEDIA_BUCKET_NAME")
     {
@@ -955,6 +957,23 @@ mod tests {
             let response = map_api_error_to_response(&error).unwrap();
             assert_eq!(response.status().as_u16(), 400, "{message}");
         }
+    }
+
+    #[test]
+    fn map_api_error_maps_invalid_checkout_tier_to_400() {
+        let error = lambda_http::Error::from(
+            "Invalid tier: must be 'supporter' or 'pro'".to_string(),
+        );
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 400);
+    }
+
+    #[test]
+    fn map_api_error_maps_supporter_price_not_configured_to_503() {
+        let error =
+            lambda_http::Error::from("STRIPE_SUPPORTER_PRICE_ID is not configured".to_string());
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 503);
     }
 
     /// A grower hitting the admin queue must be refused, not handed a 500.

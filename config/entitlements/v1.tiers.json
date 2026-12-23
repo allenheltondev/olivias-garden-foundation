@@ -14,6 +14,14 @@
         "reminders.deterministic.manage"
       ]
     },
+    "supporter": {
+      "name": "Supporter",
+      "description": "Everything in Free; supports the foundation with no AI entitlements.",
+      "inherits": [
+        "free"
+      ],
+      "entitlements": []
+    },
     "pro": {
       "name": "Pro",
       "description": "Everything in Free plus AI and advanced automations.",

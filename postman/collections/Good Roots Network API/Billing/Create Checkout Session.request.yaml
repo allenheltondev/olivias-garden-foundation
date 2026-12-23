@@ -4,6 +4,8 @@ description: |-
   Create a Stripe checkout session for premium subscription.
 
   Redirects user to Stripe-hosted checkout page for payment processing.
+  The optional `tier` field selects the price: `supporter` uses
+  STRIPE_SUPPORTER_PRICE_ID, `pro` (or omitted) uses STRIPE_PRO_PRICE_ID.
 method: POST
 url: '{{baseUrl}}/billing/checkout-session'
 order: 1000
@@ -17,7 +19,8 @@ body:
   content: |-
     {
       "successUrl": "https://app.example.com/billing/success",
-      "cancelUrl": "https://app.example.com/billing/cancel"
+      "cancelUrl": "https://app.example.com/billing/cancel",
+      "tier": "supporter"
     }
 scripts:
   - type: afterResponse

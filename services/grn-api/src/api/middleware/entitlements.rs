@@ -316,4 +316,27 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn supporter_tier_inherits_free_and_has_no_ai_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+        let Some(entitlements) = resolve_or_skip(config, "supporter") else {
+            return;
+        };
+
+        // Inherits the free tier's core entitlements...
+        assert!(entitlements.contains(&"core.discovery".to_string()));
+        assert!(entitlements.contains(&"reminders.deterministic.schedule".to_string()));
+
+        // ...but no AI or pro entitlements.
+        for key in LLM_BACKED_ENTITLEMENTS {
+            assert!(
+                !entitlements.contains(&key.to_string()),
+                "supporter tier must not be granted LLM-backed entitlement {key}",
+            );
+        }
+        assert!(!entitlements.contains(&"pro.analytics.read".to_string()));
+    }
 }
