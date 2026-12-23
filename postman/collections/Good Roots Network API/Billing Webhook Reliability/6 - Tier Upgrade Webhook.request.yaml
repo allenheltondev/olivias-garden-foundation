@@ -1,0 +1,110 @@
+$kind: http-request
+name: '6 - Tier Upgrade Webhook'
+description: |-
+  Send a signed checkout.session.completed event for the grower behind
+  {{webhookAuthToken}} so the webhook sets users.tier = 'pro' in the DB.
+
+  The target user is decoded from the token's own sub claim, so the webhook and
+  the /me/entitlements assertions in requests 7-9 always address the same
+  grower. Requires the stripeWebhookSecret and webhookAuthToken variables
+  (pass --env-var webhookAuthToken=<token> when running the folder); skips
+  cleanly when either is absent, same pattern as requests 1-3.
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 6000
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Stripe-Signature
+    value: '{{tierChangeSignature}}'
+body:
+  type: json
+  content: |-
+    {
+      "id": "{{tierChangeUpgradeEventId}}",
+      "type": "checkout.session.completed",
+      "created": {{tierChangeCreated}},
+      "data": {
+        "object": {
+          "id": "cs_ci_tier_{{tierChangeNonce}}",
+          "customer": "cus_ci_tier_{{tierChangeNonce}}",
+          "subscription": "{{tierChangeSubscriptionId}}",
+          "metadata": {
+            "user_id": "{{tierChangeUserId}}"
+          }
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const token = pm.environment.get("webhookAuthToken") || pm.collectionVariables.get("webhookAuthToken");
+      const secret = pm.collectionVariables.get("stripeWebhookSecret") || pm.environment.get("stripeWebhookSecret");
+      const skipSigned = pm.collectionVariables.get("skipBillingWebhookReliability") === "true";
+
+      if (skipSigned || !secret || !token) {
+          pm.collectionVariables.set("skipTierChangeAssertions", "true");
+          return;
+      }
+
+      // Resolve the target user from the token's own sub claim so the webhook
+      // and the /me/entitlements assertions address the same grower.
+      let userId;
+      try {
+          const segment = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+          const padded = segment + "=".repeat((4 - (segment.length % 4)) % 4);
+          const claims = JSON.parse(CryptoJS.enc.Base64.parse(padded).toString(CryptoJS.enc.Utf8));
+          userId = claims.sub;
+      } catch (err) {
+          pm.collectionVariables.set("skipTierChangeAssertions", "true");
+          return;
+      }
+      if (!userId) {
+          pm.collectionVariables.set("skipTierChangeAssertions", "true");
+          return;
+      }
+
+      pm.collectionVariables.set("skipTierChangeAssertions", "false");
+
+      const nonce = Date.now().toString();
+      const created = Math.floor(Date.now() / 1000);
+      const eventId = `evt_ci_tier_upgrade_${nonce}`;
+      const subscriptionId = `sub_ci_tier_${nonce}`;
+
+      pm.collectionVariables.set("tierChangeUserId", userId);
+      pm.collectionVariables.set("tierChangeSubscriptionId", subscriptionId);
+      pm.collectionVariables.set("tierChangeCreated", created.toString());
+
+      let payload = pm.request.body.raw;
+      payload = payload.replace(/{{tierChangeUpgradeEventId}}/g, eventId);
+      payload = payload.replace(/{{tierChangeNonce}}/g, nonce);
+      payload = payload.replace(/{{tierChangeSubscriptionId}}/g, subscriptionId);
+      payload = payload.replace(/{{tierChangeUserId}}/g, userId);
+      payload = payload.replace(/{{tierChangeCreated}}/g, created.toString());
+      pm.request.body.update(payload);
+
+      const nowTs = Math.floor(Date.now() / 1000).toString();
+      const signedPayload = `${nowTs}.${payload}`;
+      const digest = CryptoJS.HmacSHA256(signedPayload, secret).toString(CryptoJS.enc.Hex);
+      const header = `t=${nowTs},v1=${digest}`;
+      pm.collectionVariables.set("tierChangeSignature", header);
+      pm.request.headers.upsert({ key: "Stripe-Signature", value: header });
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeAssertions") !== "false") {
+          pm.test("Tier change assertions skipped without webhook secret or token", function () {
+              pm.expect(true).to.be.true;
+          });
+          return;
+      }
+
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Upgrade webhook is acknowledged", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("received", true);
+      });
