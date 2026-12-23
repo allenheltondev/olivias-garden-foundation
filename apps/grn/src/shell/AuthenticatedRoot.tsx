@@ -52,6 +52,9 @@ const ApiKeysPage = lazy(() =>
 const ApiReferencePage = lazy(() =>
   import('../pages/ApiReferencePage').then((m) => ({ default: m.ApiReferencePage }))
 );
+const CheckoutSuccessPage = lazy(() =>
+  import('../pages/CheckoutSuccessPage').then((m) => ({ default: m.CheckoutSuccessPage }))
+);
 const SettingsPage = lazy(() =>
   import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -101,6 +104,7 @@ export function AuthenticatedRoot() {
                 path="/settings"
                 element={<SettingsPage user={user} refreshUser={refreshUser} />}
               />
+              <Route path="/billing/success" element={<CheckoutSuccessPage />} />
               <Route path="/settings/api-keys" element={<ApiKeysPage />} />
               <Route path="/settings/api-keys/reference" element={<ApiReferencePage />} />
               {Object.entries(LEGACY_ROUTE_REDIRECTS).map(([from, to]) => (
