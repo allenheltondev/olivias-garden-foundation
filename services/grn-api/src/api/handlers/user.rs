@@ -492,6 +492,8 @@ async fn to_me_response(
         })
         .collect();
 
+    let flower_power = badge_cabinet::highest_flower_power(&badge_cabinet);
+
     let gardener_tier = match gardener_tier::load_tier_read_only(client, user_id).await {
         Ok(tier) => tier,
         Err(error) => {
@@ -523,6 +525,7 @@ async fn to_me_response(
         },
         gardener_tier,
         badge_cabinet,
+        flower_power,
         seasonal_timeline,
         experience_level,
         experience_signals,
