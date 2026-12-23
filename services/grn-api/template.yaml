@@ -237,6 +237,9 @@ Resources:
             Identity:
               Headers:
                 - Authorization
+              # Tier lives in the DB and must apply on the very next request,
+              # so the authorizer result is not cached.
+              ReauthorizeEvery: 0
       MethodSettings:
         - MetricsEnabled: True
           ResourcePath: "/*"

@@ -36,4 +36,18 @@ scripts:
           pm.expect(response.policy.freeRemindersDeterministicOnly).to.be.a("boolean");
       });
 
+      // The tier comes from the DB users.tier column, so a tier change (for
+      // example the Stripe webhook setting 'pro', or a downgrade to 'free') is
+      // visible on the very next request with no re-login. Set the
+      // `expectedTier` collection variable after a tier change to assert it.
+      pm.test("Tier is a known label and reflects the latest DB tier", function () {
+          const response = pm.response.json();
+          pm.expect(["free", "supporter", "pro"]).to.include(response.tier);
+
+          const expectedTier = pm.collectionVariables.get("expectedTier");
+          if (expectedTier) {
+              pm.expect(response.tier).to.eql(expectedTier);
+          }
+      });
+
       pm.collectionVariables.set("currentTier", pm.response.json().tier);
