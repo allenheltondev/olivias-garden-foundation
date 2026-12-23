@@ -50,6 +50,9 @@ vi.mock('../pages/ListingsPage', () => ({ ListingsPage: () => <h1>Listings page<
 vi.mock('../pages/RequestsPage', () => ({ RequestsPage: () => <h1>Find food page</h1> }));
 vi.mock('../pages/RemindersPage', () => ({ RemindersPage: () => <h1>Reminders page</h1> }));
 vi.mock('../pages/SettingsPage', () => ({ SettingsPage: () => <h1>Settings page</h1> }));
+vi.mock('../pages/BillingSuccessPage', () => ({
+  BillingSuccessPage: () => <h1>Upgrade status page</h1>,
+}));
 
 function LocationDisplay() {
   const location = useLocation();
@@ -84,6 +87,7 @@ describe('AuthenticatedRoot routes', () => {
     ['/share/listings', 'Listings page'],
     ['/share/find', 'Find food page'],
     ['/settings', 'Settings page'],
+    ['/billing/success', 'Upgrade status page'],
   ])('supports a direct visit to %s', async (pathname, heading) => {
     renderRoot([pathname]);
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();

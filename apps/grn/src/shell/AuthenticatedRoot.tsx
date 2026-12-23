@@ -55,6 +55,9 @@ const ApiReferencePage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const BillingSuccessPage = lazy(() =>
+  import('../pages/BillingSuccessPage').then((m) => ({ default: m.BillingSuccessPage }))
+);
 
 function MainLoader() {
   return (
@@ -103,6 +106,7 @@ export function AuthenticatedRoot() {
               />
               <Route path="/settings/api-keys" element={<ApiKeysPage />} />
               <Route path="/settings/api-keys/reference" element={<ApiReferencePage />} />
+              <Route path="/billing/success" element={<BillingSuccessPage />} />
               {Object.entries(LEGACY_ROUTE_REDIRECTS).map(([from, to]) => (
                 <Route key={from} path={from} element={<LegacyRouteRedirect to={to} />} />
               ))}
