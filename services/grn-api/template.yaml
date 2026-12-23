@@ -820,6 +820,30 @@ Resources:
                 - claim.created
                 - claim.updated
 
+  TrialExpiryWorkerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        <<: *esbuild-properties
+        EntryPoints:
+          - trial-expiry-worker.mjs
+    Properties:
+      CodeUri: functions
+      Handler: trial-expiry-worker.handler
+      Runtime: nodejs24.x
+      Timeout: 60
+      Policies:
+        - AWSLambdaBasicExecutionRole
+      Environment:
+        Variables:
+          DATABASE_URL: !Ref DatabaseUrl
+      Events:
+        TrialExpirySchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+
   # CatalogSeedFunction:
   #   Type: AWS::Serverless::Function
   #   Metadata:
