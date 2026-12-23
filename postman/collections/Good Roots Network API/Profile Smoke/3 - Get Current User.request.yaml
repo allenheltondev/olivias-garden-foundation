@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "flower_power_bronze",
+              "flower_power_silver",
+              "flower_power_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -197,6 +200,20 @@ scripts:
                   `Unexpected badge key in cabinet: ${key}`
               ).to.eql(true);
           });
+      });
+
+      pm.test("flowerPower is null or describes an earned tier", function () {
+          pm.expect(jsonData).to.have.property("flowerPower");
+          const badge = jsonData.flowerPower;
+          if (badge === null) {
+              return;
+          }
+
+          pm.expect(["bronze", "silver", "gold"]).to.include(badge.tier);
+          pm.expect(badge.badgeKey).to.eql(`flower_power_${badge.tier}`);
+          pm.expect(Number.isNaN(Date.parse(badge.earnedAt))).to.eql(false);
+          pm.expect(badge.supportingVarietyCount).to.be.a("number").and.at.least(3);
+          pm.expect(badge.evidenceSummary).to.be.a("string").and.not.empty;
       });
 
       pm.test("badgeCabinet earnedAt values are parseable timestamps", function () {

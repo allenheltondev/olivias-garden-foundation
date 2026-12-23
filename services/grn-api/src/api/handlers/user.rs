@@ -522,6 +522,7 @@ async fn to_me_response(
                 .map(|v| v.to_rfc3339()),
         },
         gardener_tier,
+        flower_power: badge_cabinet::highest_flower_power(&badge_cabinet),
         badge_cabinet,
         seasonal_timeline,
         experience_level,
