@@ -11,6 +11,7 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 
 vi.mock('../services/api', () => ({
   updateMe: vi.fn(),
+  cancelSubscription: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
 }));
@@ -55,6 +56,15 @@ describe('SettingsPage', () => {
     // yet asked for a key can still read what the API offers.
     expect(container.querySelector('#api-keys')).toHaveTextContent('API reference');
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('offers cancel for paid tiers only', () => {
+    const { unmount } = renderSettings(user);
+    expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeInTheDocument();
+    unmount();
+
+    renderSettings({ ...user, subscription: { tier: 'free' } });
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
   });
 
   it('lets a grower open their location and sharing details for editing', () => {

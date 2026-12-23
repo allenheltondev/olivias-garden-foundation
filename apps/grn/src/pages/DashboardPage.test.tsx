@@ -303,3 +303,30 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('list', { name: /top actions today/i })).not.toBeInTheDocument();
   });
 });
+
+describe('DashboardPage trial banner', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+    mockGetDerivedFeed.mockResolvedValue({ items: [] } as never);
+    mockListMyBeds.mockResolvedValue([] as never);
+    mockListMyCrops.mockResolvedValue({ items: [] } as never);
+    mockListReminders.mockResolvedValue({ items: [] } as never);
+    mockListClaims.mockResolvedValue({ items: [] } as never);
+  });
+
+  const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+
+  it('shows the countdown for a trialing user', () => {
+    renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt: inDays(9.5) },
+    });
+    expect(screen.getByTestId('trial-banner')).toHaveTextContent('10 days left');
+  });
+
+  it('shows nothing for a non-trialing user', () => {
+    renderPage();
+    expect(screen.queryByTestId('trial-banner')).not.toBeInTheDocument();
+  });
+});

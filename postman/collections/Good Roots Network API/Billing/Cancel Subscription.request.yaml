@@ -1,0 +1,36 @@
+$kind: http-request
+name: Cancel Subscription
+description: |-
+  Schedules cancellation of the caller's subscription at period end.
+  Returns 200 when the test user has a Stripe subscription, or 409
+  no_active_subscription when it does not. The request is idempotent, so a
+  repeat call must return the same result.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1500
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 or 409", function () {
+          pm.expect([200, 409]).to.include(pm.response.code);
+      });
+
+      if (pm.response.code === 200) {
+          pm.test("Cancellation is scheduled for period end, not immediate", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("status", "cancel_scheduled");
+              pm.expect(response).to.have.property("cancelAtPeriodEnd", true);
+              pm.expect(response).to.have.property("currentPeriodEnd");
+              if (response.currentPeriodEnd !== null) {
+                  pm.expect(Number.isNaN(Date.parse(response.currentPeriodEnd))).to.be.false;
+              }
+          });
+      } else {
+          pm.test("409 reports no active subscription", function () {
+              pm.expect(pm.response.json()).to.have.property("error", "no_active_subscription");
+          });
+      }
