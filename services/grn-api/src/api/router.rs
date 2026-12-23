@@ -702,6 +702,7 @@ fn map_api_error_to_response(
     if message.contains("is not configured")
         || message.contains("STRIPE_SECRET_KEY")
         || message.contains("STRIPE_PRO_PRICE_ID")
+        || message.contains("STRIPE_SUPPORTER_PRICE_ID")
         || message.contains("STRIPE_WEBHOOK_SECRET")
         || message.contains("MEDIA_BUCKET_NAME")
     {

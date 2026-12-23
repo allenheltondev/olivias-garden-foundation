@@ -252,6 +252,20 @@ mod tests {
     }
 
     #[test]
+    fn supporter_tier_inherits_free_without_ai_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        let free = resolve_or_skip(config, "free");
+        let supporter = resolve_or_skip(config, "supporter");
+        assert_eq!(free, supporter);
+        let has_entitlement =
+            tier_has_entitlement(config, "supporter", "ai.copilot.weekly_grow_plan");
+        assert!(!has_entitlement.unwrap_or(true));
+    }
+
+    #[test]
     fn pro_entitlement_allowed_for_pro_tier() {
         let Some(config) = config_or_skip() else {
             return;

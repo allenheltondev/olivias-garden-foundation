@@ -70,7 +70,7 @@ create table if not exists users (
   is_verified boolean not null default false,
   user_type text check (user_type in ('grower', 'gatherer')),
   onboarding_completed boolean not null default false,
-  tier text not null default 'free' check (tier in ('free', 'pro')),
+  tier text not null default 'free' check (tier in ('free', 'supporter', 'pro')),
   subscription_status text not null default 'none' check (subscription_status in ('none', 'trialing', 'active', 'past_due', 'canceled')),
   pro_expires_at timestamptz,
   stripe_customer_id text,
