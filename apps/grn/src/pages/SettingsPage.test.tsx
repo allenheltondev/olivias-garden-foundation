@@ -11,6 +11,7 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 
 vi.mock('../services/api', () => ({
   updateMe: vi.fn(),
+  cancelSubscription: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
 }));
@@ -75,5 +76,26 @@ describe('SettingsPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Edit location and sharing' })
     ).not.toBeInTheDocument();
+  });
+
+  it('offers membership cancellation on the membership card for paid tiers', () => {
+    const { container } = renderSettings(user);
+
+    const membershipCard = container.querySelector('#membership');
+    expect(membershipCard).toHaveTextContent('Supporter');
+    expect(
+      screen.getByRole('button', { name: 'Cancel membership' })
+    ).toBeInTheDocument();
+    // The cancel flow always starts behind the explicit confirmation step.
+    expect(screen.queryByRole('button', { name: 'Confirm cancel' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer cancellation to free tier growers', () => {
+    renderSettings({
+      ...user,
+      subscription: { tier: 'free', subscriptionStatus: 'none' },
+    });
+
+    expect(screen.queryByRole('button', { name: 'Cancel membership' })).not.toBeInTheDocument();
   });
 });
