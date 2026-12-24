@@ -136,6 +136,9 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
         ("POST", "/billing/checkout-session") => {
             handle(billing::create_checkout_session(event, &correlation_id).await)?
         }
+        ("POST", "/billing/cancel-subscription") => {
+            handle(billing::cancel_subscription(event, &correlation_id).await)?
+        }
         ("POST", "/billing/webhook") => {
             handle(billing::handle_webhook(event, &correlation_id).await)?
         }
@@ -683,7 +686,10 @@ fn map_api_error_to_response(
         return crop::error_response(400, &message);
     }
 
-    if message.contains("Insufficient quantity remaining") || message.contains("Idempotency key") {
+    if message.contains("Insufficient quantity remaining")
+        || message.contains("Idempotency key")
+        || message.contains("no_active_subscription")
+    {
         return crop::error_response(409, &message);
     }
 
@@ -924,6 +930,25 @@ mod tests {
         );
         let response = map_api_error_to_response(&error).unwrap();
         assert_eq!(response.status().as_u16(), 409);
+    }
+
+    /// Cancelling without an active subscription is a client conflict, and the
+    /// body carries the stable `no_active_subscription` code the app reads.
+    #[test]
+    fn map_api_error_maps_no_active_subscription_to_409() {
+        let error = lambda_http::Error::from("no_active_subscription".to_string());
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 409);
+
+        let body = match response.body() {
+            Body::Text(text) => text.as_str(),
+            _ => "",
+        };
+        let json: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(
+            json.get("error").and_then(serde_json::Value::as_str),
+            Some("no_active_subscription")
+        );
     }
 
     #[test]

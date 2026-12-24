@@ -1,0 +1,4 @@
+$kind: collection
+name: Billing
+description: Subscription billing negative paths, asserting the cancel endpoint refuses callers with no active subscription.
+order: 8000
