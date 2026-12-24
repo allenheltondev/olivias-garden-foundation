@@ -302,4 +302,49 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Finding your next steps…')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /top actions today/i })).not.toBeInTheDocument();
   });
+
+  it('shows the trial countdown banner for a trialing grower with more than 3 days left', async () => {
+    const proExpiresAt = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    const { container } = renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+    const banner = container.querySelector('.grn-trial-banner');
+    expect(banner).not.toBeNull();
+    expect(banner).toHaveTextContent('Your Pro trial ends in 10 days.');
+    expect(banner?.className).not.toContain('grn-trial-banner--warning');
+    expect(banner?.getAttribute('role')).toBe('status');
+    expect(screen.getByRole('link', { name: 'Manage subscription' })).toHaveAttribute(
+      'href',
+      '/settings#membership'
+    );
+  });
+
+  it('switches the trial banner to the warning style in the last 3 days', async () => {
+    const proExpiresAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const { container } = renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+    const banner = container.querySelector('.grn-trial-banner');
+    expect(banner).not.toBeNull();
+    expect(banner?.className).toContain('grn-trial-banner--warning');
+    expect(banner?.getAttribute('role')).toBe('alert');
+    expect(banner).toHaveTextContent('Your Pro trial ends in 2 days.');
+  });
+
+  it('renders no trial banner for a non-trialing grower', async () => {
+    const { container } = renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'active' },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+    expect(container.querySelector('.grn-trial-banner')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Manage subscription' })).not.toBeInTheDocument();
+  });
 });

@@ -133,13 +133,6 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
             handle(user::get_current_entitlements(event, &correlation_id).await)?
         }
 
-        ("POST", "/billing/checkout-session") => {
-            handle(billing::create_checkout_session(event, &correlation_id).await)?
-        }
-        ("POST", "/billing/webhook") => {
-            handle(billing::handle_webhook(event, &correlation_id).await)?
-        }
-
         ("POST", "/almanac/weekly-plan") => {
             handle(ai_copilot::generate_weekly_plan(event, &correlation_id).await)?
         }
@@ -188,7 +181,10 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
 
         ("GET", "/catalog/crops") => handle(catalog::list_catalog_crops().await)?,
         _ => {
-            if let Some(path) = request_path.strip_prefix("/guidance/plans/") {
+            if let Some(result) = route_billing_request(event, &correlation_id, request_path).await
+            {
+                handle(result)?
+            } else if let Some(path) = request_path.strip_prefix("/guidance/plans/") {
                 handle(Box::pin(guidance::route(event, &correlation_id, path)).await)?
             } else if let Some(result) =
                 Box::pin(route_journal_request(event, &correlation_id, request_path)).await
@@ -274,6 +270,28 @@ async fn route_crop_request(
         _ => method_not_allowed(),
     };
     handle(result)
+}
+
+/// Billing routes, extracted from the main route table so it stays within
+/// its clippy `too_many_lines` budget (the same reason `route_journal_request`
+/// and `route_credentials_request` exist). Returns None when the path is not
+/// a billing route so the catch-all can keep dispatching.
+async fn route_billing_request(
+    event: &Request,
+    correlation_id: &str,
+    request_path: &str,
+) -> Option<Result<Response<Body>, lambda_http::Error>> {
+    let result = match (event.method().as_str(), request_path) {
+        ("POST", "/billing/checkout-session") => {
+            billing::create_checkout_session(event, correlation_id).await
+        }
+        ("POST", "/billing/cancel-subscription") => {
+            billing::cancel_subscription(event, correlation_id).await
+        }
+        ("POST", "/billing/webhook") => billing::handle_webhook(event, correlation_id).await,
+        _ => return None,
+    };
+    Some(handle(result))
 }
 
 async fn route_dynamic_routes(
@@ -617,6 +635,15 @@ fn is_journal_validation_message(message: &str) -> bool {
         || message.contains("Idempotency-Key header is required")
 }
 
+/// Conflict (409) messages. Grouped here so `map_api_error_to_response` stays
+/// under the clippy `too_many_lines` threshold, like the validation helpers
+/// above.
+fn is_conflict_message(message: &str) -> bool {
+    message.contains("Insufficient quantity remaining")
+        || message.contains("Idempotency key")
+        || message.contains("no_active_subscription")
+}
+
 fn map_api_error_to_response(
     error: &lambda_http::Error,
 ) -> Result<Response<Body>, lambda_http::Error> {
@@ -683,7 +710,7 @@ fn map_api_error_to_response(
         return crop::error_response(400, &message);
     }
 
-    if message.contains("Insufficient quantity remaining") || message.contains("Idempotency key") {
+    if is_conflict_message(&message) {
         return crop::error_response(409, &message);
     }
 
@@ -899,6 +926,13 @@ mod tests {
     #[test]
     fn map_api_error_maps_insufficient_quantity_to_409() {
         let error = lambda_http::Error::from("Insufficient quantity remaining".to_string());
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 409);
+    }
+
+    #[test]
+    fn map_api_error_maps_no_active_subscription_to_409() {
+        let error = lambda_http::Error::from("no_active_subscription".to_string());
         let response = map_api_error_to_response(&error).unwrap();
         assert_eq!(response.status().as_u16(), 409);
     }

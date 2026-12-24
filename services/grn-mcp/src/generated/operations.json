@@ -119,6 +119,20 @@
       "body": null
     },
     {
+      "operationId": "cancelSubscription",
+      "method": "POST",
+      "path": "/billing/cancel-subscription",
+      "summary": "Cancel the caller's subscription at period end",
+      "description": "Sets cancel_at_period_end on the caller's Stripe subscription, so access\ncontinues until the current period ends. Idempotent: repeating the call\nreturns the same result. Free tier or no Stripe subscription answers 409.",
+      "tags": [
+        "Billing",
+        "Idempotent"
+      ],
+      "public": false,
+      "parameters": [],
+      "body": null
+    },
+    {
       "operationId": "createAgentTask",
       "method": "POST",
       "path": "/agent-tasks",
