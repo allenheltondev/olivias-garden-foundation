@@ -31,6 +31,29 @@ MeProfileResponse:
     ratingSummary:
       $ref: '#/UserRatingSummary'
       nullable: true
+    veggieLover:
+      $ref: '#/VeggieLoverBadge'
+      nullable: true
+      description: Highest earned Veggie Lover tier, or null when none has been earned.
+
+VeggieLoverBadge:
+  type: object
+  required: [badgeKey, tier, earnedAt, supportingVarietyCount, evidenceSummary]
+  properties:
+    badgeKey:
+      type: string
+      enum: [veggie_lover_bronze, veggie_lover_silver, veggie_lover_gold]
+    tier:
+      type: string
+      enum: [bronze, silver, gold]
+    earnedAt:
+      type: string
+      format: date-time
+    supportingVarietyCount:
+      type: integer
+      description: Distinct vegetable varieties with photo proof when the tier was awarded.
+    evidenceSummary:
+      type: string
 
 PutMeRequest:
   type: object

@@ -1,4 +1,4 @@
-use crate::badge_cabinet;
+use crate::badge_cabinet::{self, VeggieLoverBadge};
 use crate::db;
 use crate::gardener_tier;
 use crate::location;
@@ -428,6 +428,22 @@ fn should_mark_onboarding_complete(payload: &PutMeRequest) -> bool {
     false
 }
 
+async fn load_veggie_lover_or_none(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Option<VeggieLoverBadge> {
+    badge_cabinet::load_veggie_lover_read_only(client, user_id)
+        .await
+        .unwrap_or_else(|error| {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load Veggie Lover badge; using safe defaults"
+            );
+            None
+        })
+}
+
 async fn to_me_response(
     client: &tokio_postgres::Client,
     user_row: Row,
@@ -452,6 +468,8 @@ async fn to_me_response(
             vec![]
         }
     };
+
+    let veggie_lover = load_veggie_lover_or_none(client, user_id).await;
 
     let (experience_level, experience_signals) =
         match load_experience_level_read_only(client, user_id).await {
@@ -523,6 +541,7 @@ async fn to_me_response(
         },
         gardener_tier,
         badge_cabinet,
+        veggie_lover,
         seasonal_timeline,
         experience_level,
         experience_signals,

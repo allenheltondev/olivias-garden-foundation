@@ -1137,6 +1137,10 @@ create unique index if not exists idx_badge_award_first_harvest_once
   on badge_award_audit(user_id, badge_key)
   where badge_key = 'first_harvest';
 
+create unique index if not exists idx_badge_award_veggie_lover_once
+  on badge_award_audit(user_id, badge_key)
+  where badge_key like 'veggie_lover_%';
+
 create table if not exists badge_season_criteria (
   criteria_key text primary key,
   min_activity_weeks integer not null check (min_activity_weeks >= 1),
