@@ -25,7 +25,8 @@
         "ai.copilot.garden_review",
         "ai.feed_insights.read",
         "agent.tasks.automation",
-        "pro.analytics.read"
+        "pro.analytics.read",
+        "ai.assistant.chat"
       ]
     }
   },
@@ -42,6 +43,7 @@
     "scheduled_reminders": "reminders.deterministic.schedule",
     "manage_reminders": "reminders.deterministic.manage",
     "ai_copilot": "ai.copilot.weekly_grow_plan",
+    "ai_assistant": "ai.assistant.chat",
     "ai_garden_review": "ai.copilot.garden_review",
     "ai_feed_cards": "ai.feed_insights.read",
     "agentic_automations": "agent.tasks.automation",

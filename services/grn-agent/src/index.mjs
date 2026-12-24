@@ -25,6 +25,7 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactW
 import { z } from 'zod';
 import { agentBuilder } from './agent.mjs';
 import { fencedSnapshotStorage } from './fenced-storage.mjs';
+import { checkChatEntitlement, entitlementsUrlFor } from './chat-entitlement.mjs';
 import { createConnection } from './connection.mjs';
 import { bearerToken, verifiedUserId } from './identity.mjs';
 import { closeMcpClients, parseAllowedHosts } from './mcp.mjs';
@@ -104,6 +105,8 @@ const app = new BedrockAgentCoreApp({
       send,
       log,
       deps: {
+        checkChatEntitlement: ({ correlationId }) =>
+          checkChatEntitlement({ fetchImpl: fetch, entitlementsUrl: entitlementsUrlFor(env.GRN_API_URL), token: connectionToken, correlationId }),
         openSession: ({ clientSessionId, planId }) => openGuidedSession({ store, clientSessionId, userId, planId, env }),
         buildAgent: (args) => buildAgent({ ...args, connectionToken, connectionCorrelationId }),
         handleUserMessage,

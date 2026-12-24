@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { agentBuilder } from '../src/agent.mjs';
 import { MAX_REQUEST_LENGTH, createConnection, parseClientMessage } from '../src/connection.mjs';
 import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } from '../src/correlation.mjs';
+import { CHAT_ENTITLEMENT_KEY, checkChatEntitlement, entitlementsUrlFor } from '../src/chat-entitlement.mjs';
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
 import { assertAllowedServers, buildMcpClients, parseAllowedHosts } from '../src/mcp.mjs';
 import { GUIDED_PLANS, guidedSessionOptions } from '../src/plans.mjs';
@@ -16,6 +17,7 @@ const SESSION_2 = '7f0e3f2c-6a1d-4f9c-8a4b-1d2e3f4a5b6c';
 const MCP_URL = 'https://api.example.org/grn-mcp';
 const ENV = { GRN_MCP_URL: MCP_URL, GUIDE_MODEL_ID: 'test-model' };
 const quiet = { info() {}, warn() {}, error() {} };
+const allowChat = async () => ({ allowed: true });
 
 function jwt(claims) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -361,6 +363,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowChat,
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +419,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowChat,
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -585,6 +589,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+      checkChatEntitlement: allowChat,
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +660,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowChat,
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);
@@ -713,5 +719,93 @@ describe('a turn that outlives its lease', () => {
     await tabA.connection.onMessage(JSON.stringify({ request: 'a3', session_id: SESSION }));
     assert.deepEqual(latest(table), ['a1', 'b1', 'b2', 'a3']);
     assert.equal(tabA.builds.length, 3);
+  });
+});
+
+describe('the chat entitlement gate', () => {
+  const URL_ = 'https://api.example.org/me/entitlements';
+  const reply = (body, ok = true) => async () => ({ ok, json: async () => body });
+
+  it('allows a Pro grower and sends the bearer token', async () => {
+    let seen;
+    const fetchImpl = async (url, init) => ((seen = { url, init }), { ok: true, json: async () => ({ tier: 'pro', entitlements: ['core.discovery', CHAT_ENTITLEMENT_KEY] }) });
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: URL_, token: 'tok', correlationId: 'c1' });
+    assert.equal(result.allowed, true);
+    assert.equal(result.tier, 'pro');
+    assert.equal(seen.url, URL_);
+    assert.equal(seen.init.headers.Authorization, 'Bearer tok');
+  });
+
+  it('locks a free grower with a non-retryable feature_locked error', async () => {
+    const result = await checkChatEntitlement({ fetchImpl: reply({ tier: 'free', entitlements: ['core.discovery'] }), entitlementsUrl: URL_, token: 'tok', correlationId: 'c1' });
+    assert.deepEqual(result, {
+      allowed: false,
+      error: { type: 'error', error: 'feature_locked', entitlement_key: 'ai.assistant.chat', required_tier: 'pro', upgrade_hint_key: 'upgrade.pro', retryable: false, correlation_id: 'c1' }
+    });
+  });
+
+  it('fails closed with a retryable error when the lookup fails', async () => {
+    const cases = {
+      throw: async () => { throw new Error('boom tok'); },
+      non2xx: reply({ entitlements: [CHAT_ENTITLEMENT_KEY] }, false),
+      malformed: async () => ({ ok: true, json: async () => { throw new SyntaxError('bad'); } }),
+      missingList: reply({ tier: 'pro' }),
+      nonArray: reply({ entitlements: CHAT_ENTITLEMENT_KEY })
+    };
+    for (const [name, fetchImpl] of Object.entries(cases)) {
+      const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: URL_, token: 'tok' });
+      assert.equal(result.allowed, false, name);
+      assert.equal(result.error.error, 'entitlement_lookup_failed', name);
+      assert.equal(result.error.retryable, true, name);
+      assert.equal('correlation_id' in result.error, false, name);
+      assert.equal(JSON.stringify(result).includes('tok'), false, name);
+    }
+  });
+
+  it('fails closed without calling fetch when the token or URL is missing', async () => {
+    let calls = 0;
+    const fetchImpl = async () => (calls++, { ok: true, json: async () => ({ entitlements: [CHAT_ENTITLEMENT_KEY] }) });
+    assert.equal((await checkChatEntitlement({ fetchImpl, entitlementsUrl: URL_ })).error.error, 'entitlement_lookup_failed');
+    assert.equal((await checkChatEntitlement({ fetchImpl, token: 'tok' })).error.error, 'entitlement_lookup_failed');
+    assert.equal(calls, 0);
+    assert.equal(entitlementsUrlFor('https://x.org/'), 'https://x.org/me/entitlements');
+    assert.equal(entitlementsUrlFor(''), undefined);
+  });
+
+  it('refuses start and resume before a session is opened, an agent built or a model called', async () => {
+    for (const gate of [
+      async () => ({ allowed: false, error: { type: 'error', error: 'feature_locked', entitlement_key: CHAT_ENTITLEMENT_KEY, required_tier: 'pro', upgrade_hint_key: 'upgrade.pro', retryable: false } }),
+      async () => ({ allowed: false, error: { type: 'error', error: 'entitlement_lookup_failed', entitlement_key: CHAT_ENTITLEMENT_KEY, required_tier: 'pro', upgrade_hint_key: 'upgrade.pro', retryable: true } })
+    ]) {
+      const sent = [];
+      const touched = [];
+      const trap = (name) => async () => (touched.push(name), {});
+      const connection = createConnection({
+        userId: GROWER,
+        send: (out) => sent.push(out),
+        log: quiet,
+        deps: { checkChatEntitlement: gate, openSession: trap('open'), buildAgent: trap('build'), handleUserMessage: trap('model'), acquireTurn: trap('acquire'), closeMcpClients: async () => {} }
+      });
+      await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden' }));
+      await connection.onMessage(JSON.stringify({ request: 'again', session_id: SESSION }));
+      assert.equal(sent.length, 2);
+      assert.equal(sent[0].type, 'error');
+      assert.equal(sent[0].required_tier, 'pro');
+      assert.deepEqual(touched, []);
+    }
+  });
+
+  it('refuses when the gate itself throws', async () => {
+    const sent = [];
+    const touched = [];
+    const connection = createConnection({
+      userId: GROWER,
+      send: (out) => sent.push(out),
+      log: quiet,
+      deps: { checkChatEntitlement: async () => { throw new Error('x'); }, openSession: async () => touched.push('open') }
+    });
+    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION }));
+    assert.equal(sent[0].error, 'internal_error');
+    assert.deepEqual(touched, []);
   });
 });

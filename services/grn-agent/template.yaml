@@ -32,6 +32,12 @@ Parameters:
     Description: >
       Comma-separated hosts the runtime may connect to and forward the grower's
       access token to. Only the grn-mcp host belongs here. Empty allows none.
+  GrnApiUrl:
+    Type: String
+    Default: ""
+    Description: >
+      Base URL of the grn-api (no trailing slash). The runtime reads the
+      grower's entitlements from it before every turn. Empty refuses all turns.
   GuidanceDerivedTableName:
     Type: String
     Description: GuidanceDerivedTableName output of the GRN stack (turn log and unconfirmed extractions).
@@ -318,6 +324,7 @@ Resources:
         GUIDE_MODEL_ID: !Ref GuideModelId
         GRN_MCP_URL: !Ref GrnMcpUrl
         MCP_ALLOWED_HOSTS: !Ref McpAllowedHosts
+        GRN_API_URL: !Ref GrnApiUrl
         GUIDANCE_DERIVED_TABLE: !Ref GuidanceDerivedTableName
         AGENT_MEMORY_ID: !If [DeployAgentMemory, !GetAtt AgentMemory.MemoryId, ""]
         ENVIRONMENT_NAME: !Ref EnvironmentName
