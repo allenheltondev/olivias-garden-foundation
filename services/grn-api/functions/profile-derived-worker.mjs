@@ -1,4 +1,5 @@
 import pg from "pg";
+import { syncVeggieLoverBadges } from "./veggie-lover.mjs";
 
 const { DATABASE_URL } = process.env;
 
@@ -163,6 +164,7 @@ async function syncBadges(client, userId) {
   await syncFruitBadges(client, userId);
   await syncSharingBadges(client, userId);
   await syncPracticeBadges(client, userId);
+  await syncVeggieLoverBadges(client, userId);
 }
 
 async function syncFirstHarvest(client, userId) {
