@@ -1,4 +1,4 @@
-use crate::badge_cabinet::BadgeCabinetEntry;
+use crate::badge_cabinet::{BadgeCabinetEntry, VeggieLoverSummary};
 use crate::gardener_tier::GardenerTierProfile;
 use crate::tips_framework::{ExperienceLevel, ExperienceSignals, GardeningTip};
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,7 @@ pub struct MeProfileResponse {
     pub subscription: SubscriptionMetadata,
     pub gardener_tier: GardenerTierProfile,
     pub badge_cabinet: Vec<BadgeCabinetEntry>,
+    pub veggie_lover: Option<VeggieLoverSummary>,
     pub seasonal_timeline: Vec<SeasonalTimelineEntry>,
     pub experience_level: ExperienceLevel,
     pub experience_signals: ExperienceSignals,
