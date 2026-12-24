@@ -492,6 +492,19 @@ async fn to_me_response(
         })
         .collect();
 
+    let veggie_lover =
+        match badge_cabinet::load_veggie_lover_read_only(client, user_id, &badge_cabinet).await {
+            Ok(summary) => summary,
+            Err(error) => {
+                error!(
+                    user_id = %user_id,
+                    reason = %error,
+                    "Failed to load Veggie Lover badge; using safe defaults"
+                );
+                None
+            }
+        };
+
     let gardener_tier = match gardener_tier::load_tier_read_only(client, user_id).await {
         Ok(tier) => tier,
         Err(error) => {
@@ -524,6 +537,7 @@ async fn to_me_response(
         gardener_tier,
         badge_cabinet,
         seasonal_timeline,
+        veggie_lover,
         experience_level,
         experience_signals,
         curated_tips,

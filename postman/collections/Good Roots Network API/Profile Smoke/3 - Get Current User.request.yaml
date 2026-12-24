@@ -56,6 +56,16 @@ scripts:
           pm.expect(jsonData).to.have.property("onboardingCompleted");
       });
 
+      pm.test("veggieLover is null or has tier, count, and evidence summary", function () {
+          pm.expect(jsonData).to.have.property("veggieLover");
+          if (jsonData.veggieLover !== null) {
+              pm.expect(jsonData.veggieLover.badgeKey).to.be.a("string");
+              pm.expect(["bronze", "silver", "gold"]).to.include(jsonData.veggieLover.tier);
+              pm.expect(jsonData.veggieLover.supportingVarietyCount).to.be.a("number");
+              pm.expect(jsonData.veggieLover.evidenceSummary).to.be.a("string");
+          }
+      });
+
       // --- Type Validation Tests ---
       pm.test("id is a string (UUID format)", function () {
           pm.expect(jsonData.id).to.be.a("string");
