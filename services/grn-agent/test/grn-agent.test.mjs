@@ -352,7 +352,7 @@ describe('a grower connection', () => {
   let holders = 0;
 
   /** A connection over a real session store; `table` may be shared to model two sockets. */
-  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage } = {}) {
+  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage, checkChatEntitlement } = {}) {
     const sent = [];
     const calls = { open: [], build: [], turns: [], closed: [] };
     const { store } = table;
@@ -361,6 +361,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkChatEntitlement: checkChatEntitlement ?? (async () => ({ allowed: true })),
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +417,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: async () => ({ allowed: true }),
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -490,6 +492,80 @@ describe('a grower connection', () => {
     await connection.onMessage('not json');
     assert.equal(sent[0].error, 'invalid_json');
     assert.equal(calls.open.length, 0);
+  });
+
+  it('consults the chat entitlement gate before opening a session, on start and resume alike', async () => {
+    const gateCalls = [];
+    const { connection, calls } = harness({
+      checkChatEntitlement: async ({ correlationId }) => {
+        gateCalls.push(correlationId);
+        return { allowed: true };
+      }
+    });
+    await connection.onMessage(message({ request: 'start', plan_id: 'first-garden', correlation_id: 'turn-gate-1' }));
+    await connection.onMessage(message({ request: 'resume', correlation_id: 'turn-gate-2' }));
+    assert.deepEqual(gateCalls, ['turn-gate-1', 'turn-gate-2']);
+    assert.equal(calls.open.length, 2);
+    assert.equal(calls.turns.length, 2);
+  });
+
+  it('refuses a grower without the chat entitlement: feature_locked on the socket, no session, agent, history or model', async () => {
+    const { connection, sent, calls } = harness({
+      checkChatEntitlement: async ({ correlationId }) => ({
+        allowed: false,
+        error: {
+          type: 'error',
+          error: 'feature_locked',
+          entitlement_key: 'ai.assistant.chat',
+          required_tier: 'pro',
+          upgrade_hint_key: 'upgrade.pro',
+          retryable: false,
+          correlation_id: correlationId
+        }
+      })
+    });
+    await connection.onMessage(message({ request: 'start', plan_id: 'first-garden', correlation_id: 'turn-locked' }));
+    assert.deepEqual(sent, [
+      {
+        type: 'error',
+        error: 'feature_locked',
+        entitlement_key: 'ai.assistant.chat',
+        required_tier: 'pro',
+        upgrade_hint_key: 'upgrade.pro',
+        retryable: false,
+        correlation_id: 'turn-locked'
+      }
+    ]);
+    assert.equal(calls.open.length, 0);
+    assert.equal(calls.build.length, 0);
+    assert.equal(calls.turns.length, 0);
+  });
+
+  it('fails closed when the entitlement lookup fails: entitlement_lookup_failed, retryable, and still no turn', async () => {
+    const { connection, sent, calls } = harness({
+      checkChatEntitlement: async ({ correlationId }) => ({
+        allowed: false,
+        error: {
+          type: 'error',
+          error: 'entitlement_lookup_failed',
+          entitlement_key: 'ai.assistant.chat',
+          required_tier: 'pro',
+          upgrade_hint_key: 'upgrade.pro',
+          retryable: true,
+          correlation_id: correlationId
+        }
+      })
+    });
+    // Start and resume are both refused; a later turn retries the lookup.
+    await connection.onMessage(message({ request: 'start', plan_id: 'first-garden', correlation_id: 'turn-lookup-1' }));
+    await connection.onMessage(message({ request: 'resume', correlation_id: 'turn-lookup-2' }));
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].error, 'entitlement_lookup_failed');
+    assert.equal(sent[0].retryable, true);
+    assert.equal(sent[1].error, 'entitlement_lookup_failed');
+    assert.equal(calls.open.length, 0);
+    assert.equal(calls.build.length, 0);
+    assert.equal(calls.turns.length, 0);
   });
 });
 
@@ -575,7 +651,7 @@ describe('a reused session id', () => {
 });
 
 let connections = 0;
-function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
+function connectionOn(table, { userId = GROWER, handleUserMessage, checkChatEntitlement } = {}) {
   const sent = [];
   const calls = { build: [] };
   const id = ++connections;
@@ -585,6 +661,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+      checkChatEntitlement: checkChatEntitlement ?? (async () => ({ allowed: true })),
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +732,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: async () => ({ allowed: true }),
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);

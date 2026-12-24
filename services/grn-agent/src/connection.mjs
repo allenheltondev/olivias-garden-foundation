@@ -72,6 +72,7 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkChatEntitlement({ correlationId }) → { allowed: true } | { allowed: false, error },
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -110,6 +111,17 @@ export function createConnection({ userId, send, log, deps }) {
   }
 
   async function runTurn(message) {
+    // The Pro gate (#503): every turn, start and resume alike, asks grn-api
+    // for the grower's entitlements before a session is opened, an agent is
+    // built, history is loaded or a model is called. A refusal sends the
+    // gate's error object on the socket and stops here; a failed lookup fails
+    // closed the same way, so no turn runs without a confirmed entitlement.
+    const gate = await deps.checkChatEntitlement({ correlationId: message.correlationId });
+    if (!gate.allowed) {
+      log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: gate.error?.error }, 'Chat entitlement refused the turn');
+      send(gate.error);
+      return;
+    }
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();
