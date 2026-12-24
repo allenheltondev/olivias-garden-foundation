@@ -15,7 +15,7 @@ export const ORGANIZATION_NAME = "Olivia's Garden Foundation";
 export const TITLE_SUFFIX = ` | ${ORGANIZATION_NAME}`;
 
 // Slugs that collide with existing /okra/* app routes.
-export const RESERVED_GUIDE_SLUGS = ['submissions'];
+export const RESERVED_GUIDE_SLUGS = ['submissions', 'where-okra-is-growing'];
 
 export function guidePath(slug) {
   return `${GUIDE_PATH_PREFIX}${slug}`;

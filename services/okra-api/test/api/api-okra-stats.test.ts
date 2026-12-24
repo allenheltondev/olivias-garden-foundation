@@ -106,7 +106,50 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [],
     });
+  });
+
+  it('adds by_region from public seed shipment localities without changing existing fields', async () => {
+    queryResponses = {
+      'COUNT(*)': {
+        rows: [{ total_pins: 3, country_count: 1, contributor_count: 2 }],
+        rowCount: 1,
+      },
+      'FROM seed_shipment_pins': {
+        rows: [
+          { region: 'TX', country: 'US', count: 4 },
+          { region: 'OK', country: null, count: 1 },
+        ],
+        rowCount: 2,
+      },
+    };
+
+    const { body } = parseRes(await handler(makeRestApiEvent('/okra/stats')));
+
+    expect(body.total_pins).toBe(3);
+    expect(body.by_region).toEqual([
+      { region: 'TX', country: 'US', count: 4 },
+      { region: 'OK', country: null, count: 1 },
+    ]);
+  });
+
+  it('still returns the headline stats with empty by_region when the aggregate fails', async () => {
+    queryResponses = {
+      'COUNT(*)': {
+        rows: [{ total_pins: 3, country_count: 1, contributor_count: 2 }],
+        rowCount: 1,
+      },
+      'FROM seed_shipment_pins': () => {
+        throw new Error('boom');
+      },
+    };
+
+    const { statusCode, body } = parseRes(await handler(makeRestApiEvent('/okra/stats')));
+
+    expect(statusCode).toBe(200);
+    expect(body.total_pins).toBe(3);
+    expect(body.by_region).toEqual([]);
   });
 });
 

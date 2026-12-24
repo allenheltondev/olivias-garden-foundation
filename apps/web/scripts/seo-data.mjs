@@ -22,6 +22,8 @@ import {
   renderGuideFallbackHtml,
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
+import { buildWhereOkraIsGrowing, WHERE_OKRA_IS_GROWING_PATH } from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
@@ -123,6 +125,15 @@ export const faqJsonLd = {
     acceptedAnswer: { '@type': 'Answer', text: item.answer },
   }))),
 };
+
+// "Where okra is growing" page model built from the build-time snapshot, so
+// prerendered HTML carries the numbers and structured data (#425).
+export const whereOkraIsGrowing = buildWhereOkraIsGrowing({
+  stats: whereOkraIsGrowingSnapshot.stats,
+  submissions: whereOkraIsGrowingSnapshot.submissions,
+  asOf: whereOkraIsGrowingSnapshot.asOf,
+  siteUrl,
+});
 
 /** @returns {SeoRoute} */
 function buildOkraGuideSeoRoute(guide) {
@@ -694,6 +705,20 @@ ${renderGuideListHtml(okraGuides)}
         Email-based requests are processed within 30 days.
       </p>
     `,
+  },
+  {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: whereOkraIsGrowing.title,
+    description: "Real numbers from the Okra Project: gardens on the map, states and countries, seed packets mailed, and photos shared by growers.",
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: whereOkraIsGrowing.asOf },
+    bodyFallback: whereOkraIsGrowing.fallbackHtml,
+    extraJsonLd: whereOkraIsGrowing.jsonLd.map((data, index) => ({
+      id: `where-okra-is-growing-${String(data['@type']).toLowerCase()}-${index}`,
+      data,
+    })),
   },
   ...okraGuides.map(buildOkraGuideSeoRoute),
 ];

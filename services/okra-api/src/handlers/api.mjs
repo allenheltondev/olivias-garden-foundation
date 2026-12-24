@@ -553,6 +553,43 @@ app.get('/', async () => {
   }
 });
 
+// Public, state/province-level counts of places seeds were mailed (#425).
+// Built only from the already-public "city, region" locality of visible seed
+// shipment pins, reduced to the region part. No coordinates, cities or names.
+// Best effort: the headline stats still return if this aggregate fails.
+async function listPublicRegionCounts(client) {
+  try {
+    const res = await client.query(
+      `SELECT BTRIM(regexp_replace(locality, '^.*,', '')) AS region,
+              country,
+              COUNT(1)::int AS count
+         FROM seed_shipment_pins
+        WHERE visible
+          AND locality LIKE '%,%'
+          AND BTRIM(regexp_replace(locality, '^.*,', '')) <> ''
+        GROUP BY 1, 2
+        ORDER BY count DESC, region ASC
+        LIMIT 100`
+    );
+    return (res.rows ?? [])
+      .map((row) => ({
+        region: typeof row.region === 'string' ? row.region.trim() : '',
+        country: row.country ?? null,
+        count: Number(row.count)
+      }))
+      .filter((row) => row.region !== '' && Number.isFinite(row.count) && row.count > 0);
+  } catch (err) {
+    console.error(JSON.stringify({
+      level: 'warn',
+      message: err instanceof Error ? err.message : String(err),
+      errorName: err instanceof Error ? err.name : 'UnknownError',
+      endpoint: 'GET /okra/stats',
+      step: 'by_region'
+    }));
+    return [];
+  }
+}
+
 app.get('/stats', async () => {
   const client = await createDbClient();
   await client.connect();
@@ -570,8 +607,9 @@ app.get('/stats', async () => {
       getSeedPacketsSentCount()
     ]);
     const { total_pins, country_count, contributor_count } = res.rows[0];
+    const byRegion = await listPublicRegionCounts(client);
     return new Response(
-      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent }),
+      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent, by_region: byRegion }),
       {
         status: 200,
         headers: {

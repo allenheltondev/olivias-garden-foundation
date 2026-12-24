@@ -2095,6 +2095,27 @@ components:
           type: integer
         contributor_count:
           type: integer
+        seed_packets_sent:
+          type: integer
+        by_region:
+          type: array
+          description: >-
+            Places seeds were mailed, counted by state/province. Derived from
+            the public city/region locality of visible seed shipment pins and
+            reduced to the region; never includes cities, coordinates or names.
+          items:
+            type: object
+            required:
+              - region
+              - count
+            properties:
+              region:
+                type: string
+              country:
+                type: string
+                nullable: true
+              count:
+                type: integer
 
     ErrorResponse:
       type: object
