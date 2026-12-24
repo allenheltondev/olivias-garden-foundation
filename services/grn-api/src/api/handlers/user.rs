@@ -504,6 +504,18 @@ async fn to_me_response(
         }
     };
 
+    let veggie_lover = match badge_cabinet::load_veggie_lover_read_only(client, user_id).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load veggie lover badge; using safe defaults"
+            );
+            None
+        }
+    };
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -529,6 +541,7 @@ async fn to_me_response(
         curated_tips,
         grower_profile,
         rating_summary: load_rating_summary(client, user_id).await?,
+        veggie_lover,
     })
 }
 
