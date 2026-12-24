@@ -131,6 +131,13 @@ export const routes: AppRoute[] = [
     allowIndex: false,
   },
   {
+    path: '/okra/where-okra-is-growing',
+    label: 'Where okra is growing',
+    title: 'Where okra is growing',
+    description: "Real data from the Okra Project seed-sharing map: how many gardens are growing okra from Olivia's seeds, the countries and regions they reach, seed packets mailed, and grower photos and stories.",
+    prerender: true,
+  },
+  {
     path: '/contact',
     label: 'Contact',
     showInFooter: true,

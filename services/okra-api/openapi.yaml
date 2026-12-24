@@ -2095,6 +2095,28 @@ components:
           type: integer
         contributor_count:
           type: integer
+        seed_packets_sent:
+          type: integer
+        by_region:
+          type: array
+          description: >-
+            Region breakdown of approved pins (#425). Country is the coarsest
+            location the public map exposes, so it serves as the region; no
+            finer location is aggregated. Additive field — existing fields are
+            unchanged.
+          items:
+            type: object
+            required:
+              - region
+              - country
+              - count
+            properties:
+              region:
+                type: string
+              country:
+                type: string
+              count:
+                type: integer
 
     ErrorResponse:
       type: object

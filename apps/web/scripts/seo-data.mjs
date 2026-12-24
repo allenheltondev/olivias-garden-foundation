@@ -22,6 +22,12 @@ import {
   renderGuideFallbackHtml,
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
+import {
+  buildWhereOkraIsGrowing,
+  WHERE_OKRA_IS_GROWING_PATH,
+  whereOkraIsGrowingJsonLdId,
+} from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
@@ -140,6 +146,36 @@ function buildOkraGuideSeoRoute(guide) {
     },
     bodyFallback: renderGuideFallbackHtml(guide, related),
     extraJsonLd: buildGuideJsonLdBlocks(guide, siteUrl),
+  };
+}
+
+// "Where okra is growing" (#425): the page model is built from the
+// build-time snapshot (src/site/where-okra-is-growing-snapshot.mjs, refreshed
+// by scripts/refresh-where-okra-snapshot.mjs before deploy), so the
+// prerendered HTML carries the headline numbers, region table, stories, and
+// JSON-LD instead of client-fetched-only content. The React page starts from
+// the same snapshot and refreshes live in the browser.
+const whereOkraIsGrowingModel = buildWhereOkraIsGrowing({
+  stats: whereOkraIsGrowingSnapshot.stats,
+  submissions: whereOkraIsGrowingSnapshot.submissions,
+  asOf: whereOkraIsGrowingSnapshot.asOf,
+  siteUrl,
+});
+
+/** @returns {SeoRoute} */
+function buildWhereOkraIsGrowingSeoRoute(model) {
+  return {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: model.title,
+    description:
+      'Real data from the Okra Project seed-sharing map: how many gardens are growing okra from Olivia\'s seeds, the countries and regions they reach, seed packets mailed, and grower photos and stories.',
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: model.asOf },
+    bodyFallback: model.fallbackHtml,
+    extraJsonLd: model.jsonLd.map((data, index) => ({
+      id: whereOkraIsGrowingJsonLdId(data, index),
+      data,
+    })),
   };
 }
 
@@ -696,6 +732,7 @@ ${renderGuideListHtml(okraGuides)}
     `,
   },
   ...okraGuides.map(buildOkraGuideSeoRoute),
+  buildWhereOkraIsGrowingSeoRoute(whereOkraIsGrowingModel),
 ];
 
 export const prerenderRoutes = seoRoutes.filter((route) => route.prerender);

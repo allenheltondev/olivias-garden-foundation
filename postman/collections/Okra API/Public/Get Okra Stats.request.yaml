@@ -1,6 +1,6 @@
 $kind: http-request
 name: Get Okra Stats
-description: Retrieve public Okra Project aggregate stats for the map page.
+description: Retrieve public Okra Project aggregate stats for the map page, including the by_region breakdown added for the "Where okra is growing" page (#425).
 method: GET
 url: '{{okraBaseUrl}}/okra/stats'
 order: 100
@@ -21,4 +21,20 @@ scripts:
           pm.expect(body).to.have.property("country_count").that.is.a("number");
           pm.expect(body).to.have.property("contributor_count").that.is.a("number");
           pm.expect(body).to.have.property("seed_packets_sent").that.is.a("number");
+      });
+
+      pm.test("Response has by_region aggregate (#425)", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("by_region").that.is.an("array");
+          for (const row of body.by_region) {
+              pm.expect(row).to.have.property("region").that.is.a("string").and.not.empty;
+              pm.expect(row).to.have.property("country").that.is.a("string").and.not.empty;
+              pm.expect(row).to.have.property("count").that.is.a("number").and.is.greaterThan(0);
+          }
+      });
+
+      pm.test("by_region counts never exceed total_pins", function () {
+          const body = pm.response.json();
+          const regionTotal = body.by_region.reduce((sum, row) => sum + row.count, 0);
+          pm.expect(regionTotal).to.be.at.most(body.total_pins);
       });

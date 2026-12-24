@@ -106,7 +106,60 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [],
     });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GET /okra/stats — by_region aggregate (#425)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('GET /okra/stats — by_region aggregate', () => {
+  it('returns region rows with region, country, and count', async () => {
+    queryResponses = {
+      'COUNT(*)': {
+        rows: [{ total_pins: 42, country_count: 2, contributor_count: 15 }],
+        rowCount: 1,
+      },
+      'GROUP BY': {
+        rows: [
+          { region: 'United States', country: 'United States', count: 30 },
+          { region: 'Japan', country: 'Japan', count: 12 },
+        ],
+        rowCount: 2,
+      },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([
+      { region: 'United States', country: 'United States', count: 30 },
+      { region: 'Japan', country: 'Japan', count: 12 },
+    ]);
+    // Existing fields are unchanged by the additive by_region field.
+    expect(body.total_pins).toBe(42);
+    expect(body.country_count).toBe(2);
+    expect(body.contributor_count).toBe(15);
+    expect(body.seed_packets_sent).toBe(12);
+  });
+
+  it('returns an empty by_region array when no approved submissions have a country', async () => {
+    queryResponses = {
+      'COUNT(*)': {
+        rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }],
+        rowCount: 1,
+      },
+      'GROUP BY': { rows: [], rowCount: 0 },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([]);
   });
 });
 
