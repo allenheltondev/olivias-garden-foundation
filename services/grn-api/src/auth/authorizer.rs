@@ -184,9 +184,7 @@ async fn handle_api_key_auth(
     let user_type = row
         .get::<_, Option<String>>("user_type")
         .and_then(|raw| normalize_user_type(&raw));
-    let tier = row
-        .get::<_, Option<String>>("tier")
-        .unwrap_or_else(|| "free".to_string());
+    let tier = normalize_db_tier(row.get::<_, Option<String>>("tier").as_deref());
     let email = row.get::<_, Option<String>>("email");
     let aws_api_key_id = row.get::<_, Option<String>>("aws_api_key_id");
 
@@ -279,7 +277,6 @@ async fn handle_jwt_auth(
     let principal_uuid = Uuid::parse_str(&principal_id).map_err(|_| "Invalid sub claim format")?;
     let principal_id = principal_uuid.to_string();
 
-    let tier = get_user_tier(&state.cognito, &state.user_pool_id, &principal_id).await;
     let is_admin = user_info.get("cognito:groups").map_or_else(
         || {
             claims
@@ -294,16 +291,16 @@ async fn handle_jwt_auth(
                 .any(|group| group.eq_ignore_ascii_case("admin"))
         },
     );
-    let user_type = get_user_type_from_db(&state.database_url, &principal_uuid).await;
+    let db_context = get_user_context_from_db(&state.database_url, &principal_uuid).await;
 
     let api_arn = get_api_arn_pattern(event.method_arn.as_deref().unwrap_or_default());
     let context = build_context([
         ("userId", Some(principal_id.clone())),
-        ("userType", user_type),
+        ("userType", db_context.user_type),
         ("email", user_info.get("email").cloned()),
         ("firstName", user_info.get("given_name").cloned()),
         ("lastName", user_info.get("family_name").cloned()),
-        ("tier", tier),
+        ("tier", Some(db_context.tier)),
         (
             "isAdmin",
             Some(if is_admin { "true" } else { "false" }.to_string()),
@@ -439,40 +436,20 @@ async fn get_user_attributes(
     }
 }
 
-async fn get_user_tier(
-    client: &CognitoClient,
-    user_pool_id: &str,
-    username: &str,
-) -> Option<String> {
-    match client
-        .admin_list_groups_for_user()
-        .user_pool_id(user_pool_id)
-        .username(username)
-        .send()
-        .await
-    {
-        Ok(response) => {
-            let groups = response.groups();
-            // Map tier groups to tier values.
-            // Groups are defined in SAM template: free-tier, supporter-tier, pro-tier.
-            if groups.iter().any(|g| g.group_name() == Some("pro-tier")) {
-                Some("pro".to_string())
-            } else if groups
-                .iter()
-                .any(|g| g.group_name() == Some("supporter-tier"))
-            {
-                Some("supporter".to_string())
-            } else {
-                // Default to free for free-tier or no tier group.
-                Some("free".to_string())
-            }
-        }
-        Err(err) => {
-            error!(error = %err, "Error fetching user groups");
-            // Default to free on error.
-            Some("free".to_string())
-        }
+/// Resolve the tier stored in `users.tier` to a known tier label.
+///
+/// The DB column is the single source of truth for a grower's tier, so this
+/// is the only mapping applied to it: the exact labels `pro`, `supporter`,
+/// and `free` are kept as-is and anything else — missing, empty, unknown, or
+/// wrongly cased — resolves to `free`. No trimming or case-folding upgrades a
+/// stored value into a paid tier.
+pub(crate) fn normalize_db_tier(raw: Option<&str>) -> String {
+    match raw {
+        Some("pro") => "pro",
+        Some("supporter") => "supporter",
+        _ => "free",
     }
+    .to_string()
 }
 /// Open a one-shot Postgres connection for the authorizer. Returns None on any
 /// failure (logged) so callers can degrade gracefully. Shared by the userType
@@ -534,23 +511,51 @@ async fn connect_db(database_url: &str) -> Option<Client> {
     Some(client)
 }
 
-async fn get_user_type_from_db(database_url: &str, user_id: &Uuid) -> Option<String> {
-    let client = connect_db(database_url).await?;
+/// The authorizer context fields resolved from the `users` row.
+///
+/// Both come from the same row in one round-trip: `user_type` for onboarding
+/// gating and `tier`, which the DB owns as the single source of truth. A
+/// missing row, a failed lookup, or an unrecognized stored tier all degrade
+/// to "no user type" / `free` rather than failing the request — identity and
+/// admin handling never depend on this lookup.
+struct DbUserContext {
+    user_type: Option<String>,
+    tier: String,
+}
+
+impl DbUserContext {
+    /// The degradation default: no user type, free tier. Used when the row is
+    /// missing or the lookup fails — the request is still authorized as free.
+    fn free() -> Self {
+        Self {
+            user_type: None,
+            tier: normalize_db_tier(None),
+        }
+    }
+}
+
+async fn get_user_context_from_db(database_url: &str, user_id: &Uuid) -> DbUserContext {
+    let Some(client) = connect_db(database_url).await else {
+        return DbUserContext::free();
+    };
 
     match client
         .query_opt(
-            "select user_type from users where id = $1 and deleted_at is null",
+            "select user_type, tier from users where id = $1 and deleted_at is null",
             &[user_id],
         )
         .await
     {
-        Ok(Some(row)) => row
-            .get::<_, Option<String>>("user_type")
-            .and_then(|raw| normalize_user_type(raw.as_str())),
-        Ok(None) => None,
+        Ok(Some(row)) => DbUserContext {
+            user_type: row
+                .get::<_, Option<String>>("user_type")
+                .and_then(|raw| normalize_user_type(raw.as_str())),
+            tier: normalize_db_tier(row.get::<_, Option<String>>("tier").as_deref()),
+        },
+        Ok(None) => DbUserContext::free(),
         Err(err) => {
-            error!(error = %err, user_id = %user_id, "Failed to query userType from database");
-            None
+            error!(error = %err, user_id = %user_id, "Failed to query user context from database");
+            DbUserContext::free()
         }
     }
 }
@@ -749,71 +754,50 @@ mod tests {
         assert_eq!(get_api_arn_pattern(arn), arn);
     }
 
-    // Helper function to extract tier mapping logic for testing
-    fn map_group_to_tier(group_names: &[&str]) -> String {
-        if group_names.contains(&"pro-tier") {
-            "pro".to_string()
-        } else if group_names.contains(&"supporter-tier") {
-            "supporter".to_string()
-        } else if group_names.contains(&"free-tier") {
-            "free".to_string()
-        } else {
-            "free".to_string()
+    #[test]
+    fn normalize_db_tier_resolves_pro() {
+        assert_eq!(normalize_db_tier(Some("pro")), "pro");
+    }
+
+    #[test]
+    fn normalize_db_tier_resolves_supporter() {
+        assert_eq!(normalize_db_tier(Some("supporter")), "supporter");
+    }
+
+    #[test]
+    fn normalize_db_tier_resolves_free() {
+        assert_eq!(normalize_db_tier(Some("free")), "free");
+    }
+
+    #[test]
+    fn normalize_db_tier_defaults_missing_to_free() {
+        assert_eq!(normalize_db_tier(None), "free");
+    }
+
+    /// Nothing but the three exact labels may resolve to a paid tier:
+    /// unknown values, wrong case, and surrounding whitespace all fall back
+    /// to free rather than being trimmed or case-folded into an upgrade.
+    #[test]
+    fn normalize_db_tier_defaults_unknown_values_to_free() {
+        for raw in [
+            "",
+            "gold",
+            "PRO",
+            "Pro",
+            "Supporter",
+            "FREE",
+            " pro",
+            "pro ",
+            "pro-tier",
+            "free-tier",
+            "admin",
+        ] {
+            assert_eq!(
+                normalize_db_tier(Some(raw)),
+                "free",
+                "{raw:?} must not resolve to a paid tier"
+            );
         }
-    }
-
-    #[test]
-    fn tier_mapping_pro_tier_maps_to_pro() {
-        let groups = vec!["pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
-    }
-
-    #[test]
-    fn tier_mapping_supporter_tier_maps_to_supporter() {
-        let groups = vec!["supporter-tier"];
-        assert_eq!(map_group_to_tier(&groups), "supporter");
-    }
-
-    #[test]
-    fn tier_mapping_free_tier_maps_to_free() {
-        let groups = vec!["free-tier"];
-        assert_eq!(map_group_to_tier(&groups), "free");
-    }
-
-    #[test]
-    fn tier_mapping_no_group_defaults_to_free() {
-        let groups: Vec<&str> = vec![];
-        assert_eq!(map_group_to_tier(&groups), "free");
-    }
-
-    #[test]
-    fn tier_mapping_unknown_group_defaults_to_free() {
-        let groups = vec!["some-other-group"];
-        assert_eq!(map_group_to_tier(&groups), "free");
-    }
-
-    #[test]
-    fn tier_mapping_pro_takes_precedence_over_supporter() {
-        let groups = vec!["supporter-tier", "pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
-    }
-
-    #[test]
-    fn tier_mapping_pro_takes_precedence_over_free() {
-        let groups = vec!["free-tier", "pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
-    }
-
-    #[test]
-    fn tier_mapping_supporter_takes_precedence_over_free() {
-        let groups = vec!["free-tier", "supporter-tier"];
-        assert_eq!(map_group_to_tier(&groups), "supporter");
-    }
-
-    #[test]
-    fn tier_mapping_all_groups_returns_pro() {
-        let groups = vec!["free-tier", "supporter-tier", "pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
     }
 
     #[test]
