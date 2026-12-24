@@ -2,6 +2,9 @@
  * The Good Roots agent runtime (#482): hosts @readysetcloud/agent on AgentCore
  * Runtime behind its WebSocket endpoint (/ws).
  *
+ * Chat is a Pro feature: each turn first asks grn-api for the grower's
+ * entitlements (chat-entitlement.mjs).
+ *
  * Adapted from rsc-core's agent-runtime/src/index.ts. The two checks it asks
  * every host to make are kept:
  *
@@ -24,6 +27,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { z } from 'zod';
 import { agentBuilder } from './agent.mjs';
+import { checkChatEntitlement, entitlementsUrlFor } from './chat-entitlement.mjs';
 import { fencedSnapshotStorage } from './fenced-storage.mjs';
 import { createConnection } from './connection.mjs';
 import { bearerToken, verifiedUserId } from './identity.mjs';
@@ -36,6 +40,8 @@ if (!tableName) throw new Error('TABLE_NAME is not set');
 
 const allowedHosts = parseAllowedHosts(env.MCP_ALLOWED_HOSTS);
 const memoryId = env.AGENT_MEMORY_ID;
+// Unset or not https: every turn is refused.
+const entitlementsUrl = entitlementsUrlFor(env.GRN_API_URL);
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const store = sessionStore({
@@ -104,6 +110,8 @@ const app = new BedrockAgentCoreApp({
       send,
       log,
       deps: {
+        checkChatEntitlement: ({ correlationId }) =>
+          checkChatEntitlement({ fetchImpl: fetch, entitlementsUrl, token: connectionToken, correlationId, log }),
         openSession: ({ clientSessionId, planId }) => openGuidedSession({ store, clientSessionId, userId, planId, env }),
         buildAgent: (args) => buildAgent({ ...args, connectionToken, connectionCorrelationId }),
         handleUserMessage,

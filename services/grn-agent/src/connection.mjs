@@ -11,11 +11,17 @@
  * Error messages carry a stable `error` code and, for unexpected failures,
  * the turn's `correlation_id` so a grower's report can be traced.
  *
+ * Chat is a Pro feature. Every turn, the first as much as a resumed one, asks
+ * the entitlement gate before anything about the session is opened. A refusal
+ * sends the gate's error (`feature_locked`, or the retryable
+ * `entitlement_lookup_failed`) and does nothing else.
+ *
  * Turns on one connection run one at a time, in the order they arrive. Across
  * connections and runtime instances, a per-conversation lease in the chat
  * table lets one turn run at a time; a second socket gets `session_busy`.
  */
 
+import { entitlementLookupFailed } from './chat-entitlement.mjs';
 import { turnCorrelationId, withTurn } from './correlation.mjs';
 import { isLeaseLost } from './fenced-storage.mjs';
 import { SessionRefused } from './sessions.mjs';
@@ -72,6 +78,7 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkChatEntitlement({ correlationId }) → { allowed: true } or { allowed: false, error },
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -98,6 +105,18 @@ export function createConnection({ userId, send, log, deps }) {
 
   const sendError = (error, message, correlationId) =>
     send({ type: 'error', error, ...(message ? { message } : {}), ...(correlationId ? { correlation_id: correlationId } : {}) });
+
+  /** Null when this turn may run, otherwise the error to send. Anything but a clear yes refuses. */
+  async function chatRefusal(correlationId) {
+    try {
+      const gate = await deps.checkChatEntitlement({ correlationId });
+      if (gate?.allowed === true) return null;
+      if (gate?.error) return gate.error;
+    } catch (err) {
+      log.error({ correlationId, err }, 'Entitlement check failed');
+    }
+    return entitlementLookupFailed(correlationId);
+  }
 
   async function agentFor(opened, epoch) {
     if (current && current.storageSessionId === opened.storageSessionId && current.epoch === epoch - 1) return current;
@@ -167,6 +186,12 @@ export function createConnection({ userId, send, log, deps }) {
     await withTurn(message.correlationId, async () => {
       const started = Date.now();
       try {
+        const refusal = await chatRefusal(message.correlationId);
+        if (refusal) {
+          log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: refusal.error }, 'Chat refused');
+          send(refusal);
+          return;
+        }
         await runTurn(message);
         log.info({ correlationId: message.correlationId, sessionId: message.sessionId, ms: Date.now() - started }, 'Turn finished');
       } catch (error) {

@@ -25,7 +25,8 @@
         "ai.copilot.garden_review",
         "ai.feed_insights.read",
         "agent.tasks.automation",
-        "pro.analytics.read"
+        "pro.analytics.read",
+        "ai.assistant.chat"
       ]
     }
   },
@@ -45,6 +46,7 @@
     "ai_garden_review": "ai.copilot.garden_review",
     "ai_feed_cards": "ai.feed_insights.read",
     "agentic_automations": "agent.tasks.automation",
-    "pro_dashboard": "pro.analytics.read"
+    "pro_dashboard": "pro.analytics.read",
+    "ai_assistant": "ai.assistant.chat"
   }
 }

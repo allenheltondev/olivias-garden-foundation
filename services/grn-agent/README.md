@@ -15,6 +15,7 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
 | --- | --- |
 | `src/index.mjs` | Starts `BedrockAgentCoreApp` and wires the real dependencies. |
 | `src/identity.mjs` | Reads the verified grower (`sub`) and bearer token that AgentCore's JWT authorizer passed through. |
+| `src/chat-entitlement.mjs` | The Pro gate: reads the grower's entitlements from grn-api before every turn, and fails closed. |
 | `src/sessions.mjs` | Starts and opens guided sessions, binds storage to the grower, checks ownership, and holds the per-conversation turn lease. |
 | `src/plans.mjs` | The plans a grower can start (`first-garden`) and each session's prompt, model and MCP server. |
 | `src/mcp.mjs` | The `MCP_ALLOWED_HOSTS` check and the grn-mcp client. The grower's token goes only to allowlisted hosts. |
@@ -30,6 +31,12 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   client (`AllowedClients`, since access tokens carry `client_id` rather than
   `aud`) before anything reaches the runtime. A socket without a verified
   `sub` is closed with `unauthenticated`.
+- **Pro only.** Before every turn, new or resumed, the runtime calls
+  grn-api's `GET /me/entitlements` as the grower (`GRN_API_URL`, the GRN
+  stack's `ApiUrl`) and requires `ai.assistant.chat`. Without it, or when the
+  lookup fails for any reason, no session is opened, no history is loaded and
+  no model is called. The answer is not cached, so an upgrade or downgrade
+  applies to the next message.
 - **Session ownership.** A conversation is stored under
   `storageSessionId(sub, session_id)`, a digest of the verified grower and
   the browser's UUID. Another grower presenting the same UUID gets an empty
@@ -55,7 +62,9 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   only when its next lease is the very next epoch after its own last clean
   turn; otherwise (another socket's turn, a takeover, a failed turn) it
   rebuilds and reloads first.
-- **Token forwarding.** Sessions list only `grn-mcp`, with
+- **Token forwarding.** The grower's token also goes to grn-api for the
+  entitlement check, over https only and without following redirects.
+  Sessions list only `grn-mcp`, with
   `forwardConnectionToken`. `MCP_ALLOWED_HOSTS` holds only the grn-mcp host,
   which `scripts/deploy.sh` derives from the grn-mcp stack. An empty list
   allows nothing, and a session naming any other host is refused, not
@@ -110,6 +119,25 @@ with codes `unauthenticated`, `invalid_json`, `invalid_message`,
 `invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`,
 `session_busy` (retry shortly), `turn_superseded` (the reply was not saved
 because another window took over) and `internal_error`. Internal details are only logged.
+
+The Pro gate's two errors have no `message`. They carry the upgrade fields of
+grn-api's `FeatureLockedErrorResponse` (in snake_case) and `retryable`:
+
+```json
+{
+  "type": "error",
+  "error": "feature_locked",
+  "entitlement_key": "ai.assistant.chat",
+  "required_tier": "pro",
+  "upgrade_hint_key": "upgrade.pro",
+  "retryable": false,
+  "correlation_id": "..."
+}
+```
+
+`entitlement_lookup_failed` has the same fields with `retryable: true`: the
+runtime could not check the plan, so the client should offer a retry rather
+than an upgrade. A reconnect refreshes an expired token.
 
 Each connection handles one turn at a time, in arrival order. The grower's
 token is captured at connect, so a reconnect picks up a refreshed token.

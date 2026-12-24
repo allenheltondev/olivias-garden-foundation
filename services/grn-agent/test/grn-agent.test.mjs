@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { agentBuilder } from '../src/agent.mjs';
+import { checkChatEntitlement, entitlementsUrlFor } from '../src/chat-entitlement.mjs';
 import { MAX_REQUEST_LENGTH, createConnection, parseClientMessage } from '../src/connection.mjs';
 import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } from '../src/correlation.mjs';
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
@@ -16,6 +18,13 @@ const SESSION_2 = '7f0e3f2c-6a1d-4f9c-8a4b-1d2e3f4a5b6c';
 const MCP_URL = 'https://api.example.org/grn-mcp';
 const ENV = { GRN_MCP_URL: MCP_URL, GUIDE_MODEL_ID: 'test-model' };
 const quiet = { info() {}, warn() {}, error() {} };
+const ENTITLEMENTS_URL = 'https://api.example.org/grn/me/entitlements';
+const allowChat = async () => ({ allowed: true });
+
+/** A grn-api stand-in answering GET /me/entitlements. */
+const entitlementsFetch = (body, status = 200) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+const PRO = { tier: 'pro', entitlements: ['core.discovery', 'ai.assistant.chat'] };
+const FREE = { tier: 'free', entitlements: ['core.discovery'] };
 
 function jwt(claims) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -352,7 +361,7 @@ describe('a grower connection', () => {
   let holders = 0;
 
   /** A connection over a real session store; `table` may be shared to model two sockets. */
-  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage } = {}) {
+  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage, checkChatEntitlement: gate = allowChat } = {}) {
     const sent = [];
     const calls = { open: [], build: [], turns: [], closed: [] };
     const { store } = table;
@@ -361,6 +370,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkChatEntitlement: gate,
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +426,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowChat,
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -490,6 +501,131 @@ describe('a grower connection', () => {
     await connection.onMessage('not json');
     assert.equal(sent[0].error, 'invalid_json');
     assert.equal(calls.open.length, 0);
+  });
+
+  describe('the Pro chat gate', () => {
+    const check = (overrides = {}) =>
+      checkChatEntitlement({ fetchImpl: entitlementsFetch(PRO), entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-0001', ...overrides });
+    const fields = { entitlement_key: 'ai.assistant.chat', required_tier: 'pro', upgrade_hint_key: 'upgrade.pro' };
+
+    it('grants the chat key to Pro and not to Free in the entitlements config', () => {
+      const config = JSON.parse(readFileSync(new URL('../../../config/entitlements/v1.tiers.json', import.meta.url), 'utf8'));
+      assert.ok(config.tiers.pro.entitlements.includes('ai.assistant.chat'));
+      assert.ok(!config.tiers.free.entitlements.includes('ai.assistant.chat'));
+      assert.equal(config.feature_map.ai_assistant, 'ai.assistant.chat');
+    });
+
+    it('allows a Pro grower, asking grn-api as that grower', async () => {
+      const requests = [];
+      const result = await check({
+        fetchImpl: async (url, init) => {
+          requests.push({ url, init });
+          return entitlementsFetch(PRO)();
+        }
+      });
+      assert.deepEqual(result, { allowed: true, ...PRO });
+      assert.equal(requests[0].url, ENTITLEMENTS_URL);
+      assert.equal(requests[0].init.method, 'GET');
+      assert.equal(requests[0].init.headers.Authorization, 'Bearer grower-token');
+      assert.equal(requests[0].init.headers['x-correlation-id'], 'turn-0001');
+      assert.equal(requests[0].init.redirect, 'error');
+    });
+
+    it('locks chat for free growers and any tier without the key', async () => {
+      for (const body of [FREE, { tier: 'supporter', entitlements: [] }]) {
+        assert.deepEqual(await check({ fetchImpl: entitlementsFetch(body) }), {
+          allowed: false,
+          error: { type: 'error', error: 'feature_locked', ...fields, retryable: false, correlation_id: 'turn-0001' }
+        });
+      }
+    });
+
+    it('fails closed, with a retryable error, when the lookup fails', async () => {
+      const failures = {
+        network: async () => {
+          throw new TypeError('fetch failed for grower-token');
+        },
+        unauthorized: entitlementsFetch(PRO, 401),
+        serverError: entitlementsFetch(PRO, 500),
+        badJson: entitlementsFetch('<html>'),
+        nullBody: entitlementsFetch('null'),
+        noList: entitlementsFetch({ tier: 'pro' }),
+        stringList: entitlementsFetch({ tier: 'pro', entitlements: 'ai.assistant.chat' })
+      };
+      const expected = { allowed: false, error: { type: 'error', error: 'entitlement_lookup_failed', ...fields, retryable: true, correlation_id: 'turn-0001' } };
+      for (const [name, fetchImpl] of Object.entries(failures)) {
+        assert.deepEqual(await check({ fetchImpl }), expected, name);
+      }
+    });
+
+    it('refuses without calling grn-api when there is no token or url', async () => {
+      const fetchImpl = async () => assert.fail('no request expected');
+      for (const overrides of [{ token: undefined }, { entitlementsUrl: undefined }]) {
+        const result = await check({ fetchImpl, correlationId: undefined, ...overrides });
+        assert.deepEqual(result, { allowed: false, error: { type: 'error', error: 'entitlement_lookup_failed', ...fields, retryable: true } });
+      }
+    });
+
+    it('builds the url only from an https GRN_API_URL', () => {
+      assert.equal(entitlementsUrlFor('https://api.example.org/grn/'), ENTITLEMENTS_URL);
+      assert.equal(entitlementsUrlFor('http://api.example.org/grn'), undefined);
+      assert.equal(entitlementsUrlFor(undefined), undefined);
+    });
+
+    const gateOver = (fetchImpl) => ({ correlationId }) =>
+      checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId });
+    const start = JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden', correlation_id: 'turn-0001' });
+    const resume = JSON.stringify({ request: 'and then?', session_id: SESSION, correlation_id: 'turn-0002' });
+
+    it('lets a Pro grower start and resume', async () => {
+      const { connection, calls } = harness({ checkChatEntitlement: gateOver(entitlementsFetch(PRO)) });
+      await connection.onMessage(start);
+      await connection.onMessage(resume);
+      assert.equal(calls.turns.length, 2);
+    });
+
+    for (const [name, fetchImpl, code] of [
+      ['a free grower', entitlementsFetch(FREE), 'feature_locked'],
+      ['a failed lookup', entitlementsFetch({}, 503), 'entitlement_lookup_failed']
+    ]) {
+      it(`opens, builds and runs nothing for ${name}, starting or resuming`, async () => {
+        const table = fakeTable();
+        const refused = harness({ table, checkChatEntitlement: gateOver(fetchImpl) });
+        await refused.connection.onMessage(start);
+        assert.equal(table.items.size, 0);
+
+        // A conversation that already exists, from when the grower had Pro.
+        await openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+        const rows = table.items.size;
+        await refused.connection.onMessage(resume);
+
+        assert.equal(table.items.size, rows);
+        assert.deepEqual([refused.calls.open, refused.calls.build, refused.calls.turns], [[], [], []]);
+        assert.deepEqual(refused.sent.map((out) => [out.error, out.correlation_id]), [
+          [code, 'turn-0001'],
+          [code, 'turn-0002']
+        ]);
+      });
+    }
+
+    it('checks every turn, so losing Pro stops an already open conversation', async () => {
+      let body = PRO;
+      const { connection, sent, calls } = harness({ checkChatEntitlement: gateOver(async () => entitlementsFetch(body)()) });
+      await connection.onMessage(start);
+      body = FREE;
+      await connection.onMessage(resume);
+      assert.equal(calls.turns.length, 1);
+      assert.equal(sent.at(-1).error, 'feature_locked');
+    });
+
+    it('refuses when the gate itself throws or answers nonsense', async () => {
+      for (const gate of [async () => Promise.reject(new Error('boom')), async () => undefined, async () => ({ allowed: 'yes' })]) {
+        const { connection, sent, calls } = harness({ checkChatEntitlement: gate });
+        await connection.onMessage(start);
+        assert.equal(sent[0].error, 'entitlement_lookup_failed');
+        assert.equal(calls.open.length, 0);
+      }
+    });
   });
 });
 
@@ -585,6 +721,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+      checkChatEntitlement: allowChat,
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +792,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowChat,
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);
