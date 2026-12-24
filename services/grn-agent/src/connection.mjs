@@ -72,6 +72,10 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkEntitlement({ correlationId }) → { allowed: true } or
+ *     { allowed: false, error } — the Pro gate on the chat (#503). Consulted
+ *     before openSession on every turn, start and resume alike; on refusal
+ *     the gate's error object goes on the socket and nothing else runs.
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -110,6 +114,13 @@ export function createConnection({ userId, send, log, deps }) {
   }
 
   async function runTurn(message) {
+    // The Pro gate runs before anything is opened or loaded, on every turn.
+    const gate = await deps.checkEntitlement({ correlationId: message.correlationId });
+    if (!gate.allowed) {
+      log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: gate.error?.error }, 'Chat turn refused by the entitlement gate');
+      send(gate.error);
+      return;
+    }
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();

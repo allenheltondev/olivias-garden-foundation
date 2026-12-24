@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { agentBuilder } from '../src/agent.mjs';
+import { CHAT_ENTITLEMENT_KEY, checkChatEntitlement } from '../src/chat-entitlement.mjs';
 import { MAX_REQUEST_LENGTH, createConnection, parseClientMessage } from '../src/connection.mjs';
 import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } from '../src/correlation.mjs';
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
@@ -348,11 +349,120 @@ describe('client messages', () => {
   });
 });
 
+describe('the chat entitlement gate', () => {
+  const ENTITLEMENTS_URL = 'https://api.example.org/me/entitlements';
+
+  function okResponse(body) {
+    return { status: 200, json: async () => body };
+  }
+
+  it('allows a grower whose entitlements include ai.assistant.chat', async () => {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push({ url, init });
+      return okResponse({ tier: 'pro', entitlementsVersion: 'v1', entitlements: ['core.discovery', CHAT_ENTITLEMENT_KEY], policy: {} });
+    };
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-0001' });
+    assert.deepEqual(result, { allowed: true, tier: 'pro', entitlements: ['core.discovery', CHAT_ENTITLEMENT_KEY] });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, ENTITLEMENTS_URL);
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.headers.authorization, 'Bearer grower-token');
+  });
+
+  it('locks a grower whose entitlements lack the key, with the feature_locked shape', async () => {
+    const fetchImpl = async () => okResponse({ tier: 'free', entitlementsVersion: 'v1', entitlements: ['core.discovery'], policy: {} });
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-0002' });
+    assert.equal(result.allowed, false);
+    assert.deepEqual(result.error, {
+      type: 'error',
+      error: 'feature_locked',
+      entitlement_key: 'ai.assistant.chat',
+      required_tier: 'pro',
+      upgrade_hint_key: 'upgrade.pro',
+      retryable: false,
+      correlation_id: 'turn-0002'
+    });
+  });
+
+  it('omits correlation_id when no correlation id is provided', async () => {
+    const fetchImpl = async () => okResponse({ tier: 'free', entitlementsVersion: 'v1', entitlements: [], policy: {} });
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token' });
+    assert.equal(result.allowed, false);
+    assert.equal('correlation_id' in result.error, false);
+  });
+
+  it('fails closed with a retryable error when the lookup throws', async () => {
+    const fetchImpl = async () => {
+      throw new Error('network down');
+    };
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-0003' });
+    assert.equal(result.allowed, false);
+    assert.equal(result.error.error, 'entitlement_lookup_failed');
+    assert.equal(result.error.retryable, true);
+    assert.equal(result.error.entitlement_key, 'ai.assistant.chat');
+    assert.equal(result.error.required_tier, 'pro');
+    assert.equal(result.error.upgrade_hint_key, 'upgrade.pro');
+  });
+
+  it('fails closed on a non-2xx response', async () => {
+    for (const status of [401, 403, 500]) {
+      const fetchImpl = async () => ({ status, json: async () => ({}) });
+      const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token' });
+      assert.equal(result.allowed, false, `status ${status}`);
+      assert.equal(result.error.error, 'entitlement_lookup_failed', `status ${status}`);
+      assert.equal(result.error.retryable, true, `status ${status}`);
+    }
+  });
+
+  it('fails closed on malformed JSON', async () => {
+    const fetchImpl = async () => ({
+      status: 200,
+      json: async () => {
+        throw new Error('unexpected token');
+      }
+    });
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token' });
+    assert.equal(result.allowed, false);
+    assert.equal(result.error.error, 'entitlement_lookup_failed');
+  });
+
+  it('fails closed when entitlements is missing or not an array', async () => {
+    for (const body of [{ tier: 'pro' }, { tier: 'pro', entitlements: 'ai.assistant.chat' }, null, 'text']) {
+      const fetchImpl = async () => okResponse(body);
+      const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token' });
+      assert.equal(result.allowed, false, JSON.stringify(body));
+      assert.equal(result.error.error, 'entitlement_lookup_failed', JSON.stringify(body));
+    }
+  });
+
+  it('fails closed without calling fetch when the token or url is missing', async () => {
+    let called = false;
+    const fetchImpl = async () => {
+      called = true;
+      return okResponse({ tier: 'pro', entitlements: [CHAT_ENTITLEMENT_KEY] });
+    };
+    const noToken = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL });
+    const noUrl = await checkChatEntitlement({ fetchImpl, token: 'grower-token' });
+    assert.equal(called, false);
+    assert.equal(noToken.allowed, false);
+    assert.equal(noToken.error.error, 'entitlement_lookup_failed');
+    assert.equal(noUrl.allowed, false);
+    assert.equal(noUrl.error.error, 'entitlement_lookup_failed');
+  });
+
+  it('never includes the token in the result', async () => {
+    const fetchImpl = async () => okResponse({ tier: 'free', entitlementsVersion: 'v1', entitlements: [], policy: {} });
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'secret-grower-token' });
+    assert.equal(JSON.stringify(result).includes('secret-grower-token'), false);
+  });
+});
+
 describe('a grower connection', () => {
   let holders = 0;
 
   /** A connection over a real session store; `table` may be shared to model two sockets. */
-  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage } = {}) {
+  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage, checkEntitlement } = {}) {
     const sent = [];
     const calls = { open: [], build: [], turns: [], closed: [] };
     const { store } = table;
@@ -361,6 +471,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkEntitlement: checkEntitlement ?? (async () => ({ allowed: true })),
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +527,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkEntitlement: async () => ({ allowed: true }),
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -490,6 +602,69 @@ describe('a grower connection', () => {
     await connection.onMessage('not json');
     assert.equal(sent[0].error, 'invalid_json');
     assert.equal(calls.open.length, 0);
+  });
+
+  it('sends the gate error and opens nothing when the grower lacks the chat entitlement', async () => {
+    const gateError = {
+      type: 'error',
+      error: 'feature_locked',
+      entitlement_key: 'ai.assistant.chat',
+      required_tier: 'pro',
+      upgrade_hint_key: 'upgrade.pro',
+      retryable: false,
+      correlation_id: 'turn-locked'
+    };
+    const { connection, sent, calls } = harness({
+      checkEntitlement: async () => ({ allowed: false, error: gateError })
+    });
+    await connection.onMessage(message({ plan_id: 'first-garden', correlation_id: 'turn-locked' }));
+    assert.deepEqual(sent, [gateError]);
+    assert.equal(calls.open.length, 0);
+    assert.equal(calls.build.length, 0);
+    assert.equal(calls.turns.length, 0);
+  });
+
+  it('refuses a resume the same way: the gate runs before openSession on every turn', async () => {
+    const gateError = {
+      type: 'error',
+      error: 'feature_locked',
+      entitlement_key: 'ai.assistant.chat',
+      required_tier: 'pro',
+      upgrade_hint_key: 'upgrade.pro',
+      retryable: false
+    };
+    // A pro grower starts a session, then the gate refuses the next turn.
+    let allowed = true;
+    const { connection, sent, calls } = harness({
+      checkEntitlement: async () => (allowed ? { allowed: true } : { allowed: false, error: gateError })
+    });
+    await connection.onMessage(message({ plan_id: 'first-garden' }));
+    assert.equal(calls.turns.length, 1);
+    allowed = false;
+    await connection.onMessage(message({ request: 'resume please' }));
+    assert.equal(calls.open.length, 1);
+    assert.equal(calls.turns.length, 1);
+    assert.deepEqual(sent.at(-1), gateError);
+  });
+
+  it('fails closed when the entitlement lookup itself fails', async () => {
+    const lookupError = {
+      type: 'error',
+      error: 'entitlement_lookup_failed',
+      entitlement_key: 'ai.assistant.chat',
+      required_tier: 'pro',
+      upgrade_hint_key: 'upgrade.pro',
+      retryable: true,
+      correlation_id: 'turn-lookup'
+    };
+    const { connection, sent, calls } = harness({
+      checkEntitlement: async () => ({ allowed: false, error: lookupError })
+    });
+    await connection.onMessage(message({ plan_id: 'first-garden', correlation_id: 'turn-lookup' }));
+    assert.deepEqual(sent, [lookupError]);
+    assert.equal(calls.open.length, 0);
+    assert.equal(calls.build.length, 0);
+    assert.equal(calls.turns.length, 0);
   });
 });
 
@@ -585,6 +760,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+      checkEntitlement: async () => ({ allowed: true }),
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +831,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkEntitlement: async () => ({ allowed: true }),
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);
