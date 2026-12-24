@@ -331,9 +331,23 @@ describe('Property 3: Stats endpoint computes correct aggregates from stored dat
               .filter((n) => n != null && n !== '')
           ).size;
 
-          // Mock the aggregate SQL query result
+          // Model computation for by_region: group valid pins by country
+          // (null countries contribute no row), count, sort by count desc
+          // then region asc — mirroring the SQL aggregate.
+          const regionCounts = new Map<string, number>();
+          for (const pin of validPins) {
+            if (pin.country == null || pin.country === '') continue;
+            regionCounts.set(pin.country, (regionCounts.get(pin.country) ?? 0) + 1);
+          }
+          const expectedByRegion = [...regionCounts.entries()]
+            .map(([region, count]) => ({ region, country: region, count }))
+            .sort((a, b) => b.count - a.count || a.region.localeCompare(b.region));
+
+          // Mock the aggregate SQL queries. Patterns are disjoint: only the
+          // totals query contains 'COUNT(DISTINCT country)', only the region
+          // aggregate contains 'GROUP BY country'.
           queryResponses = {
-            'COUNT(*)': {
+            'COUNT(DISTINCT country)': {
               rows: [
                 {
                   total_pins: expectedTotalPins,
@@ -342,6 +356,10 @@ describe('Property 3: Stats endpoint computes correct aggregates from stored dat
                 },
               ],
               rowCount: 1,
+            },
+            'GROUP BY country': {
+              rows: expectedByRegion,
+              rowCount: expectedByRegion.length,
             },
           };
 
@@ -355,6 +373,7 @@ describe('Property 3: Stats endpoint computes correct aggregates from stored dat
           expect(body.country_count).toBe(expectedCountryCount);
           expect(body.contributor_count).toBe(expectedContributorCount);
           expect(body.seed_packets_sent).toBe(6);
+          expect(body.by_region).toEqual(expectedByRegion);
         }
       ),
       { numRuns: 100 }

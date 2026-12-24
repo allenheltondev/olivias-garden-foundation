@@ -82,7 +82,10 @@ describe('api handler wrapper', () => {
       total_pins: 3,
       country_count: 2,
       contributor_count: 2,
-      seed_packets_sent: 9
+      seed_packets_sent: 9,
+      // The blanket query mock returns the totals row for the region
+      // aggregate too; rows without a region are dropped.
+      by_region: []
     });
     expect(res.headers['x-correlation-id']).toBe('corr-123');
   });

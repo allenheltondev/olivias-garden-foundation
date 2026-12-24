@@ -2095,6 +2095,23 @@ components:
           type: integer
         contributor_count:
           type: integer
+        by_region:
+          type: array
+          description: >-
+            Approved, non-sentinel submissions grouped by country (the
+            coarsest stored location granularity). Additive field (#425);
+            rows are ordered by count descending, then region ascending.
+          items:
+            type: object
+            required: [region, country, count]
+            properties:
+              region:
+                type: string
+              country:
+                type: string
+                nullable: true
+              count:
+                type: integer
 
     ErrorResponse:
       type: object

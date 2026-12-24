@@ -22,6 +22,12 @@ import {
   renderGuideFallbackHtml,
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
+import {
+  buildWhereOkraIsGrowing,
+  WHERE_OKRA_IS_GROWING_PATH,
+  whereOkraJsonLdBlocks,
+} from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
@@ -44,6 +50,18 @@ export const defaultImageAlt = "Olivia's Garden Foundation social sharing image.
 // always; drafts only when VITE_INCLUDE_DRAFT_GUIDES=true.
 export const okraGuides = loadOkraGuides();
 export const logoImage = '/images/icons/logo.svg';
+
+// "Where okra is growing" (#425): the page model is built from the build-time
+// snapshot so the prerendered HTML carries real numbers, the as-of date, the
+// region table, stories, and the model's JSON-LD (BreadcrumbList, plus
+// Dataset when the model emits one). Refresh the snapshot with
+// scripts/refresh-where-okra-snapshot.mjs before deploying.
+export const whereOkraIsGrowingModel = buildWhereOkraIsGrowing({
+  stats: whereOkraIsGrowingSnapshot.stats,
+  submissions: whereOkraIsGrowingSnapshot.submissions,
+  asOf: whereOkraIsGrowingSnapshot.asOf,
+  siteUrl,
+});
 
 // One organization-level JSON-LD record gets injected into every prerendered
 // page. Fields chosen to disambiguate the foundation from name-collisions
@@ -318,6 +336,20 @@ ${renderGuideListHtml(okraGuides)}
         program</a>.
       </p>
     `,
+  },
+  {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: whereOkraIsGrowingModel.title,
+    description:
+      'Real numbers from the Okra Project seed-sharing map: gardens on the map, countries and regions represented, seed packets mailed, and photos shared, with a region breakdown and grower stories. Locations are aggregated to region level only.',
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.6, lastmod: whereOkraIsGrowingModel.asOf },
+    // The noscript fallback is the model's own HTML, so the prerendered
+    // numbers can never drift from what the page renders.
+    bodyFallback: whereOkraIsGrowingModel.fallbackHtml,
+    extraJsonLd: whereOkraJsonLdBlocks(whereOkraIsGrowingModel),
   },
   {
     path: '/impact',

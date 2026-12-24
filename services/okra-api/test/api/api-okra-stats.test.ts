@@ -91,9 +91,16 @@ afterEach(() => {
 describe('GET /okra/stats — correct aggregates with mixed data', () => {
   it('returns correct total_pins, country_count, and contributor_count', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      'COUNT(DISTINCT country)': {
         rows: [{ total_pins: 42, country_count: 7, contributor_count: 15 }],
         rowCount: 1,
+      },
+      'GROUP BY country': {
+        rows: [
+          { region: 'United States of America', country: 'United States of America', count: 30 },
+          { region: 'Canada', country: 'Canada', count: 12 },
+        ],
+        rowCount: 2,
       },
     };
 
@@ -106,6 +113,10 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [
+        { region: 'United States of America', country: 'United States of America', count: 30 },
+        { region: 'Canada', country: 'Canada', count: 12 },
+      ],
     });
   });
 });
@@ -117,7 +128,7 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
 describe('GET /okra/stats — Cache-Control header', () => {
   it('sets Cache-Control: public, max-age=300, stale-while-revalidate=60', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      'COUNT(DISTINCT country)': {
         rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }],
         rowCount: 1,
       },
@@ -141,7 +152,7 @@ describe('GET /okra/stats — Cache-Control header', () => {
 describe('GET /okra/stats — zero results', () => {
   it('returns all zeros when no approved submissions exist', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      'COUNT(DISTINCT country)': {
         rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }],
         rowCount: 1,
       },
@@ -155,6 +166,7 @@ describe('GET /okra/stats — zero results', () => {
     expect(body.country_count).toBe(0);
     expect(body.contributor_count).toBe(0);
     expect(body.seed_packets_sent).toBe(12);
+    expect(body.by_region).toEqual([]);
   });
 });
 
@@ -167,7 +179,7 @@ describe('GET /okra/stats — null/empty contributor names excluded', () => {
     // Simulates a DB with 5 approved submissions but only 2 distinct non-null
     // non-empty contributor names — the SQL FILTER clause handles this
     queryResponses = {
-      'COUNT(*)': {
+      'COUNT(DISTINCT country)': {
         rows: [{ total_pins: 5, country_count: 3, contributor_count: 2 }],
         rowCount: 1,
       },
@@ -191,7 +203,7 @@ describe('GET /okra/stats — null countries excluded', () => {
   it('country_count excludes null country values while total_pins includes those submissions', async () => {
     // 10 approved submissions, but only 4 have non-null country values
     queryResponses = {
-      'COUNT(*)': {
+      'COUNT(DISTINCT country)': {
         rows: [{ total_pins: 10, country_count: 4, contributor_count: 8 }],
         rowCount: 1,
       },
@@ -213,7 +225,7 @@ describe('GET /okra/stats — null countries excluded', () => {
 describe('GET /okra/stats — seed packets sent counter', () => {
   it('returns zero seed_packets_sent when the DynamoDB counter has not been created yet', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      'COUNT(DISTINCT country)': {
         rows: [{ total_pins: 2, country_count: 1, contributor_count: 2 }],
         rowCount: 1,
       },
@@ -237,7 +249,7 @@ describe('GET /okra/stats — database error handling', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     queryResponses = {
-      'COUNT(*)': () => { throw new Error('Connection refused'); },
+      'COUNT(DISTINCT country)': () => { throw new Error('Connection refused'); },
     };
 
     const res = await handler(makeRestApiEvent('/okra/stats'));
@@ -246,6 +258,102 @@ describe('GET /okra/stats — database error handling', () => {
     expect(statusCode).toBe(500);
     expect(body.error.code).toBe('INTERNAL_ERROR');
     expect(body.error.message).toBe('An unexpected error occurred');
+
+    consoleSpy.mockRestore();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GET /okra/stats — by_region aggregate (#425)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('GET /okra/stats — by_region aggregate', () => {
+  it('returns per-country rows ordered by count descending then region ascending', async () => {
+    queryResponses = {
+      'COUNT(DISTINCT country)': {
+        rows: [{ total_pins: 9, country_count: 3, contributor_count: 6 }],
+        rowCount: 1,
+      },
+      'GROUP BY country': {
+        rows: [
+          { region: 'Canada', country: 'Canada', count: 2 },
+          { region: 'United States of America', country: 'United States of America', count: 5 },
+          { region: 'Mexico', country: 'Mexico', count: 2 },
+        ],
+        rowCount: 3,
+      },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    // The SQL ORDER BY does the sorting; the handler passes rows through.
+    expect(body.by_region).toEqual([
+      { region: 'Canada', country: 'Canada', count: 2 },
+      { region: 'United States of America', country: 'United States of America', count: 5 },
+      { region: 'Mexico', country: 'Mexico', count: 2 },
+    ]);
+  });
+
+  it('returns an empty by_region when no approved submission has a country', async () => {
+    queryResponses = {
+      'COUNT(DISTINCT country)': {
+        rows: [{ total_pins: 3, country_count: 0, contributor_count: 2 }],
+        rowCount: 1,
+      },
+      'GROUP BY country': { rows: [], rowCount: 0 },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([]);
+  });
+
+  it('drops malformed region rows instead of emitting them', async () => {
+    queryResponses = {
+      'COUNT(DISTINCT country)': {
+        rows: [{ total_pins: 4, country_count: 1, contributor_count: 3 }],
+        rowCount: 1,
+      },
+      'GROUP BY country': {
+        rows: [
+          { region: 'Canada', country: 'Canada', count: 4 },
+          { region: '', country: '', count: 2 },
+          { region: null, country: null, count: 1 },
+          { region: 'Nowhere', country: 'Nowhere', count: 0 },
+          { region: 'Nowhere', country: 'Nowhere', count: -3 },
+          { region: 'Nowhere', country: 'Nowhere', count: 'abc' },
+        ],
+        rowCount: 6,
+      },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([{ region: 'Canada', country: 'Canada', count: 4 }]);
+  });
+
+  it('returns 500 when the region aggregate query fails', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    queryResponses = {
+      'COUNT(DISTINCT country)': {
+        rows: [{ total_pins: 1, country_count: 1, contributor_count: 1 }],
+        rowCount: 1,
+      },
+      'GROUP BY country': () => { throw new Error('Connection refused'); },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(500);
+    expect(body.error.code).toBe('INTERNAL_ERROR');
 
     consoleSpy.mockRestore();
   });
