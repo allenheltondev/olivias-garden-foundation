@@ -1,0 +1,71 @@
+$kind: http-request
+name: Cancel Subscription
+description: |-
+  Schedule the signed-in user's Stripe subscription to cancel at period end.
+
+  Idempotent: repeat calls return the same 200 result. Callers with no active
+  subscription (free tier or no Stripe subscription on record) get 409
+  no_active_subscription and no Stripe call is made. Environments without
+  Stripe configured answer 503 for callers who do have a subscription.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 3000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200, 409, or 503 when Stripe is not configured", function () {
+          pm.expect([200, 409, 503]).to.include(pm.response.code);
+      });
+
+      if (pm.response.code === 200) {
+          pm.test("Response confirms the cancellation scheduled at period end", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("status", "cancel_scheduled");
+              pm.expect(response).to.have.property("cancelAtPeriodEnd", true);
+              pm.expect(response).to.have.property("currentPeriodEnd");
+              if (response.currentPeriodEnd !== null) {
+                  pm.expect(response.currentPeriodEnd).to.be.a("string");
+                  pm.expect(Number.isNaN(Date.parse(response.currentPeriodEnd))).to.be.false;
+              }
+          });
+
+          pm.test("Repeat call returns the same result (idempotent)", function () {
+              const first = pm.response.json();
+              pm.sendRequest(
+                  {
+                      url: pm.variables.get("baseUrl") + "/billing/cancel-subscription",
+                      method: "POST",
+                      header: {
+                          Authorization: "Bearer " + pm.variables.get("authToken"),
+                          "Content-Type": "application/json"
+                      }
+                  },
+                  function (err, repeat) {
+                      pm.test("Repeat call succeeds with the same scheduled result", function () {
+                          pm.expect(err).to.be.null;
+                          pm.expect(repeat.code).to.equal(200);
+                          const second = repeat.json();
+                          pm.expect(second).to.have.property("status", "cancel_scheduled");
+                          pm.expect(second).to.have.property("cancelAtPeriodEnd", true);
+                          pm.expect(second.currentPeriodEnd).to.equal(first.currentPeriodEnd);
+                      });
+                  }
+              );
+          });
+      } else if (pm.response.code === 409) {
+          pm.test("409 response carries the no_active_subscription error code", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("error", "no_active_subscription");
+          });
+      } else {
+          pm.test("503 response contains service unavailable error", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("error");
+          });
+      }

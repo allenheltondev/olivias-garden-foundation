@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { UserProfile } from '../types/user';
 import { SettingsPage } from './SettingsPage';
@@ -11,6 +12,7 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 
 vi.mock('../services/api', () => ({
   updateMe: vi.fn(),
+  cancelSubscription: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
 }));
@@ -74,6 +76,43 @@ describe('SettingsPage', () => {
     expect(screen.getByText(/growing location has not been set up yet/i)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Edit location and sharing' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers paid members the cancel flow behind a confirmation step', async () => {
+    const userEvents = userEvent.setup();
+    const { container } = renderSettings(user);
+
+    const membership = container.querySelector('#membership');
+    expect(membership).toHaveTextContent('Supporter');
+
+    const cancelButton = within(membership as HTMLElement).getByRole('button', {
+      name: 'Cancel subscription',
+    });
+    // The confirmation step is not shown until the member asks for it.
+    expect(
+      within(membership as HTMLElement).queryByRole('button', { name: 'Confirm cancellation' })
+    ).not.toBeInTheDocument();
+
+    await userEvents.click(cancelButton);
+    expect(
+      within(membership as HTMLElement).getByRole('button', { name: 'Confirm cancellation' })
+    ).toBeInTheDocument();
+    expect(
+      within(membership as HTMLElement).getByRole('button', { name: 'Keep my plan' })
+    ).toBeInTheDocument();
+  });
+
+  it('offers no cancel flow to a free member', () => {
+    const { container } = renderSettings({
+      ...user,
+      subscription: { tier: 'free', subscriptionStatus: 'none' },
+    });
+
+    const membership = container.querySelector('#membership');
+    expect(membership).toHaveTextContent('Free');
+    expect(
+      within(membership as HTMLElement).queryByRole('button', { name: 'Cancel subscription' })
     ).not.toBeInTheDocument();
   });
 });

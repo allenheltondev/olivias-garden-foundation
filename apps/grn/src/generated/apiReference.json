@@ -941,6 +941,42 @@
       ]
     },
     {
+      "path": "/billing/cancel-subscription",
+      "method": "POST",
+      "operationId": "cancelSubscription",
+      "summary": "Schedule the caller's subscription to cancel at period end",
+      "description": "Sets `cancel_at_period_end=true` on the caller's Stripe subscription.\nAccess is not removed before the period end; the Stripe webhook applies\nthe eventual tier change. Idempotent: repeat calls return the same 200\nresult. Free tier or no Stripe subscription returns 409\n`no_active_subscription` without calling Stripe.",
+      "tags": [
+        "Billing",
+        "Idempotent"
+      ],
+      "requiresAuth": true,
+      "parameters": [],
+      "requestBody": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "Cancellation scheduled at period end",
+          "shape": "object"
+        },
+        {
+          "status": "401",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "409",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "500",
+          "description": "Error payload",
+          "shape": "object"
+        }
+      ]
+    },
+    {
       "path": "/billing/checkout-session",
       "method": "POST",
       "operationId": "createCheckoutSession",

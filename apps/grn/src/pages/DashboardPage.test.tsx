@@ -302,4 +302,57 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Finding your next steps…')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /top actions today/i })).not.toBeInTheDocument();
   });
+
+  it('shows the trial countdown banner for a trialing user with more than 3 days left', () => {
+    renderPage({
+      ...profile,
+      subscription: {
+        tier: 'pro',
+        subscriptionStatus: 'trialing',
+        proExpiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      },
+    });
+
+    // The test harness renders an <output> element that also carries the
+    // implicit status role, so scope the query to the banner copy itself.
+    const copy = screen.getByText(/Your Pro trial ends in \d+ days\./);
+    const banner = copy.closest('[role]');
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(banner?.className).not.toContain('grn-trial-banner--warning');
+    expect(screen.getByRole('link', { name: 'Manage subscription' })).toHaveAttribute(
+      'href',
+      '/settings#membership'
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('warns in the last 3 days of the trial', () => {
+    renderPage({
+      ...profile,
+      subscription: {
+        tier: 'pro',
+        subscriptionStatus: 'trialing',
+        proExpiresAt: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+      },
+    });
+
+    const copy = screen.getByText(/Your Pro trial ends in \d+ days?\./);
+    const banner = copy.closest('[role]');
+    expect(banner).toHaveAttribute('role', 'alert');
+    expect(banner?.className).toContain('grn-trial-banner--warning');
+  });
+
+  it('shows no trial banner for a non-trialing user', () => {
+    renderPage({
+      ...profile,
+      subscription: {
+        tier: 'pro',
+        subscriptionStatus: 'active',
+        proExpiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      },
+    });
+
+    expect(screen.queryByText(/Pro trial/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Manage subscription' })).not.toBeInTheDocument();
+  });
 });

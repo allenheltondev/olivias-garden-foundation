@@ -23,6 +23,31 @@
       '500':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
 
+/billing/cancel-subscription:
+  post:
+    tags: [Billing, Idempotent]
+    summary: Schedule the caller's subscription to cancel at period end
+    operationId: cancelSubscription
+    description: |-
+      Sets `cancel_at_period_end=true` on the caller's Stripe subscription.
+      Access is not removed before the period end; the Stripe webhook applies
+      the eventual tier change. Idempotent: repeat calls return the same 200
+      result. Free tier or no Stripe subscription returns 409
+      `no_active_subscription` without calling Stripe.
+    responses:
+      '200':
+        description: Cancellation scheduled at period end
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/billing.yaml#/CancelSubscriptionResponse'
+      '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '409':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '500':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+
 /billing/webhook:
   post:
     tags: [Billing, Idempotent, Public]

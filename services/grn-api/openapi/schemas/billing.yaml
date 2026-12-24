@@ -28,3 +28,17 @@ WebhookAckResponse:
     duplicate:
       type: boolean
       nullable: true
+
+CancelSubscriptionResponse:
+  type: object
+  required: [status, cancelAtPeriodEnd, currentPeriodEnd]
+  properties:
+    status:
+      type: string
+      enum: [cancel_scheduled]
+    cancelAtPeriodEnd:
+      type: boolean
+    currentPeriodEnd:
+      type: string
+      format: date-time
+      nullable: true
