@@ -161,6 +161,17 @@ scripts:
           }
       });
 
+      pm.test("veggieLover is null or has tier summary", function () {
+          if (jsonData.veggieLover === undefined || jsonData.veggieLover === null) {
+              return;
+          }
+          pm.expect(jsonData.veggieLover).to.have.property("badgeKey");
+          pm.expect(["bronze", "silver", "gold"]).to.include(jsonData.veggieLover.tier);
+          pm.expect(jsonData.veggieLover).to.have.property("earnedAt");
+          pm.expect(jsonData.veggieLover.supportingVarietyCount).to.be.a("number");
+          pm.expect(jsonData.veggieLover.evidenceSummary).to.be.a("string");
+      });
+
       pm.test("badgeCabinet entries use supported badge keys", function () {
           if (!Array.isArray(jsonData.badgeCabinet)) {
               return;
@@ -185,7 +196,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "veggie_lover_bronze",
+              "veggie_lover_silver",
+              "veggie_lover_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {

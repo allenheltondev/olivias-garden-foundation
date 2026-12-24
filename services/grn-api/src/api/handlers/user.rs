@@ -504,6 +504,8 @@ async fn to_me_response(
         }
     };
 
+    let veggie_lover = badge_cabinet::highest_veggie_lover(&badge_cabinet);
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -524,6 +526,7 @@ async fn to_me_response(
         gardener_tier,
         badge_cabinet,
         seasonal_timeline,
+        veggie_lover,
         experience_level,
         experience_signals,
         curated_tips,
