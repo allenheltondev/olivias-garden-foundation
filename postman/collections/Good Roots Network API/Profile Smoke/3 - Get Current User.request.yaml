@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "veggie_lover_bronze",
+              "veggie_lover_silver",
+              "veggie_lover_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -215,6 +218,26 @@ scripts:
                   `badgeCabinet[${index}].earnedAt should be parseable: ${entry.earnedAt}`
               ).to.eql(false);
           });
+      });
+
+      pm.test("veggieLover is null or the highest earned tier with its evidence summary", function () {
+          pm.expect(jsonData).to.have.property("veggieLover");
+          const veggieLover = jsonData.veggieLover;
+          if (veggieLover === null) {
+              return;
+          }
+
+          pm.expect(veggieLover).to.be.an("object");
+          pm.expect(["veggie_lover_bronze", "veggie_lover_silver", "veggie_lover_gold"]).to.include(veggieLover.badgeKey);
+          pm.expect(["bronze", "silver", "gold"]).to.include(veggieLover.tier);
+          pm.expect(veggieLover.badgeKey).to.eql(`veggie_lover_${veggieLover.tier}`);
+          pm.expect(veggieLover.earnedAt).to.be.a("string");
+          pm.expect(Number.isNaN(Date.parse(veggieLover.earnedAt))).to.eql(false);
+          pm.expect(veggieLover.supportingVarietyCount).to.be.a("number");
+          pm.expect(veggieLover.supportingVarietyCount).to.be.at.least(0);
+          pm.expect(veggieLover.evidenceSummary).to.be.an("object");
+          pm.expect(veggieLover.evidenceSummary.proofCount).to.be.a("number");
+          pm.expect(veggieLover.evidenceSummary.supportingVarietyCount).to.be.a("number");
       });
 
       // --- Subscription Metadata Validation (Issue #67) ---

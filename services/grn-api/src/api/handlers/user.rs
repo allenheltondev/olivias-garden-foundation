@@ -7,6 +7,7 @@ use crate::models::crop::ErrorResponse;
 use crate::models::profile::{
     GrowerProfile, GrowerProfileInput, MeProfileResponse, PublicUserResponse, PutMeRequest,
     SeasonalTimelineEntry, SubscriptionMetadata, UserRatingSummary, UserType,
+    VeggieLoverEvidenceSummary, VeggieLoverSummary,
 };
 use crate::tips_framework::{
     recommend_curated_tips, season_from_month, ExperienceLevel, ExperienceSignals,
@@ -504,6 +505,8 @@ async fn to_me_response(
         }
     };
 
+    let veggie_lover = load_veggie_lover_or_default(client, user_id).await;
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -529,6 +532,7 @@ async fn to_me_response(
         curated_tips,
         grower_profile,
         rating_summary: load_rating_summary(client, user_id).await?,
+        veggie_lover,
     })
 }
 
@@ -610,6 +614,93 @@ async fn load_experience_level_read_only(
         }
         None => Ok((ExperienceLevel::Beginner, ExperienceSignals::default())),
     }
+}
+
+fn veggie_lover_tier_rank(badge_key: &str) -> i32 {
+    match badge_key {
+        "veggie_lover_gold" => 3,
+        "veggie_lover_silver" => 2,
+        "veggie_lover_bronze" => 1,
+        _ => 0,
+    }
+}
+
+fn snapshot_count(snapshot: &serde_json::Value, key: &str) -> Option<i32> {
+    snapshot
+        .get(key)
+        .and_then(serde_json::Value::as_i64)
+        .and_then(|value| i32::try_from(value).ok())
+}
+
+/// Load the highest earned Veggie Lover tier, falling back to None (with an
+/// error log) when the read fails so GET /me keeps responding.
+async fn load_veggie_lover_or_default(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Option<VeggieLoverSummary> {
+    match load_veggie_lover_read_only(client, user_id).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load veggie lover badge; using safe defaults"
+            );
+            None
+        }
+    }
+}
+
+/// Read-only lookup of the highest earned Veggie Lover tier. The supporting
+/// variety count comes from the award-time snapshot, not a live recount, so
+/// the profile reflects what the award was granted for.
+async fn load_veggie_lover_read_only(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Result<Option<VeggieLoverSummary>, lambda_http::Error> {
+    let rows = client
+        .query(
+            "select badge_key, awarded_at, award_snapshot from badge_award_audit where user_id = $1 and badge_key in ('veggie_lover_bronze', 'veggie_lover_silver', 'veggie_lover_gold') order by awarded_at asc",
+            &[&user_id],
+        )
+        .await
+        .map_err(|error| db_error(&error))?;
+
+    let best = rows.iter().max_by_key(|row| {
+        (
+            veggie_lover_tier_rank(row.get::<_, String>("badge_key").as_str()),
+            row.get::<_, chrono::DateTime<chrono::Utc>>("awarded_at"),
+        )
+    });
+
+    let Some(row) = best else {
+        return Ok(None);
+    };
+
+    let badge_key = row.get::<_, String>("badge_key");
+    let snapshot = row.get::<_, serde_json::Value>("award_snapshot");
+    let supporting_variety_count = snapshot_count(&snapshot, "supportingVarietyCount")
+        .or_else(|| snapshot_count(&snapshot, "proofCount"))
+        .unwrap_or(0);
+    let proof_count = snapshot_count(&snapshot, "proofCount").unwrap_or(supporting_variety_count);
+
+    let tier = badge_key
+        .strip_prefix("veggie_lover_")
+        .unwrap_or("bronze")
+        .to_string();
+
+    Ok(Some(VeggieLoverSummary {
+        badge_key,
+        tier,
+        earned_at: row
+            .get::<_, chrono::DateTime<chrono::Utc>>("awarded_at")
+            .to_rfc3339(),
+        supporting_variety_count,
+        evidence_summary: VeggieLoverEvidenceSummary {
+            proof_count,
+            supporting_variety_count,
+        },
+    }))
 }
 
 fn parse_uuid(value: &str, field_name: &str) -> Result<Uuid, lambda_http::Error> {

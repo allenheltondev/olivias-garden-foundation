@@ -57,6 +57,26 @@ pub struct MeProfileResponse {
     pub curated_tips: Vec<GardeningTip>,
     pub grower_profile: Option<GrowerProfile>,
     pub rating_summary: Option<UserRatingSummary>,
+    pub veggie_lover: Option<VeggieLoverSummary>,
+}
+
+/// Highest earned Veggie Lover tier plus the award-time evidence summary,
+/// exposed on `GET /me` as `veggieLover` (null when no tier was earned).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VeggieLoverSummary {
+    pub badge_key: String,
+    pub tier: String,
+    pub earned_at: String,
+    pub supporting_variety_count: i32,
+    pub evidence_summary: VeggieLoverEvidenceSummary,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VeggieLoverEvidenceSummary {
+    pub proof_count: i32,
+    pub supporting_variety_count: i32,
 }
 
 #[derive(Debug, Serialize)]
