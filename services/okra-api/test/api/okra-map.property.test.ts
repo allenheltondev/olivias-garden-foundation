@@ -331,9 +331,21 @@ describe('Property 3: Stats endpoint computes correct aggregates from stored dat
               .filter((n) => n != null && n !== '')
           ).size;
 
-          // Mock the aggregate SQL query result
+          // Model computation for by_region: group valid pins by non-empty country.
+          const countryCounts = new Map<string, number>();
+          for (const pin of validPins) {
+            if (pin.country != null && pin.country !== '') {
+              countryCounts.set(pin.country, (countryCounts.get(pin.country) ?? 0) + 1);
+            }
+          }
+          const expectedByRegion = [...countryCounts.entries()]
+            .map(([country, count]) => ({ region: country, country, count }))
+            .sort((a, b) => b.count - a.count || a.region.localeCompare(b.region));
+
+          // Mock the aggregate SQL query results. Patterns distinguish the
+          // headline query (AS total_pins) from the region query (GROUP BY country).
           queryResponses = {
-            'COUNT(*)': {
+            'AS total_pins': {
               rows: [
                 {
                   total_pins: expectedTotalPins,
@@ -342,6 +354,10 @@ describe('Property 3: Stats endpoint computes correct aggregates from stored dat
                 },
               ],
               rowCount: 1,
+            },
+            'GROUP BY country': {
+              rows: expectedByRegion,
+              rowCount: expectedByRegion.length,
             },
           };
 
@@ -355,6 +371,7 @@ describe('Property 3: Stats endpoint computes correct aggregates from stored dat
           expect(body.country_count).toBe(expectedCountryCount);
           expect(body.contributor_count).toBe(expectedContributorCount);
           expect(body.seed_packets_sent).toBe(6);
+          expect(body.by_region).toEqual(expectedByRegion);
         }
       ),
       { numRuns: 100 }

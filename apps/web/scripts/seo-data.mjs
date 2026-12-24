@@ -22,6 +22,8 @@ import {
   renderGuideFallbackHtml,
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
+import { buildWhereOkraIsGrowing, WHERE_OKRA_IS_GROWING_PATH } from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
@@ -160,6 +162,19 @@ function buildOkraGuideSeoRoute(guide) {
  */
 
 /** @type {SeoRoute[]} */
+// "Where okra is growing" (/okra/where-okra-is-growing): headline numbers,
+// region breakdown, and grower stories from the build-time snapshot. The
+// snapshot is refreshed before deploy by scripts/refresh-where-okra-snapshot.mjs;
+// the browser re-fetches live numbers after mount. bodyFallback and
+// extraJsonLd both come from the model so the prerendered HTML carries the
+// same numbers and structured data the page renders.
+const whereOkraIsGrowingModel = buildWhereOkraIsGrowing({
+  stats: whereOkraIsGrowingSnapshot.stats,
+  submissions: whereOkraIsGrowingSnapshot.submissions,
+  asOf: whereOkraIsGrowingSnapshot.asOf,
+  siteUrl,
+});
+
 export const seoRoutes = [
   {
     path: '/',
@@ -694,6 +709,21 @@ ${renderGuideListHtml(okraGuides)}
         Email-based requests are processed within 30 days.
       </p>
     `,
+  },
+  {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: whereOkraIsGrowingModel.title,
+    description:
+      "Real numbers from the Okra Project seed-sharing map: gardens on the map, states and provinces, seed packets mailed, and photos shared, with grower stories. See where okra is growing and add your garden.",
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: whereOkraIsGrowingModel.asOf },
+    bodyFallback: whereOkraIsGrowingModel.fallbackHtml,
+    extraJsonLd: whereOkraIsGrowingModel.jsonLd.map((data, index) => ({
+      id: `where-okra-is-growing-${typeof data['@type'] === 'string' ? data['@type'] : index}`,
+      data,
+    })),
   },
   ...okraGuides.map(buildOkraGuideSeoRoute),
 ];

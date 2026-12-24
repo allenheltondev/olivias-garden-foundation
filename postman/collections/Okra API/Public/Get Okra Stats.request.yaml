@@ -22,3 +22,14 @@ scripts:
           pm.expect(body).to.have.property("contributor_count").that.is.a("number");
           pm.expect(body).to.have.property("seed_packets_sent").that.is.a("number");
       });
+
+      pm.test("Response has by_region aggregate", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("by_region").that.is.an("array");
+          body.by_region.forEach(function (row) {
+              pm.expect(row).to.have.property("region").that.is.a("string");
+              pm.expect(row).to.have.property("country").that.is.a("string");
+              pm.expect(row).to.have.property("count").that.is.a("number");
+              pm.expect(row.count).to.be.above(0);
+          });
+      });

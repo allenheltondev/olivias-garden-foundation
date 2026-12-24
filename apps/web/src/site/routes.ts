@@ -213,6 +213,15 @@ export const routes: AppRoute[] = [
     allowIndex: true,
     prerender: true,
   },
+  {
+    path: '/okra/where-okra-is-growing',
+    label: 'Where okra is growing',
+    title: 'Where okra is growing',
+    description: "Real numbers from the Okra Project seed-sharing map: gardens on the map, states and provinces, seed packets mailed, and photos shared, with grower stories. See where okra is growing and add your garden.",
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+  },
   // Okra growing guides (/okra/<slug>), from src/site/okra-guides/content.
   ...okraGuideRoutes,
 ];

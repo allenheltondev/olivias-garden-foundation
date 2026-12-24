@@ -71,6 +71,12 @@ function parseRes(res: any) {
   };
 }
 
+// Pattern keys that distinguish the two SQL queries in GET /okra/stats:
+// the headline aggregate selects `AS total_pins`; the region aggregate
+// groups `GROUP BY country`.
+const HEADLINE_QUERY = 'AS total_pins';
+const REGION_QUERY = 'GROUP BY country';
+
 // ─── Setup / Teardown ───────────────────────────────────────────────────────
 
 beforeEach(() => {
@@ -91,9 +97,16 @@ afterEach(() => {
 describe('GET /okra/stats — correct aggregates with mixed data', () => {
   it('returns correct total_pins, country_count, and contributor_count', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      [HEADLINE_QUERY]: {
         rows: [{ total_pins: 42, country_count: 7, contributor_count: 15 }],
         rowCount: 1,
+      },
+      [REGION_QUERY]: {
+        rows: [
+          { region: 'US', country: 'US', count: 30 },
+          { region: 'CA', country: 'CA', count: 12 },
+        ],
+        rowCount: 2,
       },
     };
 
@@ -106,6 +119,10 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [
+        { region: 'US', country: 'US', count: 30 },
+        { region: 'CA', country: 'CA', count: 12 },
+      ],
     });
   });
 });
@@ -117,10 +134,11 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
 describe('GET /okra/stats — Cache-Control header', () => {
   it('sets Cache-Control: public, max-age=300, stale-while-revalidate=60', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      [HEADLINE_QUERY]: {
         rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }],
         rowCount: 1,
       },
+      [REGION_QUERY]: { rows: [], rowCount: 0 },
     };
 
     const res = await handler(makeRestApiEvent('/okra/stats'));
@@ -141,10 +159,11 @@ describe('GET /okra/stats — Cache-Control header', () => {
 describe('GET /okra/stats — zero results', () => {
   it('returns all zeros when no approved submissions exist', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      [HEADLINE_QUERY]: {
         rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }],
         rowCount: 1,
       },
+      [REGION_QUERY]: { rows: [], rowCount: 0 },
     };
 
     const res = await handler(makeRestApiEvent('/okra/stats'));
@@ -155,6 +174,7 @@ describe('GET /okra/stats — zero results', () => {
     expect(body.country_count).toBe(0);
     expect(body.contributor_count).toBe(0);
     expect(body.seed_packets_sent).toBe(12);
+    expect(body.by_region).toEqual([]);
   });
 });
 
@@ -167,8 +187,12 @@ describe('GET /okra/stats — null/empty contributor names excluded', () => {
     // Simulates a DB with 5 approved submissions but only 2 distinct non-null
     // non-empty contributor names — the SQL FILTER clause handles this
     queryResponses = {
-      'COUNT(*)': {
+      [HEADLINE_QUERY]: {
         rows: [{ total_pins: 5, country_count: 3, contributor_count: 2 }],
+        rowCount: 1,
+      },
+      [REGION_QUERY]: {
+        rows: [{ region: 'US', country: 'US', count: 5 }],
         rowCount: 1,
       },
     };
@@ -191,8 +215,12 @@ describe('GET /okra/stats — null countries excluded', () => {
   it('country_count excludes null country values while total_pins includes those submissions', async () => {
     // 10 approved submissions, but only 4 have non-null country values
     queryResponses = {
-      'COUNT(*)': {
+      [HEADLINE_QUERY]: {
         rows: [{ total_pins: 10, country_count: 4, contributor_count: 8 }],
+        rowCount: 1,
+      },
+      [REGION_QUERY]: {
+        rows: [{ region: 'US', country: 'US', count: 4 }],
         rowCount: 1,
       },
     };
@@ -210,11 +238,66 @@ describe('GET /okra/stats — null countries excluded', () => {
   });
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// GET /okra/stats — by_region aggregate (#425)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('GET /okra/stats — by_region aggregate', () => {
+  it('returns by_region rows with region, country, and count', async () => {
+    queryResponses = {
+      [HEADLINE_QUERY]: {
+        rows: [{ total_pins: 42, country_count: 7, contributor_count: 15 }],
+        rowCount: 1,
+      },
+      [REGION_QUERY]: {
+        rows: [
+          { region: 'US', country: 'US', count: 30 },
+          { region: 'CA', country: 'CA', count: 8 },
+          { region: 'MX', country: 'MX', count: 4 },
+        ],
+        rowCount: 3,
+      },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toHaveLength(3);
+    expect(body.by_region[0]).toEqual({ region: 'US', country: 'US', count: 30 });
+    expect(body.by_region[1]).toEqual({ region: 'CA', country: 'CA', count: 8 });
+    expect(body.by_region[2]).toEqual({ region: 'MX', country: 'MX', count: 4 });
+  });
+
+  it('returns an empty by_region array when no submissions have a country', async () => {
+    queryResponses = {
+      [HEADLINE_QUERY]: {
+        rows: [{ total_pins: 3, country_count: 0, contributor_count: 3 }],
+        rowCount: 1,
+      },
+      [REGION_QUERY]: { rows: [], rowCount: 0 },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([]);
+    // Existing fields are unchanged.
+    expect(body.total_pins).toBe(3);
+    expect(body.country_count).toBe(0);
+  });
+});
+
 describe('GET /okra/stats — seed packets sent counter', () => {
   it('returns zero seed_packets_sent when the DynamoDB counter has not been created yet', async () => {
     queryResponses = {
-      'COUNT(*)': {
+      [HEADLINE_QUERY]: {
         rows: [{ total_pins: 2, country_count: 1, contributor_count: 2 }],
+        rowCount: 1,
+      },
+      [REGION_QUERY]: {
+        rows: [{ region: 'US', country: 'US', count: 2 }],
         rowCount: 1,
       },
     };
@@ -237,7 +320,7 @@ describe('GET /okra/stats — database error handling', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     queryResponses = {
-      'COUNT(*)': () => { throw new Error('Connection refused'); },
+      [HEADLINE_QUERY]: () => { throw new Error('Connection refused'); },
     };
 
     const res = await handler(makeRestApiEvent('/okra/stats'));

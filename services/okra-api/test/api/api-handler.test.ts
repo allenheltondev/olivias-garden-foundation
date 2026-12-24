@@ -54,9 +54,17 @@ function makeRestApiEvent(path, method = 'GET', headers = {}) {
 beforeEach(() => {
   process.env.SEED_REQUESTS_TABLE_NAME = 'test-seed-requests';
   vi.clearAllMocks();
-  mockClient.query.mockResolvedValue({
-    rows: [{ total_pins: 3, country_count: 2, contributor_count: 2 }],
-    rowCount: 1
+  mockClient.query.mockImplementation((text: string) => {
+    if (text.includes('GROUP BY country')) {
+      return Promise.resolve({
+        rows: [{ region: 'US', country: 'US', count: 3 }],
+        rowCount: 1
+      });
+    }
+    return Promise.resolve({
+      rows: [{ total_pins: 3, country_count: 2, contributor_count: 2 }],
+      rowCount: 1
+    });
   });
   mockDynamoSend.mockResolvedValue({ Item: { count: 9 } });
 });
@@ -82,7 +90,8 @@ describe('api handler wrapper', () => {
       total_pins: 3,
       country_count: 2,
       contributor_count: 2,
-      seed_packets_sent: 9
+      seed_packets_sent: 9,
+      by_region: [{ region: 'US', country: 'US', count: 3 }]
     });
     expect(res.headers['x-correlation-id']).toBe('corr-123');
   });
