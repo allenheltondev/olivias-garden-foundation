@@ -23,6 +23,11 @@ import {
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
+import {
+  WHERE_OKRA_IS_GROWING_PATH,
+  buildWhereOkraIsGrowing,
+} from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
 export const instagramUrl = 'https://instagram.com/oliviasgardentx';
@@ -158,6 +163,15 @@ function buildOkraGuideSeoRoute(guide) {
  * @property {string} [bodyFallback] - HTML injected inside a <noscript> tag in the body so non-JS crawlers see real content.
  * @property {{ id: string, data: Record<string, unknown> }[]} [extraJsonLd] - Additional page-specific JSON-LD blocks (e.g. FAQPage).
  */
+
+// Snapshot numbers are baked into the prerendered HTML (with an "as of" date);
+// the React page refreshes them live in the browser.
+export const whereOkraIsGrowing = buildWhereOkraIsGrowing({
+  stats: whereOkraIsGrowingSnapshot.stats,
+  submissions: whereOkraIsGrowingSnapshot.submissions,
+  asOf: whereOkraIsGrowingSnapshot.asOf,
+  siteUrl,
+});
 
 /** @type {SeoRoute[]} */
 export const seoRoutes = [
@@ -694,6 +708,21 @@ ${renderGuideListHtml(okraGuides)}
         Email-based requests are processed within 30 days.
       </p>
     `,
+  },
+  {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: whereOkraIsGrowing.title,
+    description:
+      "How many gardens, countries, and seed packets make up the Okra Project, with a breakdown by region and stories from growers. Original data from Olivia's Garden Foundation.",
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: whereOkraIsGrowing.asOf },
+    bodyFallback: whereOkraIsGrowing.fallbackHtml,
+    extraJsonLd: whereOkraIsGrowing.jsonLd.map((data) => ({
+      id: `where-okra-is-growing-${String(data['@type']).toLowerCase()}`,
+      data,
+    })),
   },
   ...okraGuides.map(buildOkraGuideSeoRoute),
 ];
