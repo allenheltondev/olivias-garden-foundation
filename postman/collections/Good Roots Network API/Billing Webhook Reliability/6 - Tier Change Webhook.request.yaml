@@ -1,0 +1,104 @@
+$kind: http-request
+name: '6 - Tier Change Webhook'
+description: Send a signed checkout.session.completed event for the user behind authToken so the webhook sets their DB tier to pro. Skipped unless stripeWebhookSecret and authToken are both provided; request 7 asserts the result.
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 6000
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Stripe-Signature
+    value: '{{tierChangeSignature}}'
+body:
+  type: json
+  content: |-
+    {
+      "id": "{{tierChangeEventId}}",
+      "type": "checkout.session.completed",
+      "created": "{{tierChangeCreated}}",
+      "data": {
+        "object": {
+          "id": "cs_ci_tier_{{tierChangeEventId}}",
+          "customer": "cus_ci_tier",
+          "subscription": "sub_ci_tier",
+          "metadata": {
+            "user_id": "{{tierChangeUserId}}"
+          }
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      function decodeJwtSub(token) {
+          const parts = token.split(".");
+          if (parts.length !== 3) {
+              return null;
+          }
+          let b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+          while (b64.length % 4) {
+              b64 += "=";
+          }
+          try {
+              const json = CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(b64));
+              return JSON.parse(json).sub || null;
+          } catch (err) {
+              return null;
+          }
+      }
+
+      const secret = pm.collectionVariables.get("stripeWebhookSecret") || pm.environment.get("stripeWebhookSecret");
+      const authToken = pm.collectionVariables.get("authToken") || pm.environment.get("authToken");
+
+      if (pm.collectionVariables.get("skipBillingWebhookReliability") === "true" || !secret || !authToken) {
+          pm.collectionVariables.set("skipTierChangeEntitlements", "true");
+          return;
+      }
+
+      // The webhook must target the same user the auth token belongs to, otherwise
+      // the tier change and the entitlements check would read different rows.
+      // users.id is the Cognito sub, so decode it from the token payload.
+      const sub = decodeJwtSub(authToken);
+      if (!sub) {
+          pm.collectionVariables.set("skipTierChangeEntitlements", "true");
+          return;
+      }
+
+      const nowTs = Math.floor(Date.now() / 1000).toString();
+      const eventId = `evt_ci_tier_${Date.now()}`;
+
+      let payload = pm.request.body.raw;
+      payload = payload.replace(/{{tierChangeEventId}}/g, eventId);
+      payload = payload.replace(/{{tierChangeUserId}}/g, sub);
+      // `created` is read as a JSON number, so the quoted placeholder is
+      // replaced together with its quotes.
+      payload = payload.replace(/"{{tierChangeCreated}}"/g, nowTs);
+      pm.request.body.update(payload);
+
+      const signedPayload = `${nowTs}.${payload}`;
+      const digest = CryptoJS.HmacSHA256(signedPayload, secret).toString(CryptoJS.enc.Hex);
+      const header = `t=${nowTs},v1=${digest}`;
+      pm.collectionVariables.set("tierChangeSignature", header);
+      pm.request.headers.upsert({ key: "Stripe-Signature", value: header });
+
+      pm.collectionVariables.set("tierChangeExpectedTier", "pro");
+      pm.collectionVariables.set("skipTierChangeEntitlements", "false");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeEntitlements") === "true") {
+          pm.test("Tier change webhook skipped without secret or auth token", function () {
+              pm.expect(true).to.be.true;
+          });
+          return;
+      }
+
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Webhook acknowledges the tier change event", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("received", true);
+      });

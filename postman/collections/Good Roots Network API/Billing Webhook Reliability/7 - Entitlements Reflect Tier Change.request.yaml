@@ -1,0 +1,40 @@
+$kind: http-request
+name: '7 - Entitlements Reflect Tier Change'
+description: Assert GET /me/entitlements returns the tier the request 6 webhook just wrote, proving a DB tier change is visible on the very next authorized request with no re-login. Skipped unless request 6 fired the signed webhook.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 7000
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      // Request 6 sets skipTierChangeEntitlements to "false" only when it actually
+      // fired the signed tier-change webhook for this token's user. Anything else
+      // means there is no tier change to assert, so this request passes through
+      // like the folder's other skipped checks.
+      if (pm.collectionVariables.get("skipTierChangeEntitlements") !== "false") {
+          pm.collectionVariables.set("skipTierChangeEntitlements", "true");
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.collectionVariables.get("skipTierChangeEntitlements") === "true") {
+          pm.test("Entitlements tier-change assertion skipped without secret or auth token", function () {
+              pm.expect(true).to.be.true;
+          });
+          return;
+      }
+
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Entitlements tier reflects the DB tier change on the very next request", function () {
+          const response = pm.response.json();
+          const expectedTier = pm.collectionVariables.get("tierChangeExpectedTier");
+          pm.expect(response).to.have.property("tier");
+          pm.expect(response.tier).to.eql(expectedTier);
+      });
