@@ -27,6 +27,9 @@ Parameters:
   GrnMcpUrl:
     Type: String
     Description: McpServerUrl output of the grn-mcp stack. Sessions call Good Roots through it.
+  GrnApiUrl:
+    Type: String
+    Description: ApiUrl output of the Good Roots Network stack, e.g. https://api.<domain>/grn. The Pro gate reads /me/entitlements here (#503).
   McpAllowedHosts:
     Type: String
     Description: >
@@ -317,6 +320,7 @@ Resources:
         BEDROCK_REGION: !Ref AWS::Region
         GUIDE_MODEL_ID: !Ref GuideModelId
         GRN_MCP_URL: !Ref GrnMcpUrl
+        GRN_API_URL: !Ref GrnApiUrl
         MCP_ALLOWED_HOSTS: !Ref McpAllowedHosts
         GUIDANCE_DERIVED_TABLE: !Ref GuidanceDerivedTableName
         AGENT_MEMORY_ID: !If [DeployAgentMemory, !GetAtt AgentMemory.MemoryId, ""]

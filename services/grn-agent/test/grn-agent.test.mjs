@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { agentBuilder } from '../src/agent.mjs';
+import { CHAT_ENTITLEMENT_KEY, checkChatEntitlement } from '../src/chat-entitlement.mjs';
 import { MAX_REQUEST_LENGTH, createConnection, parseClientMessage } from '../src/connection.mjs';
 import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } from '../src/correlation.mjs';
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
@@ -713,5 +714,214 @@ describe('a turn that outlives its lease', () => {
     await tabA.connection.onMessage(JSON.stringify({ request: 'a3', session_id: SESSION }));
     assert.deepEqual(latest(table), ['a1', 'b1', 'b2', 'a3']);
     assert.equal(tabA.builds.length, 3);
+  });
+});
+
+describe('the chat entitlement gate (#503)', () => {
+  const ENTITLEMENTS_URL = 'https://api.example.org/grn/me/entitlements';
+
+  function entitlementsResponse(body, status = 200) {
+    return {
+      status,
+      json: async () => {
+        if (body instanceof Error) throw body;
+        return body;
+      }
+    };
+  }
+
+  it('allows a grower whose entitlements include ai.assistant.chat', async () => {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push({ url, init });
+      return entitlementsResponse({ tier: 'pro', entitlementsVersion: 'v1', entitlements: ['core.discovery', CHAT_ENTITLEMENT_KEY], policy: {} });
+    };
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-1' });
+    assert.equal(result.allowed, true);
+    assert.equal(result.tier, 'pro');
+    assert.ok(result.entitlements.includes(CHAT_ENTITLEMENT_KEY));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, ENTITLEMENTS_URL);
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer grower-token');
+    // The token never appears in the result.
+    assert.ok(!JSON.stringify(result).includes('grower-token'));
+  });
+
+  it('locks a grower whose tier lacks the key, with the feature_locked shape', async () => {
+    for (const tier of ['free', 'supporter']) {
+      const fetchImpl = async () => entitlementsResponse({ tier, entitlementsVersion: 'v1', entitlements: ['core.discovery'], policy: {} });
+      const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-2' });
+      assert.equal(result.allowed, false);
+      assert.deepEqual(result.error, {
+        type: 'error',
+        error: 'feature_locked',
+        entitlement_key: CHAT_ENTITLEMENT_KEY,
+        required_tier: 'pro',
+        upgrade_hint_key: 'upgrade.pro',
+        retryable: false,
+        correlation_id: 'turn-2'
+      });
+    }
+  });
+
+  it('omits correlation_id when none is provided', async () => {
+    const fetchImpl = async () => entitlementsResponse({ tier: 'free', entitlementsVersion: 'v1', entitlements: [], policy: {} });
+    const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token' });
+    assert.equal(result.allowed, false);
+    assert.equal(result.error.error, 'feature_locked');
+    assert.ok(!('correlation_id' in result.error));
+  });
+
+  it('fails closed, retryable, when the lookup itself fails', async () => {
+    const cases = [
+      ['network throw', async () => { throw new Error('socket hang up'); }],
+      ['non-2xx', async () => entitlementsResponse({}, 500)],
+      ['non-2xx 403', async () => entitlementsResponse({}, 403)],
+      ['malformed JSON', async () => entitlementsResponse(new Error('Unexpected token'))],
+      ['missing entitlements', async () => entitlementsResponse({ tier: 'pro', policy: {} })],
+      ['non-array entitlements', async () => entitlementsResponse({ tier: 'pro', entitlements: 'ai.assistant.chat' })],
+      ['null body', async () => entitlementsResponse(null)]
+    ];
+    for (const [name, fetchImpl] of cases) {
+      const result = await checkChatEntitlement({ fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: 'grower-token', correlationId: 'turn-3' });
+      assert.equal(result.allowed, false, name);
+      assert.equal(result.error.error, 'entitlement_lookup_failed', name);
+      assert.equal(result.error.retryable, true, name);
+      assert.equal(result.error.entitlement_key, CHAT_ENTITLEMENT_KEY, name);
+      assert.equal(result.error.required_tier, 'pro', name);
+      assert.equal(result.error.upgrade_hint_key, 'upgrade.pro', name);
+      assert.equal(result.error.correlation_id, 'turn-3', name);
+    }
+  });
+
+  it('refuses without calling fetch when the token or URL is missing', async () => {
+    let called = 0;
+    const fetchImpl = async () => { called += 1; return entitlementsResponse({ tier: 'pro', entitlements: [CHAT_ENTITLEMENT_KEY] }); };
+    for (const args of [
+      { fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: undefined },
+      { fetchImpl, entitlementsUrl: ENTITLEMENTS_URL, token: '' },
+      { fetchImpl, entitlementsUrl: undefined, token: 'grower-token' },
+      { fetchImpl, entitlementsUrl: '', token: 'grower-token' }
+    ]) {
+      const result = await checkChatEntitlement(args);
+      assert.equal(result.allowed, false);
+      assert.equal(result.error.error, 'entitlement_lookup_failed');
+      assert.equal(result.error.retryable, true);
+    }
+    assert.equal(called, 0);
+  });
+
+  it('a refused turn never opens a session, builds an agent or calls a model', async () => {
+    const table = fakeTable();
+    const sent = [];
+    const calls = { open: 0, build: 0, turns: 0 };
+    const connection = createConnection({
+      userId: GROWER,
+      send: (out) => sent.push(out),
+      log: quiet,
+      deps: {
+        checkEntitlement: async () => ({
+          allowed: false,
+          error: {
+            type: 'error',
+            error: 'feature_locked',
+            entitlement_key: CHAT_ENTITLEMENT_KEY,
+            required_tier: 'pro',
+            upgrade_hint_key: 'upgrade.pro',
+            retryable: false,
+            correlation_id: 'turn-lock'
+          }
+        }),
+        openSession: async () => { calls.open += 1; return openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV }); },
+        buildAgent: async () => { calls.build += 1; return { agent: {}, mcpClients: [] }; },
+        handleUserMessage: async () => { calls.turns += 1; },
+        closeMcpClients: async () => {},
+        acquireTurn: async () => 1,
+        renewTurn: async () => true,
+        releaseTurn: async () => true,
+        newHolderId: () => 'holder-lock'
+      }
+    });
+    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden', correlation_id: 'turn-lock' }));
+    assert.equal(calls.open, 0);
+    assert.equal(calls.build, 0);
+    assert.equal(calls.turns, 0);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].type, 'error');
+    assert.equal(sent[0].error, 'feature_locked');
+    assert.equal(sent[0].entitlement_key, CHAT_ENTITLEMENT_KEY);
+    assert.equal(sent[0].required_tier, 'pro');
+    assert.equal(sent[0].upgrade_hint_key, 'upgrade.pro');
+    assert.equal(sent[0].correlation_id, 'turn-lock');
+  });
+
+  it('a lookup failure refuses the turn with the retryable error, start and resume alike', async () => {
+    const table = fakeTable();
+    // Start a session first so a resume is possible.
+    await openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, planId: 'first-garden', env: ENV });
+    const sent = [];
+    const calls = { open: 0, build: 0, turns: 0 };
+    const connection = createConnection({
+      userId: GROWER,
+      send: (out) => sent.push(out),
+      log: quiet,
+      deps: {
+        checkEntitlement: async () => ({
+          allowed: false,
+          error: {
+            type: 'error',
+            error: 'entitlement_lookup_failed',
+            entitlement_key: CHAT_ENTITLEMENT_KEY,
+            required_tier: 'pro',
+            upgrade_hint_key: 'upgrade.pro',
+            retryable: true
+          }
+        }),
+        openSession: async () => { calls.open += 1; return openGuidedSession({ store: table.store, clientSessionId: SESSION, userId: GROWER, env: ENV }); },
+        buildAgent: async () => { calls.build += 1; return { agent: {}, mcpClients: [] }; },
+        handleUserMessage: async () => { calls.turns += 1; },
+        closeMcpClients: async () => {},
+        acquireTurn: async () => 1,
+        renewTurn: async () => true,
+        releaseTurn: async () => true,
+        newHolderId: () => 'holder-lookup'
+      }
+    });
+    // Resume (no plan_id) and start (plan_id) are both gated.
+    await connection.onMessage(JSON.stringify({ request: 'resume', session_id: SESSION, correlation_id: 'turn-r1' }));
+    await connection.onMessage(JSON.stringify({ request: 'start', session_id: SESSION, plan_id: 'first-garden', correlation_id: 'turn-r2' }));
+    assert.equal(calls.open, 0);
+    assert.equal(calls.build, 0);
+    assert.equal(calls.turns, 0);
+    assert.equal(sent.length, 2);
+    assert.ok(sent.every((m) => m.error === 'entitlement_lookup_failed' && m.retryable === true));
+  });
+
+  it('an allowed grower runs turns normally', async () => {
+    const table = fakeTable();
+    const sent = [];
+    const calls = { open: 0, build: 0, turns: 0 };
+    const connection = createConnection({
+      userId: GROWER,
+      send: (out) => sent.push(out),
+      log: quiet,
+      deps: {
+        checkEntitlement: async () => ({ allowed: true, tier: 'pro', entitlements: [CHAT_ENTITLEMENT_KEY] }),
+        openSession: async (args) => { calls.open += 1; return openGuidedSession({ store: table.store, ...args, userId: GROWER, env: ENV }); },
+        buildAgent: async () => { calls.build += 1; return { agent: {}, mcpClients: [] }; },
+        handleUserMessage: async (_agent, options) => { calls.turns += 1; options.send({ type: 'complete', session_id: options.sessionId }); },
+        closeMcpClients: async () => {},
+        acquireTurn: (...args) => table.store.acquireTurn(...args),
+        renewTurn: (...args) => table.store.renewTurn(...args),
+        releaseTurn: (...args) => table.store.releaseTurn(...args),
+        newHolderId: () => 'holder-ok'
+      }
+    });
+    await connection.onMessage(JSON.stringify({ request: 'hi', session_id: SESSION, plan_id: 'first-garden' }));
+    assert.equal(calls.open, 1);
+    assert.equal(calls.build, 1);
+    assert.equal(calls.turns, 1);
+    assert.deepEqual(sent, [{ type: 'complete', session_id: SESSION }]);
   });
 });

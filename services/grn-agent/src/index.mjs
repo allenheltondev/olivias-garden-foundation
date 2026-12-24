@@ -24,6 +24,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { z } from 'zod';
 import { agentBuilder } from './agent.mjs';
+import { checkChatEntitlement } from './chat-entitlement.mjs';
 import { fencedSnapshotStorage } from './fenced-storage.mjs';
 import { createConnection } from './connection.mjs';
 import { bearerToken, verifiedUserId } from './identity.mjs';
@@ -36,6 +37,9 @@ if (!tableName) throw new Error('TABLE_NAME is not set');
 
 const allowedHosts = parseAllowedHosts(env.MCP_ALLOWED_HOSTS);
 const memoryId = env.AGENT_MEMORY_ID;
+// grn-api base URL (e.g. https://api.<domain>/grn), for the Pro gate's
+// GET /me/entitlements lookup (#503).
+const grnApiUrl = env.GRN_API_URL;
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const store = sessionStore({
@@ -104,6 +108,15 @@ const app = new BedrockAgentCoreApp({
       send,
       log,
       deps: {
+        // The Pro gate (#503): ask grn-api who the grower is, with the
+        // grower's own token, before any session opens or agent is built.
+        checkEntitlement: ({ correlationId }) =>
+          checkChatEntitlement({
+            fetchImpl: fetch,
+            entitlementsUrl: grnApiUrl ? `${grnApiUrl.replace(/\/+$/, '')}/me/entitlements` : undefined,
+            token: connectionToken,
+            correlationId
+          }),
         openSession: ({ clientSessionId, planId }) => openGuidedSession({ store, clientSessionId, userId, planId, env }),
         buildAgent: (args) => buildAgent({ ...args, connectionToken, connectionCorrelationId }),
         handleUserMessage,

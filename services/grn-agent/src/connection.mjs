@@ -72,6 +72,10 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkEntitlement({ correlationId }) → { allowed: true } | { allowed: false, error },
+ *     the Pro gate on the chat (#503). Consulted before openSession on every
+ *     turn; on refusal its error object is sent on the socket as-is and no
+ *     session is opened, no agent built, no history loaded, no model called.
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -110,6 +114,16 @@ export function createConnection({ userId, send, log, deps }) {
   }
 
   async function runTurn(message) {
+    // The Pro gate first (#503): a grower without ai.assistant.chat, or whose
+    // entitlement lookup fails, never reaches a session, an agent or a model.
+    if (deps.checkEntitlement) {
+      const gate = await deps.checkEntitlement({ correlationId: message.correlationId });
+      if (!gate.allowed) {
+        log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: gate.error?.error }, 'Chat turn refused by the entitlement gate');
+        send(gate.error);
+        return;
+      }
+    }
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();
