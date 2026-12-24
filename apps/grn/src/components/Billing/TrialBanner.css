@@ -1,0 +1,30 @@
+/* Trial countdown on Today. Quiet by default; the warning modifier borrows
+   the same amber tones as .grn-today-notice--warning so the two read as one
+   system. */
+.grn-trial-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--color-primary-200);
+  border-radius: var(--og-radius-base);
+  background: var(--color-primary-50);
+  color: var(--color-neutral-700);
+  font-size: 0.9rem;
+}
+
+.grn-trial-banner--warning {
+  border-color: rgba(168, 104, 31, 0.35);
+  background: rgba(244, 197, 112, 0.16);
+}
+
+.grn-trial-banner__copy {
+  margin: 0;
+}
+
+.grn-trial-banner__link {
+  color: var(--color-primary-700);
+  font-weight: 600;
+}

@@ -302,4 +302,36 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Finding your next steps…')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /top actions today/i })).not.toBeInTheDocument();
   });
+
+  it('shows the trial countdown banner for a trialing user', async () => {
+    const proExpiresAt = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt },
+    });
+
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent(/days left in your Pro trial/);
+    expect(screen.getByRole('link', { name: 'Manage subscription' })).toHaveAttribute(
+      'href',
+      '/settings#membership'
+    );
+  });
+
+  it('warns when the trial is inside its last 3 days', async () => {
+    const proExpiresAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    renderPage({
+      ...profile,
+      subscription: { tier: 'pro', subscriptionStatus: 'trialing', proExpiresAt },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/trial ends soon/i);
+  });
+
+  it('shows no trial banner for a non-trialing user', async () => {
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Manage subscription' })).not.toBeInTheDocument();
+  });
 });

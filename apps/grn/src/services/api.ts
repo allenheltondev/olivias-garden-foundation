@@ -1308,6 +1308,12 @@ export interface CreateCheckoutSessionResponse {
   checkoutSessionId: string;
 }
 
+export interface CancelSubscriptionResponse {
+  status: 'cancel_scheduled';
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+}
+
 export type ReminderType = 'watering' | 'harvest' | 'fertilizer' | 'checkin' | 'custom';
 
 export interface ReminderItem {
@@ -1378,6 +1384,17 @@ export async function createCheckoutSession(
   return apiFetch<CreateCheckoutSessionResponse>('/billing/checkout-session', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Schedule the caller's Stripe subscription to cancel at period end.
+ * Idempotent: repeating the call returns the same scheduled result.
+ * Throws ApiError with statusCode 409 when there is no active subscription.
+ */
+export async function cancelSubscription(): Promise<CancelSubscriptionResponse> {
+  return apiFetch<CancelSubscriptionResponse>('/billing/cancel-subscription', {
+    method: 'POST',
   });
 }
 

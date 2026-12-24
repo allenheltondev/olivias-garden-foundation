@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { UserProfile } from '../types/user';
 import { SettingsPage } from './SettingsPage';
@@ -11,6 +11,7 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 
 vi.mock('../services/api', () => ({
   updateMe: vi.fn(),
+  cancelSubscription: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
 }));
@@ -74,6 +75,29 @@ describe('SettingsPage', () => {
     expect(screen.getByText(/growing location has not been set up yet/i)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Edit location and sharing' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers cancel in the membership card for a paid tier', () => {
+    const { container } = renderSettings(user);
+
+    expect(
+      within(container.querySelector('#membership') as HTMLElement).getByRole('button', {
+        name: 'Cancel subscription',
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('hides the cancel offer in the membership card for a free tier', () => {
+    const { container } = renderSettings({
+      ...user,
+      subscription: { tier: 'free', subscriptionStatus: 'none' },
+    });
+
+    const membership = container.querySelector('#membership') as HTMLElement;
+    expect(membership).toHaveTextContent('Free');
+    expect(
+      within(membership).queryByRole('button', { name: 'Cancel subscription' })
     ).not.toBeInTheDocument();
   });
 });
