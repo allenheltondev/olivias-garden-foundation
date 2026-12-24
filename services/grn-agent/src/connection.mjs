@@ -72,6 +72,7 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkChatEntitlement({ correlationId }) → { allowed, error? } (never throws; refusal is sent as-is),
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -110,6 +111,28 @@ export function createConnection({ userId, send, log, deps }) {
   }
 
   async function runTurn(message) {
+    // Pro gate first, on every turn (start and resume): a refused grower gets
+    // no session, agent, history or model call. Any failure refuses.
+    let gate;
+    try {
+      gate = await deps.checkChatEntitlement({ correlationId: message.correlationId });
+    } catch {
+      gate = null;
+    }
+    if (!gate?.allowed) {
+      const error = gate?.error ?? {
+        type: 'error',
+        error: 'entitlement_lookup_failed',
+        entitlement_key: 'ai.assistant.chat',
+        required_tier: 'pro',
+        upgrade_hint_key: 'upgrade.pro',
+        retryable: true,
+        correlation_id: message.correlationId
+      };
+      log.warn({ correlationId: message.correlationId, userId, code: error.error }, 'Chat refused by entitlement gate');
+      send(error);
+      return;
+    }
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();

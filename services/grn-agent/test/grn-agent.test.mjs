@@ -361,6 +361,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkChatEntitlement: async () => ({ allowed: true }),
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +417,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: async () => ({ allowed: true }),
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -585,6 +587,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+        checkChatEntitlement: async () => ({ allowed: true }),
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +658,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: async () => ({ allowed: true }),
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);

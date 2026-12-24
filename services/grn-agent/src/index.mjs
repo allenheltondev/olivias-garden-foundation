@@ -27,6 +27,7 @@ import { agentBuilder } from './agent.mjs';
 import { fencedSnapshotStorage } from './fenced-storage.mjs';
 import { createConnection } from './connection.mjs';
 import { bearerToken, verifiedUserId } from './identity.mjs';
+import { checkChatEntitlement } from './chat-entitlement.mjs';
 import { closeMcpClients, parseAllowedHosts } from './mcp.mjs';
 import { openGuidedSession, sessionStore } from './sessions.mjs';
 
@@ -35,6 +36,7 @@ const tableName = env.TABLE_NAME;
 if (!tableName) throw new Error('TABLE_NAME is not set');
 
 const allowedHosts = parseAllowedHosts(env.MCP_ALLOWED_HOSTS);
+const entitlementsUrl = env.GRN_API_URL ? `${env.GRN_API_URL.replace(/\/+$/, '')}/me/entitlements` : undefined;
 const memoryId = env.AGENT_MEMORY_ID;
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
@@ -104,6 +106,8 @@ const app = new BedrockAgentCoreApp({
       send,
       log,
       deps: {
+        checkChatEntitlement: ({ correlationId }) =>
+          checkChatEntitlement({ fetchImpl: fetch, entitlementsUrl, token: connectionToken, correlationId }),
         openSession: ({ clientSessionId, planId }) => openGuidedSession({ store, clientSessionId, userId, planId, env }),
         buildAgent: (args) => buildAgent({ ...args, connectionToken, connectionCorrelationId }),
         handleUserMessage,
