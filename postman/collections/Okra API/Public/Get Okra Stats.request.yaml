@@ -22,3 +22,13 @@ scripts:
           pm.expect(body).to.have.property("contributor_count").that.is.a("number");
           pm.expect(body).to.have.property("seed_packets_sent").that.is.a("number");
       });
+
+      pm.test("by_region is a country-level aggregate with no location detail", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("by_region").that.is.an("array");
+          body.by_region.forEach(function (row) {
+              pm.expect(Object.keys(row).sort()).to.eql(["count", "country", "region"]);
+              pm.expect(row.region).to.be.a("string").that.is.not.empty;
+              pm.expect(row.count).to.be.a("number").that.is.above(0);
+          });
+      });

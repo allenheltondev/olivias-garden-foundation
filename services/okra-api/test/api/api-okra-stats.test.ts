@@ -88,6 +88,31 @@ afterEach(() => {
 // GET /okra/stats — Correct aggregates with mixed data (Requirement 3.1, 3.2, 3.3)
 // ═══════════════════════════════════════════════════════════════════════════
 
+describe('GET /okra/stats — by_region', () => {
+  it('adds a country-level by_region aggregate without changing existing fields', async () => {
+    queryResponses = {
+      'COUNT(*)': { rows: [{ total_pins: 5, country_count: 2, contributor_count: 4 }], rowCount: 1 },
+      'COUNT(id)': {
+        rows: [
+          { region: 'United States', country: 'United States', count: 4, display_lat: 1 },
+          { region: 'Canada', country: 'Canada', count: 1 },
+        ],
+        rowCount: 2,
+      },
+    };
+
+    const { statusCode, body } = parseRes(await handler(makeRestApiEvent('/okra/stats')));
+
+    expect(statusCode).toBe(200);
+    expect(body.total_pins).toBe(5);
+    expect(body.seed_packets_sent).toBe(12);
+    expect(body.by_region).toEqual([
+      { region: 'United States', country: 'United States', count: 4 },
+      { region: 'Canada', country: 'Canada', count: 1 },
+    ]);
+  });
+});
+
 describe('GET /okra/stats — correct aggregates with mixed data', () => {
   it('returns correct total_pins, country_count, and contributor_count', async () => {
     queryResponses = {
@@ -106,6 +131,7 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [],
     });
   });
 });
