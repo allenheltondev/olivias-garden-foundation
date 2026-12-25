@@ -61,6 +61,10 @@ pub async fn get_entitlements_snapshot(
     user_id: Uuid,
 ) -> Result<EntitlementsResponse, lambda_http::Error> {
     let tier = load_user_tier(client, user_id).await?;
+    snapshot_for_tier(tier)
+}
+
+fn snapshot_for_tier(tier: String) -> Result<EntitlementsResponse, lambda_http::Error> {
     let config = load_entitlements_config()?;
     let resolved_tier = if config.tiers.contains_key(&tier) {
         tier
@@ -94,6 +98,13 @@ pub async fn require_entitlement(
             entitlement_key: entitlement_key.to_string(),
         })?;
 
+    authorize(&snapshot, entitlement_key)
+}
+
+fn authorize(
+    snapshot: &EntitlementsResponse,
+    entitlement_key: &str,
+) -> Result<(), FeatureLockedError> {
     if snapshot
         .entitlements
         .iter()
@@ -105,6 +116,16 @@ pub async fn require_entitlement(
             entitlement_key: entitlement_key.to_string(),
         })
     }
+}
+
+/// The decision `require_entitlement` reaches for a user stored with `tier`,
+/// so handler gate tests can run without a database.
+#[cfg(test)]
+pub fn authorize_tier(tier: &str, entitlement_key: &str) -> Result<(), FeatureLockedError> {
+    let snapshot = snapshot_for_tier(tier.to_string()).map_err(|_| FeatureLockedError {
+        entitlement_key: entitlement_key.to_string(),
+    })?;
+    authorize(&snapshot, entitlement_key)
 }
 
 #[cfg(test)]
@@ -315,5 +336,47 @@ mod tests {
                 "pro tier must be granted LLM-backed entitlement {key}",
             );
         }
+    }
+
+    const PRO_ENTITLEMENTS: &[&str] = &[
+        "ai.copilot.weekly_grow_plan",
+        "ai.copilot.garden_review",
+        "ai.feed_insights.read",
+        "agent.tasks.automation",
+        "pro.analytics.read",
+    ];
+
+    #[test]
+    fn supporter_tier_has_free_but_no_pro_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        let core = tier_has_entitlement(config, "supporter", "core.discovery");
+        assert!(core.unwrap_or(false));
+
+        for key in PRO_ENTITLEMENTS {
+            let lookup = tier_has_entitlement(config, "supporter", key);
+            assert!(lookup.is_ok(), "entitlement lookup failed for {key}");
+            assert!(!lookup.unwrap_or(true), "supporter must not hold {key}");
+        }
+    }
+
+    #[test]
+    fn pro_gates_admit_only_pro_users() {
+        for key in PRO_ENTITLEMENTS {
+            assert!(authorize_tier("free", key).is_err(), "{key}");
+            assert!(authorize_tier("supporter", key).is_err(), "{key}");
+            assert!(authorize_tier("pro", key).is_ok(), "{key}");
+        }
+    }
+
+    #[test]
+    fn supporter_snapshot_keeps_its_tier_and_unknown_tiers_fall_back_to_free() {
+        let supporter = snapshot_for_tier("supporter".to_string());
+        assert!(supporter.is_ok_and(|found| found.tier == "supporter"));
+
+        let unknown = snapshot_for_tier("platinum".to_string());
+        assert!(unknown.is_ok_and(|found| found.tier == "free"));
     }
 }

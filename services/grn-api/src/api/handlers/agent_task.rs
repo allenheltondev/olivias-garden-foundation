@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use tokio_postgres::Row;
 use uuid::Uuid;
 
+const ENTITLEMENT_KEY: &str = "agent.tasks.automation";
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateAgentTaskRequest {
@@ -78,10 +80,6 @@ pub async fn create_agent_task(
 ) -> Result<Response<Body>, lambda_http::Error> {
     let user_id = extract_user_id(request)?;
     let payload: CreateAgentTaskRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if payload.name.trim().is_empty() || payload.instruction.trim().is_empty() {
         return error_response(400, "name and instruction are required");
@@ -89,6 +87,11 @@ pub async fn create_agent_task(
 
     if payload.schedule_cron.split_whitespace().count() < 5 {
         return error_response(400, "scheduleCron must look like a cron expression");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -127,13 +130,14 @@ pub async fn update_agent_task_status(
     let task_uuid = Uuid::parse_str(task_id)
         .map_err(|_| lambda_http::Error::from("taskId must be a valid UUID"))?;
     let payload: UpdateAgentTaskStatusRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if !matches!(payload.status.as_str(), "active" | "paused") {
         return error_response(400, "status must be active or paused");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -182,7 +186,7 @@ async fn require_premium_automation(
     client: &tokio_postgres::Client,
     user_id: Uuid,
 ) -> Result<(), entitlements::FeatureLockedError> {
-    entitlements::require_entitlement(client, user_id, "agent.tasks.automation").await
+    entitlements::require_entitlement(client, user_id, ENTITLEMENT_KEY).await
 }
 
 fn extract_user_id(request: &Request) -> Result<Uuid, lambda_http::Error> {
@@ -224,4 +228,21 @@ fn error_response(status: u16, message: &str) -> Result<Response<Body>, lambda_h
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_task_gate_admits_only_pro() {
+        assert_eq!(ENTITLEMENT_KEY, "agent.tasks.automation");
+        for tier in ["free", "supporter"] {
+            let denied_key = entitlements::authorize_tier(tier, ENTITLEMENT_KEY)
+                .err()
+                .map(|locked| locked.entitlement_key);
+            assert_eq!(denied_key.as_deref(), Some(ENTITLEMENT_KEY), "{tier}");
+        }
+        assert!(entitlements::authorize_tier("pro", ENTITLEMENT_KEY).is_ok());
+    }
 }

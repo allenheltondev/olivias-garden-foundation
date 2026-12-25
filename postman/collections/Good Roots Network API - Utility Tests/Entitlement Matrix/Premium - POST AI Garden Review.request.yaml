@@ -1,0 +1,23 @@
+$kind: http-request
+name: 'Premium - POST /almanac/garden-review → 200'
+description: |-
+  Verifies that a pro-tier token receives 200
+  when calling the AI garden review endpoint.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 6200
+headers:
+  - key: Authorization
+    value: 'Bearer {{premiumAuthToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });

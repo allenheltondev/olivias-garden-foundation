@@ -627,6 +627,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ai_summary_gate_admits_only_pro_while_feed_stays_free() {
+        let summary = "ai.feed_insights.read";
+        let free_feed = "core.derived_feed.read";
+        for tier in ["free", "supporter"] {
+            let denied_key = entitlements::authorize_tier(tier, summary)
+                .err()
+                .map(|locked| locked.entitlement_key);
+            assert_eq!(denied_key.as_deref(), Some(summary), "{tier}");
+            assert!(entitlements::authorize_tier(tier, free_feed).is_ok());
+        }
+        assert!(entitlements::authorize_tier("pro", summary).is_ok());
+    }
+
+    #[test]
     fn parse_derived_feed_query_defaults() {
         let parsed = parse_derived_feed_query(Some("geoKey=9q8yyk8")).unwrap();
         assert_eq!(parsed.geo_key, "9q8yyk8");

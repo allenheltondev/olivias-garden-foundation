@@ -1,7 +1,7 @@
 $kind: http-request
-name: 'Premium - GET /analytics/premium/kpis → non-403'
+name: 'Premium - GET /analytics/premium/kpis → 200'
 description: |-
-  Verifies that a pro-tier token is NOT rejected with 403
+  Verifies that a pro-tier token receives 200
   when calling the pro analytics KPIs endpoint.
 method: GET
 url: '{{baseUrl}}/analytics/pro/kpis'
@@ -13,6 +13,6 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status code is not 403", function () {
-          pm.expect(pm.response.code).to.not.equal(403);
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
       });

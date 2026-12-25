@@ -9,6 +9,7 @@ use tokio_postgres::Row;
 use uuid::Uuid;
 
 const DEFAULT_WINDOW_DAYS: i32 = 7;
+const ENTITLEMENT_KEY: &str = "ai.copilot.weekly_grow_plan";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,20 +58,10 @@ pub async fn generate_weekly_plan(
     }
     let geo_prefix = geo_key[..4].to_string();
 
-    if !has_weekly_plan_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: "ai.copilot.weekly_grow_plan".to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "ai.copilot.weekly_grow_plan").await
+        entitlements::require_entitlement(&client, user_id, ENTITLEMENT_KEY).await
     {
         return json_response(403, &feature_locked.to_response());
     }
@@ -99,13 +90,8 @@ pub async fn generate_weekly_plan(
     let model_id = model_cfg.model_id.clone();
     let model_version = format!("{}-{}", model_cfg.response_mode, model_cfg.schema_version);
 
-    let guardrails = ai_guardrails::enforce_and_record(
-        &client,
-        user_id,
-        "ai.copilot.weekly_grow_plan",
-        &model_id,
-    )
-    .await?;
+    let guardrails =
+        ai_guardrails::enforce_and_record(&client, user_id, ENTITLEMENT_KEY, &model_id).await?;
 
     if !guardrails.allowed {
         return error_response(
@@ -172,10 +158,6 @@ pub async fn generate_weekly_plan(
             json_response(200, &fallback)
         }
     }
-}
-
-fn has_weekly_plan_access(tier: &str) -> bool {
-    matches!(tier, "pro")
 }
 
 fn build_recommendations(rows: &[Row]) -> Vec<WeeklyPlanRecommendation> {
@@ -280,10 +262,14 @@ mod tests {
     }
 
     #[test]
-    fn weekly_plan_access_requires_pro_tier() {
-        assert!(has_weekly_plan_access("pro"));
-        assert!(!has_weekly_plan_access("free"));
-        assert!(!has_weekly_plan_access("supporter"));
-        assert!(!has_weekly_plan_access(""));
+    fn weekly_plan_gate_admits_only_pro() {
+        assert_eq!(ENTITLEMENT_KEY, "ai.copilot.weekly_grow_plan");
+        for tier in ["free", "supporter"] {
+            let denied_key = entitlements::authorize_tier(tier, ENTITLEMENT_KEY)
+                .err()
+                .map(|locked| locked.entitlement_key);
+            assert_eq!(denied_key.as_deref(), Some(ENTITLEMENT_KEY), "{tier}");
+        }
+        assert!(entitlements::authorize_tier("pro", ENTITLEMENT_KEY).is_ok());
     }
 }

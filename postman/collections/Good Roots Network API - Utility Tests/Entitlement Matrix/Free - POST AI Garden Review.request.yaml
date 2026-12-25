@@ -1,0 +1,34 @@
+$kind: http-request
+name: 'Free - POST /almanac/garden-review → 403'
+description: |-
+  Verifies that a free-tier token is rejected with 403 feature_locked
+  when calling the pro AI garden review endpoint.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 1200
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 403", function () {
+          pm.response.to.have.status(403);
+      });
+
+      pm.test("Response contains feature_locked error with correct entitlement fields", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("error", "feature_locked");
+          pm.expect(body).to.have.property("entitlementKey", "ai.copilot.garden_review");
+          pm.expect(body).to.have.property("requiredTier", "pro");
+          pm.expect(body).to.have.property("upgradeHintKey").that.is.a("string");
+      });
