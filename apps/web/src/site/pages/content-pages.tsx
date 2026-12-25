@@ -1,3 +1,4 @@
+import { Showcase } from './Stories';
 import { Button, Card, FormFeedback, GardenIcon, Input, Select, Textarea } from '@olivias/ui';
 import { lazy, Suspense, useState, type FormEvent, type MouseEvent } from 'react';
 import { plannerSignupPath } from '../../auth/redirect';
@@ -200,6 +201,7 @@ export function HomePage({ onNavigate }: { onNavigate: (path: string) => void; }
         </div>
       </Section>
 
+      <Showcase slug="carol" />
       <Testimonials />
 
       <section className="page-section section-newsletter" aria-label="Newsletter signup">
@@ -460,6 +462,7 @@ export function GetInvolvedPage({ onNavigate }: { onNavigate: (path: string) => 
           >
             Get in touch
           </CtaButton>
+          <a href="/stories">Read grower stories</a>
         </div>
       </Section>
     </>
@@ -488,6 +491,7 @@ export function OkraPage({
         onLogin={onLogin}
         onSignup={onSignup}
       />
+      <Showcase slug="louise-marie" />
     </Suspense>
   );
 }
@@ -496,8 +500,8 @@ export function ImpactPage({ onNavigate }: { onNavigate: (path: string) => void;
   return (
     <>
       <PageHero
-        title="What exists now and what is coming next."
-        body="The foundation is already doing real work, and some parts of the public-facing program are still being built."
+        title="Where Olivia's seeds are going"
+        body="Growers tell us where they plan to plant okra and who they hope to share seeds with."
         aside={(
           <div className="page-photo">
             <ResponsiveImage
@@ -511,9 +515,19 @@ export function ImpactPage({ onNavigate }: { onNavigate: (path: string) => void;
 
       <Section
         title="By the numbers."
-        body="A few signals of the work so far. Live numbers come from the Okra Project map; others are tracked by hand and dated."
+        body="These counts cover published stories. Some growers chose to share only their first name."
       >
         <StatsRow />
+      </Section>
+
+      <Showcase />
+
+      <Section title="What your support helps cover">
+        <p className="page-text">
+          Gifts help pay for seed packets, postage and bee signs.
+          You can <a href="/sponsor-seeds">sponsor seed mailings</a> or <a href="/donate">donate to the foundation</a>.
+        </p>
+        <a href="/transparency">See our financial and organizational information</a>
       </Section>
 
       <Section
@@ -532,14 +546,6 @@ export function ImpactPage({ onNavigate }: { onNavigate: (path: string) => void;
           cosmos, day lilies, forget-me-nots, and Colossus marigolds from border to border.
         </p>
       </Section>
-
-      {/*
-        "A story from the garden" section intentionally omitted: it previously
-        rendered an unapproved placeholder family story, which could read as a
-        real impact claim to donors and visitors. Reinstate this section only
-        with a real, approved grower story and photo (ideally sourced from
-        admin-managed content rather than hard-coded copy).
-      */}
 
       <Section
         title="Where we're going."

@@ -1,3 +1,5 @@
+import { stories } from './site/stories.mjs';
+import { StoriesPage, StoryPage } from './site/pages/Stories';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import {
@@ -402,6 +404,10 @@ function App() {
               />
             }
           />
+          <Route path="/stories" element={<StoriesPage />} />
+          {stories.map(story => (
+            <Route key={story.slug} path={'/stories/' + story.slug} element={<StoryPage story={story} />} />
+          ))}
           <Route path="/impact" element={<ImpactPage onNavigate={navigate} />} />
           <Route
             path="/donate"

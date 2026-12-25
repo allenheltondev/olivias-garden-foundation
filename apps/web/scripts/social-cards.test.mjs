@@ -1,3 +1,4 @@
+import { storyRoutes } from '../src/site/stories.mjs';
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
@@ -15,6 +16,7 @@ const source = await readFile(new URL('../src/site/routes.ts', import.meta.url),
 const okraGuideImport = "import { okraGuideRoutes } from './okra-guides';";
 assert.ok(source.includes(okraGuideImport), 'routes.ts okra guide import changed; update this harness');
 const clientModule = stripTypeScriptTypes(source
+  .replace("import { storyRoutes } from './stories.mjs';", `const storyRoutes = ${JSON.stringify(storyRoutes)};`)
   .replaceAll('import.meta.env', '({})')
   .replace(okraGuideImport, `const okraGuideRoutes = ${JSON.stringify(loadOkraGuides().map(guideRouteMeta))};`));
 const { routes, socialShareImage } = await import(`data:text/javascript;base64,${Buffer.from(clientModule).toString('base64')}`);

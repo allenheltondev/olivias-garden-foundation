@@ -1,3 +1,4 @@
+import { Showcase } from './Stories';
 import { useEffect, useRef, useState } from 'react';
 import type { StripeEmbeddedCheckout } from '@stripe/stripe-js';
 import { Button, FormFeedback } from '@olivias/ui';
@@ -739,6 +740,7 @@ export function DonatePage({
           Donations are tax-deductible to the extent permitted by law.
         </p>
       </section>
+      <Showcase slug="amanda" />
     </>
   );
 }

@@ -9,6 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { storyRoutes } from '../src/site/stories.mjs';
 import { guideRouteMeta } from '../src/site/okra-guides/guide-core.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
 import { seoRoutes } from './seo-data.mjs';
@@ -66,6 +67,7 @@ function diffSets(expected, actual) {
 async function main() {
   const content = await readFile(routesTsPath, 'utf8');
   const tsRoutes = parseRoutesTs(content);
+  if (content.includes("...storyRoutes")) tsRoutes.push(...storyRoutes);
 
   // Okra guide routes are spread into routes.ts from the guide registry
   // (virtual:okra-guides, built from the same JSON loader), so they can't be
