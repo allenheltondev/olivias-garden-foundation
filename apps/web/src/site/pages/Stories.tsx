@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CtaButton, PageHero, Section } from '../chrome';
 import { stories, type Story } from '../stories.mjs';
@@ -33,7 +34,7 @@ function StoryCard({ story, query = '' }: { story: Story; query?: string }) {
   const icon = icons[stories.indexOf(story) % icons.length];
   return (
     <article className="grower-card">
-      {story.photo ? <img src={story.photo.src} alt={story.photo.alt} /> :
+      {story.photo ? <img className="grower-cover" loading="lazy" src={story.photo.src} alt={story.photo.alt} /> :
         <img className="grower-seedling" src={`/images/icons/${icon}.webp`} alt="" />}
       <h3>{story.headline}</h3>
       <p>{story.excerpt}</p>
@@ -77,6 +78,7 @@ export function StoriesPage() {
         body="Growers shared these stories with permission."
         aside={lead && filter === 'All' && (
           <figure className="grower-quote">
+            {lead.photo && <img src={lead.photo.src} alt={lead.photo.alt} />}
             <blockquote>“{lead.pullQuote}”</blockquote>
             <figcaption>
               {byline(lead)} · <a href={'/stories/' + lead.slug}>Read {lead.displayName}’s story</a>
@@ -106,21 +108,42 @@ export function StoriesPage() {
   );
 }
 
+function StoryGallery({ story }: { story: Story }) {
+  const [selected, setSelected] = useState(0);
+  if (!story.photo) return null;
+  const photos = [story.photo, ...(story.gallery ?? [])];
+  const photo = photos[selected];
+  return (
+    <div className="grower-gallery">
+      <figure aria-live="polite" aria-atomic="true">
+        <img src={photo.src} alt={photo.alt} />
+        <figcaption>{[photo.caption, photo.credit].filter(Boolean).join(' · ')}</figcaption>
+      </figure>
+      {photos.length > 1 && (
+        <div role="group" aria-label="Choose a garden photo">
+          {photos.map((image, index) => (
+            <button key={image.src} type="button" aria-pressed={selected === index}
+              aria-label={`Photo ${index + 1} of ${photos.length}: ${image.alt}`}
+              onClick={() => setSelected(index)}>
+              <img loading="lazy" src={image.src} alt="" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StoryPage({ story }: { story: Story }) {
   const { matches, query, filter } = useStoryFilter();
   const next = matches[(matches.indexOf(story) + 1) % matches.length];
-  const { photo, publishedDate } = story;
+  const { publishedDate } = story;
   return (
     <>
       <PageHero title={story.headline} body={byline(story)} />
       <article className="grower-body">
         {publishedDate && <time dateTime={publishedDate}>{dateFormat.format(new Date(publishedDate))}</time>} · {story.themes.join(' · ')}
-        {photo && (
-          <figure>
-            <img src={photo.src} alt={photo.alt} />
-            <figcaption>{[photo.caption, photo.credit].filter(Boolean).join(' · ')}</figcaption>
-          </figure>
-        )}
+        <StoryGallery key={story.slug} story={story} />
         {story.body.map(p => <p key={p}>{p}</p>)}
         <nav className="grower-actions grower-nav" aria-label="More grower stories">
           <a href={'/stories' + query}>← {filter === 'All' ? 'All stories' : filter + ' stories'}</a>

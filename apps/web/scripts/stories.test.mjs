@@ -29,3 +29,15 @@ test('prerender the index and each published article with exact paragraphs', () 
     assert.ok(index.itemListElement.some(item => item.url === article.url));
   }
 });
+
+test('each gallery image needs separate approval and alt text', () => {
+  const photo = { src: '/primary.jpg', alt: 'Okra seedlings', approvedDate: '2026-12-25' };
+  const second = { ...photo, src: '/flower.jpg', alt: 'An okra flower' };
+  const entry = { ...stories[0], photo, gallery: [second] };
+  assert.deepEqual(publishedStories([entry]), [entry]);
+  assert.throws(() => publishedStories([{ ...entry, photo: undefined }]), /primary/);
+  assert.throws(() => publishedStories([{ ...entry, photo: { ...photo, approvedDate: '' } }]), /approval/);
+  for (const field of ['approvedDate', 'src', 'alt']) {
+    assert.throws(() => publishedStories([{ ...entry, gallery: [{ ...second, [field]: ' ' }] }]));
+  }
+});

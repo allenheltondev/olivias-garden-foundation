@@ -7,3 +7,9 @@ Ask the grower to approve the exact headline, paragraphs, public name, optional 
 Set publishedDate to the release date and status to published to include the story in pages and discovery files. Check the deployed page and email the grower its live link. On withdrawal promptly remove the record, any associated images and featured references, redeploy, invalidate cached copies and verify removal.
 
 Maintain verified program totals in the admin impact metrics table. Include the reporting date in each caption. Keep mailed packets separate from prepared packets and requests.
+
+## Approved photographs
+
+Confirm publication permission for each image, including card crops and social previews. Remove embedded location and personal metadata before adding optimized files under `apps/web/public/images/stories/`. Never commit original attachments or upload links.
+
+Set `photo` to the primary image object and optionally list additional images in `gallery` in display order. Each object needs a site-relative `src`, descriptive `alt` and its own `approvedDate` (YYYY-MM-DD). Include approved `caption` and `credit` when available. Check the primary image in the cropped card and featured quote as well as the full story. Remove withdrawn images from both the data and public assets.

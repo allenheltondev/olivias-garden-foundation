@@ -1,4 +1,12 @@
 import type { AppRoute } from './routes';
+interface StoryPhoto {
+  src: string;
+  alt: string;
+  caption?: string;
+  credit?: string;
+  approvedDate: string;
+}
+
 export interface Story {
   slug: string;
   headline: string;
@@ -8,7 +16,8 @@ export interface Story {
   excerpt: string;
   body: string[];
   pullQuote?: string;
-  photo?: { src: string; alt: string; caption?: string; credit?: string };
+  photo?: StoryPhoto;
+  gallery?: StoryPhoto[];
   featured: boolean;
   status: 'approved' | 'published';
   approvedDate: string;

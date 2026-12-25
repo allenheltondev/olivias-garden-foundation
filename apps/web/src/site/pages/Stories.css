@@ -10,7 +10,9 @@
   flex-direction: column;
   align-items: flex-start;
   gap: .8rem;
-  padding: clamp(1rem, 3vw, 2rem);
+  --card-padding: clamp(1rem, 3vw, 2rem);
+  padding: var(--card-padding);
+  overflow: hidden;
   border-radius: 1.25rem;
   background: #fffaf1;
   border: 1px solid #dedfcc;
@@ -80,4 +82,51 @@
     color: #243c29;
     background: white;
   }
+}
+
+.grower-card .grower-cover {
+  width: calc(100% + 2 * var(--card-padding));
+  max-width: none;
+  margin: calc(-1 * var(--card-padding)) calc(-1 * var(--card-padding)) .4rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0;
+}
+.grower-quote img {
+  width: 100%;
+  max-height: 16rem;
+  object-fit: cover;
+  border-radius: .75rem;
+  margin-bottom: .75rem;
+}
+.grower-gallery { margin-block: 1.25rem; }
+.grower-gallery figure { margin: 0; }
+.grower-gallery figure img {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  background: #f2eedf;
+}
+.grower-gallery figcaption { font-size: 1rem; }
+.grower-gallery [role=group] {
+  display: flex;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-top: .75rem;
+}
+.grower-gallery button {
+  padding: .2rem;
+  border: 2px solid transparent;
+  border-radius: .75rem;
+  background: transparent;
+  cursor: pointer;
+}
+.grower-gallery button[aria-pressed=true] { border-color: #315e31; }
+.grower-gallery button img {
+  display: block;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: .5rem;
+  object-fit: cover;
 }
