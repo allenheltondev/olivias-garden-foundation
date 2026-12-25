@@ -1,0 +1,29 @@
+.grn-checkout-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.grn-checkout-panel__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.grn-checkout-panel p {
+  margin: 0;
+}
+
+.grn-checkout-features {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.grn-checkout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}

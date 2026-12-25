@@ -31,6 +31,7 @@ import {
   replayQueuedClaimActions,
   type ProcessedQueuedClaimAction,
 } from '../../utils/claimOfflineQueue';
+import { CHECKOUT_SUCCESS_PATH } from '../../billing/checkoutSuccess';
 
 const logger = createLogger('find-food');
 const REQUEST_DRAFT_KEY = 'find-food-draft-v1';
@@ -538,7 +539,7 @@ export function FindFoodPanel({
       setIsStartingUpgrade(true);
       const origin = window.location.origin;
       const session = await createCheckoutSession({
-        successUrl: `${origin}/?upgrade=success`,
+        successUrl: `${origin}${CHECKOUT_SUCCESS_PATH}`,
         cancelUrl: `${origin}/?upgrade=cancelled`,
       });
       window.location.assign(session.checkoutUrl);

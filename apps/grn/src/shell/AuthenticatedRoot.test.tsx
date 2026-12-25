@@ -50,6 +50,9 @@ vi.mock('../pages/ListingsPage', () => ({ ListingsPage: () => <h1>Listings page<
 vi.mock('../pages/RequestsPage', () => ({ RequestsPage: () => <h1>Find food page</h1> }));
 vi.mock('../pages/RemindersPage', () => ({ RemindersPage: () => <h1>Reminders page</h1> }));
 vi.mock('../pages/SettingsPage', () => ({ SettingsPage: () => <h1>Settings page</h1> }));
+vi.mock('../pages/CheckoutSuccessPage', () => ({
+  CheckoutSuccessPage: () => <h1>Checkout success page</h1>,
+}));
 
 function LocationDisplay() {
   const location = useLocation();
@@ -83,6 +86,7 @@ describe('AuthenticatedRoot routes', () => {
     ['/share', 'Share page'],
     ['/share/listings', 'Listings page'],
     ['/share/find', 'Find food page'],
+    ['/billing/success', 'Checkout success page'],
     ['/settings', 'Settings page'],
   ])('supports a direct visit to %s', async (pathname, heading) => {
     renderRoot([pathname]);

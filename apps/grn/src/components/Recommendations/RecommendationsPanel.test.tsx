@@ -229,6 +229,28 @@ describe('RecommendationsPanel', () => {
     expect(await screen.findByTestId('grower-guidance-card')).toBeInTheDocument();
   });
 
+  it('sends the grower back to the billing success page after checkout', async () => {
+    const user = userEvent.setup();
+    mockGetEntitlements.mockResolvedValueOnce({
+      tier: 'free',
+      entitlementsVersion: 'v1',
+      entitlements: [],
+      policy: { aiIsProOnly: true, freeRemindersDeterministicOnly: true },
+    });
+    // Fail the request so the test stops before jsdom tries to navigate to checkout.
+    mockCreateCheckoutSession.mockRejectedValueOnce(new Error('stop before redirect'));
+
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /unlock pro ai/i }));
+
+    await waitFor(() => {
+      expect(mockCreateCheckoutSession).toHaveBeenCalledWith({
+        successUrl: `${window.location.origin}/billing/success`,
+        cancelUrl: `${window.location.origin}/?upgrade=cancelled`,
+      });
+    });
+  });
+
   it('lets a Pro user opt out of AI insights and skips fetching the weekly plan', async () => {
     const user = userEvent.setup();
     renderPanel();

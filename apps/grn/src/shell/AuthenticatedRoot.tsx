@@ -46,6 +46,9 @@ const RequestsPage = lazy(() =>
 const RemindersPage = lazy(() =>
   import('../pages/RemindersPage').then((m) => ({ default: m.RemindersPage }))
 );
+const CheckoutSuccessPage = lazy(() =>
+  import('../pages/CheckoutSuccessPage').then((m) => ({ default: m.CheckoutSuccessPage }))
+);
 const ApiKeysPage = lazy(() =>
   import('../pages/ApiKeysPage').then((m) => ({ default: m.ApiKeysPage }))
 );
@@ -101,6 +104,7 @@ export function AuthenticatedRoot() {
                 path="/settings"
                 element={<SettingsPage user={user} refreshUser={refreshUser} />}
               />
+              <Route path="/billing/success" element={<CheckoutSuccessPage />} />
               <Route path="/settings/api-keys" element={<ApiKeysPage />} />
               <Route path="/settings/api-keys/reference" element={<ApiReferencePage />} />
               {Object.entries(LEGACY_ROUTE_REDIRECTS).map(([from, to]) => (

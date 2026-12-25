@@ -10,6 +10,7 @@ import {
 } from '../../services/api';
 import type { DerivedFeedSignal } from '../../types/feed';
 import { createLogger } from '../../utils/logging';
+import { CHECKOUT_SUCCESS_PATH } from '../../billing/checkoutSuccess';
 
 const logger = createLogger('grower-recommendations');
 const AI_OPT_OUT_KEY_PREFIX = 'ai-insights-opt-out';
@@ -164,7 +165,7 @@ export function RecommendationsPanel({
       setIsStartingUpgrade(true);
       const origin = window.location.origin;
       const session = await createCheckoutSession({
-        successUrl: `${origin}/?upgrade=success`,
+        successUrl: `${origin}${CHECKOUT_SUCCESS_PATH}`,
         cancelUrl: `${origin}/?upgrade=cancelled`,
       });
       window.location.assign(session.checkoutUrl);
