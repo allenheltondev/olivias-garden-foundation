@@ -8,6 +8,7 @@ test('only publish complete, approved, uniquely addressed stories', () => {
   for (const patch of [
     { approvedDate: ' ' }, { publishedDate: '' }, { body: [] },
     { body: [' '] }, { photo: { src: '/garden.jpg', alt: ' ' } },
+    { pullQuote: 'Unapproved quote' },
     { excerpt: 'Unapproved copy' },
   ]) {
     assert.throws(() => publishedStories([{ ...story, ...patch }]));

@@ -8,6 +8,7 @@ export function publishedStories(entries) {
     slugs.add(slug);
     if (!body?.length || !body.every(p => p.trim())) throw Error('Empty story body: ' + slug);
     if (!body.some(p => p.includes(story.excerpt))) throw Error('Unverified excerpt: ' + slug);
+    if (story.pullQuote && !body.some(p => p.includes(story.pullQuote))) throw Error('Unverified quote: ' + slug);
     if (photo && !photo.alt?.trim()) throw Error('Missing photo alt: ' + slug);
     if (status === 'published' && (!story.approvedDate?.trim() || !story.publishedDate?.trim())) {
       throw Error('Missing approval or publication date: ' + slug);

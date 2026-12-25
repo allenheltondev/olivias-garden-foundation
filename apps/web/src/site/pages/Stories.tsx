@@ -1,23 +1,44 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CtaButton, PageHero, Section } from '../chrome';
 import { stories, type Story } from '../stories.mjs';
 import './Stories.css';
 
 const themes = [...new Set(stories.flatMap(s => s.themes))];
 
+const lead = stories.find(s => s.featured && s.pullQuote);
+const icons = ['seedling', 'pot', 'trowel', 'hands'];
+const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+
+function useStoryFilter() {
+  const [params, setParams] = useSearchParams();
+  const filter = themes.find(theme => theme === params.get('theme')) ?? 'All';
+  const matches = stories.filter(s => filter === 'All' || s.themes.includes(filter));
+  const query = filter === 'All' ? '' : '?' + new URLSearchParams({ theme: filter });
+
+  function select(theme: string) {
+    const updated = new URLSearchParams(params);
+    if (theme === 'All') updated.delete('theme');
+    else updated.set('theme', theme);
+    setParams(updated, { replace: true });
+  }
+
+  return { filter, matches, query, select };
+}
+
 function byline(story: Story) {
   return [story.displayName, story.location].filter(Boolean).join(', ');
 }
 
-function StoryCard({ story }: { story: Story }) {
+function StoryCard({ story, query = '' }: { story: Story; query?: string }) {
+  const icon = icons[stories.indexOf(story) % icons.length];
   return (
     <article className="grower-card">
       {story.photo ? <img src={story.photo.src} alt={story.photo.alt} /> :
-        <img className="grower-seedling" src="/images/icons/seedling.webp" alt="" />}
+        <img className="grower-seedling" src={`/images/icons/${icon}.webp`} alt="" />}
       <h3>{story.headline}</h3>
       <p>{story.excerpt}</p>
       <strong>{byline(story)}</strong>
-      <a href={'/stories/' + story.slug}>Read {story.displayName}’s story</a>
+      <a href={'/stories/' + story.slug + query}>Read {story.displayName}’s story</a>
     </article>
   );
 }
@@ -49,22 +70,35 @@ function StoryActions() {
 }
 
 export function StoriesPage() {
-  const [filter, setFilter] = useState('All');
-  const matches = stories.filter(s => filter === 'All' || s.themes.includes(filter));
+  const { filter, matches, query, select } = useStoryFilter();
   return (
     <>
       <PageHero title="Olivia's garden is growing in a lot of places now."
-        body="These growers have given us permission to share their words here." />
+        body="Growers shared these stories with permission."
+        aside={lead && filter === 'All' && (
+          <figure className="grower-quote">
+            <blockquote>“{lead.pullQuote}”</blockquote>
+            <figcaption>
+              {byline(lead)} · <a href={'/stories/' + lead.slug}>Read {lead.displayName}’s story</a>
+            </figcaption>
+          </figure>
+        )} />
       <Section title="Grower stories">
-        <div className="grower-actions" role="group" aria-label="Filter stories by theme">
+        <label className="grower-select">
+          Theme
+          <select value={filter} onChange={event => select(event.target.value)}>
+            {['All', ...themes].map(theme => <option key={theme}>{theme}</option>)}
+          </select>
+        </label>
+        <div className="grower-actions grower-filters" role="group" aria-label="Filter stories by theme">
           {['All', ...themes].map(theme => (
             <button type="button" key={theme} aria-pressed={theme === filter}
-              onClick={() => setFilter(theme)}>{theme}</button>
+              onClick={() => select(theme)}>{theme}</button>
           ))}
         </div>
         <p role="status">{matches.length} {matches.length === 1 ? 'story' : 'stories'}</p>
         <div className="grower-grid">
-          {matches.map(story => <StoryCard key={story.slug} story={story} />)}
+          {matches.map(story => <StoryCard query={query} key={story.slug} story={story} />)}
         </div>
       </Section>
       <StoryActions />
@@ -73,13 +107,14 @@ export function StoriesPage() {
 }
 
 export function StoryPage({ story }: { story: Story }) {
-  const next = stories[(stories.indexOf(story) + 1) % stories.length];
+  const { matches, query, filter } = useStoryFilter();
+  const next = matches[(matches.indexOf(story) + 1) % matches.length];
   const { photo, publishedDate } = story;
   return (
     <>
       <PageHero title={story.headline} body={byline(story)} />
       <article className="grower-body">
-        <time dateTime={publishedDate}>{publishedDate}</time> · {story.themes.join(' · ')}
+        {publishedDate && <time dateTime={publishedDate}>{dateFormat.format(new Date(publishedDate))}</time>} · {story.themes.join(' · ')}
         {photo && (
           <figure>
             <img src={photo.src} alt={photo.alt} />
@@ -87,9 +122,14 @@ export function StoryPage({ story }: { story: Story }) {
           </figure>
         )}
         {story.body.map(p => <p key={p}>{p}</p>)}
-        <nav className="grower-actions" aria-label="More grower stories">
-          <a href="/stories">All stories</a>
-          {next !== story && <a href={'/stories/' + next.slug}>Read {next.displayName}’s story next</a>}
+        <nav className="grower-actions grower-nav" aria-label="More grower stories">
+          <a href={'/stories' + query}>← {filter === 'All' ? 'All stories' : filter + ' stories'}</a>
+          {next !== story && (
+            <a className="grower-next" href={'/stories/' + next.slug + query}>
+              Next story · {next.displayName} →
+              <strong>{next.headline}</strong>
+            </a>
+          )}
         </nav>
       </article>
       <StoryActions />

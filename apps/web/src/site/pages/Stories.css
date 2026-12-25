@@ -36,3 +36,48 @@
   padding: .7rem 1rem;
 }
 .grower-actions button:is(:hover, [aria-pressed=true]) { color: white; background: #315e31; }
+
+.grower-quote {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  background: #e5edda;
+  color: #243c29;
+  border-radius: 1rem;
+}
+.grower-quote blockquote {
+  margin: 0 0 .75rem;
+  font: 1.25rem/1.4 Georgia, serif;
+  max-width: 42ch;
+}
+.grower-card { position: relative; }
+.grower-card:nth-child(3n + 2) { background: #f2f6e9; }
+.grower-card:nth-child(3n) { background: #fcf1df; }
+.grower-card a::after { content: ''; position: absolute; inset: 0; border-radius: 1.25rem; }
+.grower-card:hover, .grower-card:focus-within { outline: 2px solid #315e31; }
+.grower-nav { margin-top: 2rem; }
+.grower-next {
+  display: block;
+  width: 100%;
+  padding: 1rem;
+  background: #e5edda;
+  color: #243c29;
+  border-radius: 1rem;
+  font-size: 1rem;
+  text-decoration: none;
+}
+.grower-next strong { display: block; font-size: 1.2rem; text-decoration: underline; }
+.grower-select { display: none; }
+@media (max-width: 700px) {
+  .grower-filters { display: none; }
+  .grower-select { display: flex; align-items: center; gap: .75rem; }
+  .grower-select select {
+    flex: 1;
+    min-width: 0;
+    padding: .75rem;
+    font: inherit;
+    border-radius: .75rem;
+    border: 1px solid #315e31;
+    color: #243c29;
+    background: white;
+  }
+}
