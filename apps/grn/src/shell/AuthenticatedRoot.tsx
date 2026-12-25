@@ -55,6 +55,9 @@ const ApiReferencePage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const CheckoutSuccessPage = lazy(() =>
+  import('../pages/CheckoutSuccessPage').then((m) => ({ default: m.CheckoutSuccessPage }))
+);
 
 function MainLoader() {
   return (
@@ -94,6 +97,7 @@ export function AuthenticatedRoot() {
                 <Route path="journal" element={<GardenJournalPage />} />
                 <Route path="grow-more" element={<GrowMorePage />} />
               </Route>
+              <Route path="/billing/success" element={<CheckoutSuccessPage />} />
               <Route path="/share" element={<ConnectPage />} />
               <Route path="/share/listings" element={<ListingsPage />} />
               <Route path="/share/find" element={<RequestsPage />} />

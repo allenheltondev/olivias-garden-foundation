@@ -538,7 +538,7 @@ export function FindFoodPanel({
       setIsStartingUpgrade(true);
       const origin = window.location.origin;
       const session = await createCheckoutSession({
-        successUrl: `${origin}/?upgrade=success`,
+        successUrl: `${origin}/billing/success`,
         cancelUrl: `${origin}/?upgrade=cancelled`,
       });
       window.location.assign(session.checkoutUrl);

@@ -532,6 +532,30 @@ describe('FindFoodPanel', () => {
     expect(screen.getByRole('button', { name: /unlock pro ai/i })).toBeInTheDocument();
   });
 
+  it('sends the upgrade checkout back to the billing success page', async () => {
+    const user = userEvent.setup();
+    mockGetEntitlements.mockResolvedValueOnce({
+      tier: 'free',
+      entitlementsVersion: 'v1',
+      entitlements: [],
+      policy: {
+        aiIsProOnly: true,
+        freeRemindersDeterministicOnly: true,
+      },
+    });
+
+    renderPanel();
+
+    await user.click(await screen.findByRole('button', { name: /unlock pro ai/i }));
+
+    await waitFor(() => {
+      expect(mockCreateCheckoutSession).toHaveBeenCalledWith({
+        successUrl: `${window.location.origin}/billing/success`,
+        cancelUrl: `${window.location.origin}/?upgrade=cancelled`,
+      });
+    });
+  });
+
   it('supports opt-out for AI insights while preserving core listing flow', async () => {
     const user = userEvent.setup();
 
