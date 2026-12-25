@@ -229,6 +229,27 @@ describe('RecommendationsPanel', () => {
     expect(await screen.findByTestId('grower-guidance-card')).toBeInTheDocument();
   });
 
+  it('starts Pro checkout with the billing success route as the return URL', async () => {
+    const user = userEvent.setup();
+    mockGetEntitlements.mockResolvedValueOnce({
+      tier: 'free',
+      entitlementsVersion: 'v1',
+      entitlements: [],
+      policy: { aiIsProOnly: true, freeRemindersDeterministicOnly: true },
+    });
+
+    renderPanel();
+
+    await user.click(await screen.findByRole('button', { name: /unlock pro ai/i }));
+
+    await waitFor(() => {
+      expect(mockCreateCheckoutSession).toHaveBeenCalledWith({
+        successUrl: `${window.location.origin}/billing/success`,
+        cancelUrl: `${window.location.origin}/?upgrade=cancelled`,
+      });
+    });
+  });
+
   it('lets a Pro user opt out of AI insights and skips fetching the weekly plan', async () => {
     const user = userEvent.setup();
     renderPanel();
