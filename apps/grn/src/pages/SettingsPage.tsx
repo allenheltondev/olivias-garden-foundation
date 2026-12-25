@@ -9,6 +9,12 @@ const membershipLabels = {
   pro: 'Pro',
 } as const;
 
+const veggieLoverTierLabels = {
+  bronze: 'Bronze',
+  silver: 'Silver',
+  gold: 'Gold',
+} as const;
+
 export interface SettingsPageProps {
   user: UserProfile | null;
   /** Reloads the signed-in user after a profile edit. */
@@ -32,6 +38,16 @@ export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
             <dl className="grn-settings-details">
               <dt>Email</dt>
               <dd>{user.email || 'Not provided'}</dd>
+              {user.veggieLover ? (
+                <>
+                  <dt>Badge</dt>
+                  <dd>
+                    Veggie Lover {veggieLoverTierLabels[user.veggieLover.tier]}
+                    <br />
+                    {user.veggieLover.evidenceSummary}
+                  </dd>
+                </>
+              ) : null}
             </dl>
 
             {user.growerProfile ? (

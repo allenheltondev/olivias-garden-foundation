@@ -38,6 +38,18 @@ export interface SubscriptionMetadata {
 }
 
 /**
+ * Highest earned Veggie Lover badge tier.
+ * Mirrors `VeggieLoverBadge` on the backend.
+ */
+export interface VeggieLoverBadge {
+  badgeKey: string;
+  tier: 'bronze' | 'silver' | 'gold';
+  earnedAt: string;
+  supportingVarietyCount: number;
+  evidenceSummary: string;
+}
+
+/**
  * User profile returned from `GET /me`.
  *
  * The shape mirrors the GRN backend's `MeProfileResponse` after the
@@ -57,4 +69,5 @@ export interface UserProfile {
   createdAt?: string;
   subscription: SubscriptionMetadata;
   growerProfile?: GrowerProfile | null;
+  veggieLover?: VeggieLoverBadge | null;
 }

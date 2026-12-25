@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "veggie_lover_bronze",
+              "veggie_lover_silver",
+              "veggie_lover_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -197,6 +200,20 @@ scripts:
                   `Unexpected badge key in cabinet: ${key}`
               ).to.eql(true);
           });
+      });
+
+      pm.test("veggieLover is null or an earned tier with evidence", function () {
+          pm.expect(jsonData).to.have.property("veggieLover");
+          const badge = jsonData.veggieLover;
+          if (badge === null) {
+              return;
+          }
+
+          pm.expect(badge.tier).to.be.oneOf(["bronze", "silver", "gold"]);
+          pm.expect(badge.badgeKey).to.equal(`veggie_lover_${badge.tier}`);
+          pm.expect(Number.isNaN(Date.parse(badge.earnedAt))).to.eql(false);
+          pm.expect(badge.supportingVarietyCount).to.be.at.least(5);
+          pm.expect(badge.evidenceSummary).to.be.a("string").and.not.empty;
       });
 
       pm.test("badgeCabinet earnedAt values are parseable timestamps", function () {
