@@ -56,6 +56,10 @@ const SettingsPage = lazy(() =>
   import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
 
+const CheckoutSuccessPage = lazy(() =>
+  import('../pages/CheckoutSuccessPage').then((m) => ({ default: m.CheckoutSuccessPage }))
+);
+
 function MainLoader() {
   return (
     <div className="grn-page-status">
@@ -101,6 +105,7 @@ export function AuthenticatedRoot() {
                 path="/settings"
                 element={<SettingsPage user={user} refreshUser={refreshUser} />}
               />
+              <Route path="/billing/success" element={<CheckoutSuccessPage />} />
               <Route path="/settings/api-keys" element={<ApiKeysPage />} />
               <Route path="/settings/api-keys/reference" element={<ApiReferencePage />} />
               {Object.entries(LEGACY_ROUTE_REDIRECTS).map(([from, to]) => (
