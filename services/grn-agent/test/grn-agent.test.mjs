@@ -16,6 +16,7 @@ const SESSION_2 = '7f0e3f2c-6a1d-4f9c-8a4b-1d2e3f4a5b6c';
 const MCP_URL = 'https://api.example.org/grn-mcp';
 const ENV = { GRN_MCP_URL: MCP_URL, GUIDE_MODEL_ID: 'test-model' };
 const quiet = { info() {}, warn() {}, error() {} };
+const proGrower = async () => ({ allowed: true });
 
 function jwt(claims) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -361,6 +362,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkChatEntitlement: proGrower,
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +418,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: proGrower,
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -585,6 +588,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+      checkChatEntitlement: proGrower,
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +659,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: proGrower,
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);

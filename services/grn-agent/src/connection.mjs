@@ -14,8 +14,12 @@
  * Turns on one connection run one at a time, in the order they arrive. Across
  * connections and runtime instances, a per-conversation lease in the chat
  * table lets one turn run at a time; a second socket gets `session_busy`.
+ *
+ * Every turn, the first and every later one, is checked for the chat
+ * entitlement before its session is opened (chat-entitlement.mjs).
  */
 
+import { entitlementLookupFailed } from './chat-entitlement.mjs';
 import { turnCorrelationId, withTurn } from './correlation.mjs';
 import { isLeaseLost } from './fenced-storage.mjs';
 import { SessionRefused } from './sessions.mjs';
@@ -72,6 +76,7 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkChatEntitlement({ correlationId }) → { allowed: true } or { allowed: false, error },
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -107,6 +112,18 @@ export function createConnection({ userId, send, log, deps }) {
     current = { storageSessionId: opened.storageSessionId, epoch: null, fence, ...built };
     if (previous) await deps.closeMcpClients(previous.mcpClients);
     return current;
+  }
+
+  /** The error to send instead of running the turn, or null when it may run. */
+  async function chatRefusal(correlationId) {
+    try {
+      const result = await deps.checkChatEntitlement({ correlationId });
+      if (result?.allowed === true) return null;
+      if (result?.error) return result.error;
+    } catch (err) {
+      log.warn({ correlationId, err }, 'Entitlement check failed');
+    }
+    return entitlementLookupFailed(correlationId).error;
   }
 
   async function runTurn(message) {
@@ -167,6 +184,12 @@ export function createConnection({ userId, send, log, deps }) {
     await withTurn(message.correlationId, async () => {
       const started = Date.now();
       try {
+        const refusal = await chatRefusal(message.correlationId);
+        if (refusal) {
+          log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: refusal.error }, 'Chat refused');
+          send(refusal);
+          return;
+        }
         await runTurn(message);
         log.info({ correlationId: message.correlationId, sessionId: message.sessionId, ms: Date.now() - started }, 'Turn finished');
       } catch (error) {

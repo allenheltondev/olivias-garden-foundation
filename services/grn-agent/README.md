@@ -14,6 +14,7 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
 | File | What it does |
 | --- | --- |
 | `src/index.mjs` | Starts `BedrockAgentCoreApp` and wires the real dependencies. |
+| `src/chat-entitlement.mjs` | The Pro gate: reads the grower's entitlements from grn-api before each turn. |
 | `src/identity.mjs` | Reads the verified grower (`sub`) and bearer token that AgentCore's JWT authorizer passed through. |
 | `src/sessions.mjs` | Starts and opens guided sessions, binds storage to the grower, checks ownership, and holds the per-conversation turn lease. |
 | `src/plans.mjs` | The plans a grower can start (`first-garden`) and each session's prompt, model and MCP server. |
@@ -30,6 +31,12 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   client (`AllowedClients`, since access tokens carry `client_id` rather than
   `aud`) before anything reaches the runtime. A socket without a verified
   `sub` is closed with `unauthenticated`.
+- **Pro only.** Before every turn, new or resumed, the runtime calls
+  `GET /me/entitlements` on grn-api (`GRN_API_URL`) with the grower's token
+  and requires `ai.assistant.chat`. Without it the turn is refused before any
+  session is opened, agent built, history loaded or model called. A check
+  that cannot be completed (no token or https url, a timeout, a non-2xx or
+  unreadable response) refuses the turn too.
 - **Session ownership.** A conversation is stored under
   `storageSessionId(sub, session_id)`, a digest of the verified grower and
   the browser's UUID. Another grower presenting the same UUID gets an empty
@@ -59,7 +66,8 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   `forwardConnectionToken`. `MCP_ALLOWED_HOSTS` holds only the grn-mcp host,
   which `scripts/deploy.sh` derives from the grn-mcp stack. An empty list
   allows nothing, and a session naming any other host is refused, not
-  connected without the token.
+  connected without the token. Outside MCP, the token is sent only to the GRN
+  stack's `ApiUrl` for the entitlement check, without following redirects.
 - **No transactional writes.** The runtime role can read and write its own
   chat table and the guidance *derived* table. It has no grant on the
   guidance core table. Confirmed progress is written by grn-api, as the
@@ -110,6 +118,24 @@ with codes `unauthenticated`, `invalid_json`, `invalid_message`,
 `invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`,
 `session_busy` (retry shortly), `turn_superseded` (the reply was not saved
 because another window took over) and `internal_error`. Internal details are only logged.
+
+The entitlement check has its own two errors. They carry the fields of
+grn-api's `FeatureLockedErrorResponse` and no `message`:
+
+```json
+{
+  "type": "error",
+  "error": "feature_locked",
+  "entitlement_key": "ai.assistant.chat",
+  "required_tier": "pro",
+  "upgrade_hint_key": "upgrade.pro",
+  "retryable": false,
+  "correlation_id": "6f1c2d9e-3b0a-4c47-9a51-0e8f3f6f2b11"
+}
+```
+
+`entitlement_lookup_failed` has the same shape with `"retryable": true`: the
+plan could not be checked, so the turn did not run.
 
 Each connection handles one turn at a time, in arrival order. The grower's
 token is captured at connect, so a reconnect picks up a refreshed token.

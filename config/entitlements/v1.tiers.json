@@ -24,6 +24,7 @@
         "ai.copilot.weekly_grow_plan",
         "ai.copilot.garden_review",
         "ai.feed_insights.read",
+        "ai.assistant.chat",
         "agent.tasks.automation",
         "pro.analytics.read"
       ]
@@ -44,6 +45,7 @@
     "ai_copilot": "ai.copilot.weekly_grow_plan",
     "ai_garden_review": "ai.copilot.garden_review",
     "ai_feed_cards": "ai.feed_insights.read",
+    "ai_assistant": "ai.assistant.chat",
     "agentic_automations": "agent.tasks.automation",
     "pro_dashboard": "pro.analytics.read"
   }
