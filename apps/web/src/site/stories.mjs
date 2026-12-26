@@ -37,6 +37,10 @@ export function resolveRelease(entries, launchDate) {
 
 const launchDate = import.meta.env?.VITE_STORY_LAUNCH_DATE ??
   (typeof process !== 'undefined' ? process.env.VITE_STORY_LAUNCH_DATE : undefined);
+if (typeof process !== 'undefined' && process.env.VITE_APP_ENVIRONMENT === 'prod' &&
+    !launchDate && records.some(s => s.status === 'published' && s.publishedDate === 'initial-release')) {
+  throw Error('Production stories require VITE_STORY_LAUNCH_DATE');
+}
 export const stories = resolveRelease(records, launchDate);
 export const storyRoutes = [
   { path: '/stories', title: 'Grower stories', label: 'Stories', prerender: true,
