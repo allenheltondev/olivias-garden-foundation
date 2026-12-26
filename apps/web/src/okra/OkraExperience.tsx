@@ -71,7 +71,10 @@ export function OkraExperience({
   const [stats, setStats] = useState<StatsData | null>(null);
   const [focusPin, setFocusPin] = useState<PinData | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSeedModalOpen, setIsSeedModalOpen] = useState(false);
+  // /okra?seeds=request (linked from "Where okra is growing") opens the form.
+  const [isSeedModalOpen, setIsSeedModalOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('seeds') === 'request',
+  );
 
   const handlePinsLoaded = useCallback((data: PinData[]) => setPins(data), []);
   const handleStatsLoaded = useCallback((data: StatsData) => setStats(data), []);

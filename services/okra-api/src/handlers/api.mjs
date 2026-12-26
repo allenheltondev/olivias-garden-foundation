@@ -95,6 +95,7 @@ const processSeedRequestIdempotent = makeIdempotent(
 );
 import { errorResponse, corsHeaders } from '../services/pagination.mjs';
 import { fuzzCoordinates } from '../services/privacy-fuzzing.mjs';
+import { buildRegionBreakdown } from '../services/region-breakdown.mjs';
 import { createHttpRouterHandler, getCorrelationId } from '../services/http-handler.mjs';
 
 const app = new Router();
@@ -570,8 +571,21 @@ app.get('/stats', async () => {
       getSeedPacketsSentCount()
     ]);
     const { total_pins, country_count, contributor_count } = res.rows[0];
+    // Same pins as the counts above; only state/country totals leave the API.
+    const pinRes = await client.query(
+      `SELECT id, display_lat, display_lng, privacy_mode, country
+       FROM submissions
+       WHERE status = 'approved'
+         AND NOT (display_lat = 0 AND display_lng = 0)`
+    );
     return new Response(
-      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent }),
+      JSON.stringify({
+        total_pins,
+        country_count,
+        contributor_count,
+        seed_packets_sent: seedPacketsSent,
+        by_region: buildRegionBreakdown(pinRes.rows)
+      }),
       {
         status: 200,
         headers: {

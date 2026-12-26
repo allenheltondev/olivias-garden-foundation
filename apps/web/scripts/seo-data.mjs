@@ -22,6 +22,13 @@ import {
   renderGuideFallbackHtml,
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
+import {
+  buildWhereOkraIsGrowing,
+  whereOkraJsonLdBlocks,
+  WHERE_OKRA_IS_GROWING_DESCRIPTION,
+  WHERE_OKRA_IS_GROWING_PATH,
+} from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
@@ -142,6 +149,9 @@ function buildOkraGuideSeoRoute(guide) {
     extraJsonLd: buildGuideJsonLdBlocks(guide, siteUrl),
   };
 }
+
+// Numbers come from the build-time snapshot (refresh-where-okra-snapshot.mjs).
+const whereOkra = buildWhereOkraIsGrowing({ ...whereOkraIsGrowingSnapshot, siteUrl });
 
 /**
  * @typedef {Object} SeoRoute
@@ -312,12 +322,24 @@ export const seoRoutes = [
         </li>
       </ol>
 ${renderGuideListHtml(okraGuides)}
+      <p><a href="/okra/where-okra-is-growing">See where okra is growing</a>: garden, region and seed totals.</p>
       <p>
         Plan your own beds with the free <a href="/good-roots">Good Roots garden planner</a>, learn the
         <a href="/about">story behind the foundation</a>, or <a href="/donate">support the
         program</a>.
       </p>
     `,
+  },
+  {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: whereOkra.title,
+    description: WHERE_OKRA_IS_GROWING_DESCRIPTION,
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: whereOkra.asOf },
+    bodyFallback: whereOkra.fallbackHtml,
+    extraJsonLd: whereOkraJsonLdBlocks(whereOkra),
   },
   {
     path: '/impact',

@@ -37,6 +37,8 @@ vi.mock('@aws-sdk/lib-dynamodb', () => ({
 }));
 
 import { handler } from '../../src/handlers/api.mjs';
+import { fuzzCoordinates } from '../../src/services/privacy-fuzzing.mjs';
+import { resolveUsState } from '../../src/services/reverse-geocoder.mjs';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -106,6 +108,7 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [],
     });
   });
 });
@@ -225,6 +228,69 @@ describe('GET /okra/stats — seed packets sent counter', () => {
 
     expect(statusCode).toBe(200);
     expect(body.seed_packets_sent).toBe(0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GET /okra/stats — Regional breakdown (by_region)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('GET /okra/stats — regional breakdown', () => {
+  const pin = (id: string, display_lat: number, display_lng: number, country: string | null) => ({
+    id,
+    display_lat,
+    display_lng,
+    privacy_mode: 'city',
+    country,
+  });
+  const US = 'United States of America';
+
+  it('counts gardens by US state, else by country, without exposing locations', async () => {
+    queryResponses = {
+      'COUNT(*)': { rows: [{ total_pins: 6, country_count: 3, contributor_count: 6 }], rowCount: 1 },
+      'SELECT id, display_lat': {
+        rows: [
+          pin('a', 30.27, -97.74, US), // Austin, Texas
+          pin('b', 32.78, -96.8, US), // Dallas, Texas
+          pin('c', 33.75, -84.39, US), // Atlanta, Georgia
+          pin('d', 29.76, -95.37, null), // Houston, with no stored country
+          pin('e', 43.65, -79.38, 'Canada'),
+          pin('f', 0.5, -30, null), // open ocean: no region at all
+        ],
+        rowCount: 6,
+      },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([
+      { region: 'Texas', country: US, count: 3 },
+      { region: 'Canada', country: 'Canada', count: 1 },
+      { region: 'Georgia', country: US, count: 1 },
+    ]);
+  });
+
+  it('places a garden by its public (fuzzed) pin, not its stored point', async () => {
+    // Stored just inside Texas, on the Oklahoma line. Whatever side the public
+    // pin lands on is the side the breakdown must report.
+    const rows = Array.from({ length: 40 }, (_, i) => pin(`border-${i}`, 33.86, -97.2, US));
+    queryResponses = {
+      'COUNT(*)': { rows: [{ total_pins: 40, country_count: 1, contributor_count: 40 }], rowCount: 1 },
+      'SELECT id, display_lat': { rows, rowCount: rows.length },
+    };
+    const expected: Record<string, number> = {};
+    for (const row of rows) {
+      const fuzzed = fuzzCoordinates(row.id, row.display_lat, row.display_lng, row.privacy_mode);
+      const region = resolveUsState(fuzzed.lat, fuzzed.lng) ?? US;
+      expected[region] = (expected[region] ?? 0) + 1;
+    }
+
+    const { body } = parseRes(await handler(makeRestApiEvent('/okra/stats')));
+
+    expect(Object.keys(expected).length).toBeGreaterThan(1);
+    expect(Object.fromEntries(body.by_region.map((r: any) => [r.region, r.count]))).toEqual(expected);
   });
 });
 

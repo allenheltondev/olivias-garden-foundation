@@ -2095,6 +2095,25 @@ components:
           type: integer
         contributor_count:
           type: integer
+        by_region:
+          type: array
+          description: >-
+            Approved gardens counted by region, largest first. A region is a US
+            state or territory where the public pin falls in one, otherwise the
+            country. Gardens with neither are left out. Counts only: no
+            coordinates, names or location text.
+          items:
+            type: object
+            required: [region, country, count]
+            additionalProperties: false
+            properties:
+              region:
+                type: string
+              country:
+                type: string
+              count:
+                type: integer
+                minimum: 1
 
     ErrorResponse:
       type: object

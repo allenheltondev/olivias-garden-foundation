@@ -1,0 +1,70 @@
+.where-okra__table-wrap {
+  overflow-x: auto;
+}
+
+.where-okra__table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.where-okra__table th,
+.where-okra__table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--site-border, rgba(76, 52, 38, 0.14));
+  text-align: left;
+}
+
+.where-okra__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.where-okra__bar {
+  display: block;
+  margin-top: 0.3rem;
+  min-width: 5rem;
+  height: 0.4rem;
+}
+
+.where-okra__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--site-muted, #6a5848);
+}
+
+.where-okra__stories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.where-okra__story {
+  margin: 0;
+}
+
+.where-okra__story img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+}
+
+.where-okra__story blockquote {
+  margin: 0.6rem 0 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.where-okra__story figcaption {
+  color: var(--site-muted, #6a5848);
+  font-size: 0.95rem;
+}
+
+.where-okra__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

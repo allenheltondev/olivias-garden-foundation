@@ -22,3 +22,17 @@ scripts:
           pm.expect(body).to.have.property("contributor_count").that.is.a("number");
           pm.expect(body).to.have.property("seed_packets_sent").that.is.a("number");
       });
+
+      pm.test("Regional breakdown holds state or country totals only", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("by_region").that.is.an("array");
+          body.by_region.forEach(function (row) {
+              pm.expect(row).to.have.all.keys("region", "country", "count");
+              pm.expect(row.region).to.be.a("string").and.not.empty;
+              pm.expect(row.country).to.be.a("string").and.not.empty;
+              pm.expect(row.count).to.be.a("number").above(0);
+          });
+          const counts = body.by_region.map(function (row) { return row.count; });
+          pm.expect(counts).to.deep.equal(counts.slice().sort(function (a, b) { return b - a; }));
+          pm.expect(counts.reduce(function (sum, count) { return sum + count; }, 0)).to.be.at.most(body.total_pins);
+      });
