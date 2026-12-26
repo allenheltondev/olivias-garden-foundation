@@ -78,17 +78,17 @@ pub async fn create_agent_task(
 ) -> Result<Response<Body>, lambda_http::Error> {
     let user_id = extract_user_id(request)?;
     let payload: CreateAgentTaskRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
-
     if payload.name.trim().is_empty() || payload.instruction.trim().is_empty() {
         return error_response(400, "name and instruction are required");
     }
 
     if payload.schedule_cron.split_whitespace().count() < 5 {
         return error_response(400, "scheduleCron must look like a cron expression");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -127,13 +127,13 @@ pub async fn update_agent_task_status(
     let task_uuid = Uuid::parse_str(task_id)
         .map_err(|_| lambda_http::Error::from("taskId must be a valid UUID"))?;
     let payload: UpdateAgentTaskStatusRequest = parse_json_body(request)?;
+    if !matches!(payload.status.as_str(), "active" | "paused") {
+        return error_response(400, "status must be active or paused");
+    }
+
     let client = db::connect().await?;
     if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
         return json_response(403, &feature_locked.to_response());
-    }
-
-    if !matches!(payload.status.as_str(), "active" | "paused") {
-        return error_response(400, "status must be active or paused");
     }
 
     let row = client

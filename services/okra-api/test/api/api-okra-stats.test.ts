@@ -106,7 +106,23 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [],
     });
+  });
+
+  it('adds country-level by_region rows without location detail', async () => {
+    queryResponses = {
+      'COUNT(*)': { rows: [{ total_pins: 3, country_count: 2, contributor_count: 3 }], rowCount: 1 },
+      'COUNT(id)': { rows: [{ country: 'United States', count: 2 }, { country: 'Canada', count: 1 }], rowCount: 2 },
+    };
+
+    const { body } = parseRes(await handler(makeRestApiEvent('/okra/stats')));
+
+    expect(body.by_region).toEqual([
+      { region: 'United States', country: 'United States', count: 2 },
+      { region: 'Canada', country: 'Canada', count: 1 },
+    ]);
+    expect(JSON.stringify(body)).not.toMatch(/lat|lng/);
   });
 });
 

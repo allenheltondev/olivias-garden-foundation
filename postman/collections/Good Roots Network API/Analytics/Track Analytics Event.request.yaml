@@ -26,11 +26,27 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status code is 202", function () {
-          pm.response.to.have.status(202);
-      });
+      const expectFeatureLocked = pm.variables.get("expectFeatureLocked") === "true";
 
-      pm.test("Response confirms analytics event acceptance", function () {
-          const response = pm.response.json();
-          pm.expect(response).to.have.property("accepted", true);
-      });
+      if (expectFeatureLocked) {
+          pm.test("Status code is 403 when feature is locked", function () {
+              pm.response.to.have.status(403);
+          });
+
+          pm.test("Feature lock response matches entitlement error contract", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("error", "feature_locked");
+              pm.expect(response).to.have.property("entitlementKey", "pro.analytics.read");
+              pm.expect(response).to.have.property("requiredTier", "pro");
+              pm.expect(response).to.have.property("upgradeHintKey", "upgrade.pro");
+          });
+      } else {
+          pm.test("Status code is 202", function () {
+              pm.response.to.have.status(202);
+          });
+
+          pm.test("Response confirms analytics event acceptance", function () {
+              const response = pm.response.json();
+              pm.expect(response).to.have.property("accepted", true);
+          });
+      }

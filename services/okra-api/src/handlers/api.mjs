@@ -557,7 +557,7 @@ app.get('/stats', async () => {
   const client = await createDbClient();
   await client.connect();
   try {
-    const [res, seedPacketsSent] = await Promise.all([
+    const [res, seedPacketsSent, regionRes] = await Promise.all([
       client.query(
         `SELECT
            COUNT(*)::int AS total_pins,
@@ -567,11 +567,27 @@ app.get('/stats', async () => {
          WHERE status = 'approved'
            AND NOT (display_lat = 0 AND display_lng = 0)`
       ),
-      getSeedPacketsSentCount()
+      getSeedPacketsSentCount(),
+      // Country-level only: submissions store no finer region, and exact
+      // locations are never exposed here (#425).
+      client.query(
+        `SELECT country, COUNT(id)::int AS count
+         FROM submissions
+         WHERE status = 'approved'
+           AND NOT (display_lat = 0 AND display_lng = 0)
+           AND country IS NOT NULL AND country <> ''
+         GROUP BY country
+         ORDER BY count DESC, country ASC`
+      )
     ]);
     const { total_pins, country_count, contributor_count } = res.rows[0];
+    const by_region = (regionRes?.rows ?? []).map(row => ({
+      region: row.country,
+      country: row.country,
+      count: Number(row.count)
+    }));
     return new Response(
-      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent }),
+      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent, by_region }),
       {
         status: 200,
         headers: {
