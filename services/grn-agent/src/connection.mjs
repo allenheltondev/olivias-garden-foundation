@@ -72,6 +72,7 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkChatEntitlement() → { allowed: true } or { allowed: false, error } (chat-entitlement.mjs),
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -110,6 +111,15 @@ export function createConnection({ userId, send, log, deps }) {
   }
 
   async function runTurn(message) {
+    // Pro only, on every turn (start and resume). Checked before anything is
+    // opened, built, loaded or called. A missing gate refuses too.
+    const gate = await Promise.resolve(deps.checkChatEntitlement?.({ correlationId: message.correlationId })).catch(() => null);
+    if (!gate?.allowed) {
+      const error = gate?.error ?? { type: 'error', error: 'entitlement_lookup_failed', retryable: true };
+      log.warn({ correlationId: message.correlationId, userId, code: error.error }, 'Chat refused by entitlement gate');
+      send({ ...error, ...(error.correlation_id || !message.correlationId ? {} : { correlation_id: message.correlationId }) });
+      return;
+    }
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();
