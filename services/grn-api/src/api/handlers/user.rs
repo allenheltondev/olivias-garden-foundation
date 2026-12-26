@@ -523,6 +523,7 @@ async fn to_me_response(
         },
         gardener_tier,
         badge_cabinet,
+        veggie_lover: load_veggie_lover_or_none(client, user_id).await,
         seasonal_timeline,
         experience_level,
         experience_signals,
@@ -530,6 +531,22 @@ async fn to_me_response(
         grower_profile,
         rating_summary: load_rating_summary(client, user_id).await?,
     })
+}
+
+async fn load_veggie_lover_or_none(
+    client: &tokio_postgres::Client,
+    user_id: Uuid,
+) -> Option<badge_cabinet::VeggieLoverBadge> {
+    badge_cabinet::load_veggie_lover_read_only(client, user_id)
+        .await
+        .unwrap_or_else(|error| {
+            error!(
+                user_id = %user_id,
+                reason = %error,
+                "Failed to load Veggie Lover badge; using safe defaults"
+            );
+            None
+        })
 }
 
 async fn load_grower_profile(

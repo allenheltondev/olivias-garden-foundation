@@ -57,6 +57,29 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
   });
 
+  it('shows the earned Veggie Lover tier with its evidence summary', () => {
+    const { container } = renderSettings({
+      ...user,
+      veggieLover: {
+        badgeKey: 'veggie_lover_silver',
+        tier: 'silver',
+        earnedAt: '2026-06-01T00:00:00+00:00',
+        supportingVarietyCount: 13,
+        evidenceSummary: '13 distinct vegetable varieties with dated photo proof',
+      },
+    });
+
+    expect(container.querySelector('#profile')).toHaveTextContent(
+      'Silver badge: 13 distinct vegetable varieties with dated photo proof'
+    );
+  });
+
+  it('shows no Veggie Lover entry before a tier is earned', () => {
+    renderSettings({ ...user, veggieLover: null });
+
+    expect(screen.queryByText('Veggie Lover')).not.toBeInTheDocument();
+  });
+
   it('lets a grower open their location and sharing details for editing', () => {
     const { container } = renderSettings(user);
 
