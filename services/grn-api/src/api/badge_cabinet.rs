@@ -22,7 +22,7 @@ pub struct VeggieLoverSummary {
     pub evidence_summary: String,
 }
 
-/// One veggie_lover_* row from badge_award_audit.
+/// One `veggie_lover_*` row from `badge_award_audit`.
 #[derive(Debug, Clone)]
 pub struct VeggieLoverAwardRow {
     pub badge_key: String,
@@ -40,7 +40,7 @@ pub fn veggie_lover_tier(badge_key: &str) -> Option<(&'static str, i32)> {
     }
 }
 
-/// Pick the highest earned tier from a user's veggie_lover_* award rows.
+/// Pick the highest earned tier from a user's `veggie_lover_*` award rows.
 /// Ties on rank (duplicate rows for one key) resolve to the earliest award.
 pub fn summarize_highest_veggie_lover_tier(
     awards: &[VeggieLoverAwardRow],
@@ -99,7 +99,7 @@ pub async fn load_badges_read_only(
 }
 
 /// Read-only veggie lover query — no evaluation, no inserts. Returns the
-/// highest earned tier, or None when the user holds no veggie_lover_* award.
+/// highest earned tier, or None when the user holds no `veggie_lover_*` award.
 pub async fn load_veggie_lover_read_only(
     client: &Client,
     user_id: Uuid,
@@ -156,14 +156,16 @@ mod tests {
         assert_eq!(entry.proof_count, 3);
     }
 
-    fn award(badge_key: &str, earned_at: &str, supporting: i32) -> VeggieLoverAwardRow {
-        VeggieLoverAwardRow {
+    fn award(
+        badge_key: &str,
+        earned_at: &str,
+        supporting: i32,
+    ) -> Result<VeggieLoverAwardRow, chrono::ParseError> {
+        Ok(VeggieLoverAwardRow {
             badge_key: badge_key.to_string(),
-            earned_at: chrono::DateTime::parse_from_rfc3339(earned_at)
-                .expect("valid rfc3339")
-                .with_timezone(&chrono::Utc),
+            earned_at: chrono::DateTime::parse_from_rfc3339(earned_at)?.with_timezone(&chrono::Utc),
             supporting_variety_count: supporting,
-        }
+        })
     }
 
     /// Validates: issue #124 AC — profile shows highest earned tier.
@@ -181,66 +183,72 @@ mod tests {
         assert_eq!(veggie_lover_tier("first_harvest"), None);
     }
 
-    /// Validates: issue #124 AC — no award means null veggieLover.
+    /// Validates: issue #124 AC — no award means null `veggieLover`.
     #[test]
-    fn summarize_returns_none_without_veggie_lover_awards() {
+    fn summarize_returns_none_without_veggie_lover_awards() -> Result<(), Box<dyn std::error::Error>>
+    {
         assert!(summarize_highest_veggie_lover_tier(&[]).is_none());
         assert!(summarize_highest_veggie_lover_tier(&[award(
             "first_harvest",
             "2024-06-01T00:00:00Z",
             3
-        )])
+        )?])
         .is_none());
+        Ok(())
     }
 
     /// Validates: issue #124 AC — highest earned tier wins over lower tiers.
     #[test]
-    fn summarize_picks_highest_earned_tier() {
+    fn summarize_picks_highest_earned_tier() -> Result<(), Box<dyn std::error::Error>> {
         let summary = summarize_highest_veggie_lover_tier(&[
-            award("veggie_lover_bronze", "2024-06-01T00:00:00Z", 5),
-            award("veggie_lover_gold", "2024-09-01T00:00:00Z", 25),
-            award("veggie_lover_silver", "2024-07-01T00:00:00Z", 12),
+            award("veggie_lover_bronze", "2024-06-01T00:00:00Z", 5)?,
+            award("veggie_lover_gold", "2024-09-01T00:00:00Z", 25)?,
+            award("veggie_lover_silver", "2024-07-01T00:00:00Z", 12)?,
         ])
-        .expect("gold award present");
+        .ok_or("missing gold award")?;
 
         assert_eq!(summary.badge_key, "veggie_lover_gold");
         assert_eq!(summary.tier, "gold");
         assert_eq!(summary.earned_at, "2024-09-01T00:00:00+00:00");
         assert_eq!(summary.supporting_variety_count, 25);
         assert!(summary.evidence_summary.contains("25"));
+        Ok(())
     }
 
     /// Validates: issue #124 AC — supporting count comes from the award
     /// snapshot (award-time value), and duplicate rows resolve to the
     /// earliest award of the top tier.
     #[test]
-    fn summarize_uses_award_time_count_and_earliest_tie() {
+    fn summarize_uses_award_time_count_and_earliest_tie() -> Result<(), Box<dyn std::error::Error>>
+    {
         let summary = summarize_highest_veggie_lover_tier(&[
-            award("veggie_lover_silver", "2024-08-01T00:00:00Z", 20),
-            award("veggie_lover_silver", "2024-07-01T00:00:00Z", 12),
+            award("veggie_lover_silver", "2024-08-01T00:00:00Z", 20)?,
+            award("veggie_lover_silver", "2024-07-01T00:00:00Z", 12)?,
         ])
-        .expect("silver award present");
+        .ok_or("missing silver award")?;
 
         assert_eq!(summary.tier, "silver");
         assert_eq!(summary.earned_at, "2024-07-01T00:00:00+00:00");
         assert_eq!(summary.supporting_variety_count, 12);
+        Ok(())
     }
 
-    /// Validates: issue #124 AC — veggieLover serializes with camelCase keys.
+    /// Validates: issue #124 AC — `veggieLover` serializes with `camelCase` keys.
     #[test]
-    fn veggie_lover_summary_serializes_camel_case() {
+    fn veggie_lover_summary_serializes_camel_case() -> Result<(), Box<dyn std::error::Error>> {
         let summary = summarize_highest_veggie_lover_tier(&[award(
             "veggie_lover_bronze",
             "2024-06-01T00:00:00Z",
             5,
-        )])
-        .expect("bronze award present");
-        let json = serde_json::to_value(&summary).expect("serialization failed");
+        )?])
+        .ok_or("missing bronze award")?;
+        let json = serde_json::to_value(&summary)?;
 
         assert_eq!(json["badgeKey"], "veggie_lover_bronze");
         assert_eq!(json["tier"], "bronze");
         assert_eq!(json["supportingVarietyCount"], 5);
         assert!(json["evidenceSummary"].is_string());
         assert!(json.get("earnedAt").is_some());
+        Ok(())
     }
 }
