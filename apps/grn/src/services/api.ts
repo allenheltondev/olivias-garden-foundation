@@ -1301,6 +1301,7 @@ export interface EntitlementsResponse {
 export interface CreateCheckoutSessionRequest {
   successUrl: string;
   cancelUrl: string;
+  tier?: 'supporter' | 'pro';
 }
 
 export interface CreateCheckoutSessionResponse {
