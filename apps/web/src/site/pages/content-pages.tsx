@@ -16,7 +16,7 @@ import {
 } from '../chrome';
 import { boardMembers, foundationOrganization } from '../organization';
 import { NewsletterSignup } from '../components/NewsletterSignup';
-import { StatsRow } from '../components/StatsRow';
+import { ImpactStats } from '../components/StatsRow';
 import { Testimonials } from '../components/Testimonials';
 import { buildResponsiveBackgroundImage, ResponsiveImage } from '../responsive-images';
 import { facebookUrl, goodRootsNetworkUrl, instagramUrl, webApiBase } from '../routes';
@@ -513,12 +513,7 @@ export function ImpactPage({ onNavigate }: { onNavigate: (path: string) => void;
         )}
       />
 
-      <Section
-        title="By the numbers."
-        body="These counts cover published stories. Some growers chose to share only their first name."
-      >
-        <StatsRow />
-      </Section>
+      <ImpactStats />
 
       <Showcase />
 

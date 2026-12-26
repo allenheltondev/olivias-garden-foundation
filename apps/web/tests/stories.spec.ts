@@ -43,12 +43,31 @@ test('mobile readers can continue within a theme and return to it', async ({ pag
   await select.selectOption('Family tradition');
   const first = page.locator('.grower-card a').first();
   await first.click();
-  await expect(page.locator('.grower-body time')).toHaveText('December 25, 2026');
+  const familyStories = stories.filter(s => s.themes.includes('Family tradition'));
+  const publishedDate = familyStories[0].publishedDate!;
+  const date = page.locator('.grower-body time');
+  await expect(date).toHaveAttribute('datetime', publishedDate);
+  await expect(date).toHaveText(new Date(publishedDate).toLocaleDateString('en-US', {
+    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+  }));
   await page.goBack();
   await expect(select).toHaveValue('Family tradition');
   await first.click();
   await page.locator('.grower-next').click();
-  await expect(page.locator('h1')).toHaveText(stories.filter(s => s.themes.includes('Family tradition'))[1].headline);
+  await expect(page.locator('h1')).toHaveText(familyStories[1].headline);
   await page.getByText('← Family tradition stories').click();
   await expect(select).toHaveValue('Family tradition');
+});
+
+test('impact separates foundation totals from published story counts', async ({ page }) => {
+  await page.route('**/impact-metrics', route => route.fulfill({
+    json: { items: [{ id: 'mail', label: 'Packets mailed', value: '123', caption: null, sortOrder: 1 }] },
+  }));
+  await page.goto('/impact');
+  const totals = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Foundation-wide totals' }) });
+  const published = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Published grower stories' }) });
+  await expect(totals).toContainText('Packets mailed');
+  await expect(totals).not.toContainText('States named in stories');
+  await expect(published).toContainText('States named in stories');
+  await expect(published).not.toContainText('Packets mailed');
 });

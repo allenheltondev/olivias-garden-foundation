@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Section } from '../chrome';
 import { stories } from '../stories.mjs';
 import { webApiBase } from '../routes';
 import './StatsRow.css';
@@ -21,7 +22,7 @@ type Tile = {
 const latestPublication = stories.map(s => s.publishedDate).sort().at(-1);
 const locations = new Set(stories.map(s => s.location).filter(Boolean));
 
-export function StatsRow({ className }: { className?: string }) {
+export function ImpactStats() {
   const [metrics, setMetrics] = useState<ImpactMetric[]>([]);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export function StatsRow({ className }: { className?: string }) {
         }
       })
       .catch(() => {
-        // Manual metrics are best-effort; live tiles still render.
+        // Manual metrics are best-effort; story counts still render.
       });
 
     return () => {
@@ -54,10 +55,26 @@ export function StatsRow({ className }: { className?: string }) {
     caption: metric.caption ?? undefined,
   }));
 
-  const tiles = [...storyTiles, ...manualTiles];
-
   return (
-    <dl className={['stats-row', className].filter(Boolean).join(' ')}>
+    <>
+      {manualTiles.length > 0 && (
+        <Section title="Foundation-wide totals">
+          <StatsRow tiles={manualTiles} />
+        </Section>
+      )}
+      <Section
+        title="Published grower stories"
+        body="These counts cover published stories. Some growers chose to share only their first name."
+      >
+        <StatsRow tiles={storyTiles} />
+      </Section>
+    </>
+  );
+}
+
+function StatsRow({ tiles }: { tiles: Tile[] }) {
+  return (
+    <dl className="stats-row">
       {tiles.map((tile) => (
         <div className="stats-row__tile" key={tile.key}>
           <dt className="stats-row__value">{tile.value}</dt>
