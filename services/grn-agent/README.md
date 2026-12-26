@@ -15,6 +15,7 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
 | --- | --- |
 | `src/index.mjs` | Starts `BedrockAgentCoreApp` and wires the real dependencies. |
 | `src/identity.mjs` | Reads the verified grower (`sub`) and bearer token that AgentCore's JWT authorizer passed through. |
+| `src/chat-entitlement.mjs` | The Pro gate: asks grn-api for the grower's entitlements before a turn. |
 | `src/sessions.mjs` | Starts and opens guided sessions, binds storage to the grower, checks ownership, and holds the per-conversation turn lease. |
 | `src/plans.mjs` | The plans a grower can start (`first-garden`) and each session's prompt, model and MCP server. |
 | `src/mcp.mjs` | The `MCP_ALLOWED_HOSTS` check and the grn-mcp client. The grower's token goes only to allowlisted hosts. |
@@ -30,6 +31,12 @@ rsc-core's deployment: this stack owns its runtime, chat table and role.
   client (`AllowedClients`, since access tokens carry `client_id` rather than
   `aud`) before anything reaches the runtime. A socket without a verified
   `sub` is closed with `unauthenticated`.
+- **Pro only.** Before every turn, new conversation or resumed, the runtime
+  calls grn-api `GET /me/entitlements` with the grower's token and requires
+  `ai.assistant.chat`. A refused turn opens no session, builds no agent,
+  loads no history and calls no model. If the answer cannot be had or read,
+  the turn is refused too (fail closed). `GRN_API_URL` comes from the GRN
+  stack's `ApiUrl` output.
 - **Session ownership.** A conversation is stored under
   `storageSessionId(sub, session_id)`, a digest of the verified grower and
   the browser's UUID. Another grower presenting the same UUID gets an empty
@@ -105,7 +112,25 @@ Client messages:
 - `reply` is the quick reply the grower tapped (rsc-core#302). It comes from
   the browser, so the turn loop checks it against what was offered.
 
-Errors are `{ "type": "error", "error": "<code>", "message": "...", "correlation_id": "..." }`
+The Pro gate's refusals have their own shape, with no `message`:
+
+```json
+{
+  "type": "error",
+  "error": "feature_locked",
+  "entitlement_key": "ai.assistant.chat",
+  "required_tier": "pro",
+  "upgrade_hint_key": "upgrade.pro",
+  "retryable": false,
+  "correlation_id": "6f1c2d9e-3b0a-4c47-9a51-0e8f3f6f2b11"
+}
+```
+
+`feature_locked` means the grower needs Pro.
+`entitlement_lookup_failed` carries the same fields with `retryable: true`:
+their plan could not be checked, so try again.
+
+Other errors are `{ "type": "error", "error": "<code>", "message": "...", "correlation_id": "..." }`
 with codes `unauthenticated`, `invalid_json`, `invalid_message`,
 `invalid_session`, `unknown_plan`, `not_found`, `forbidden`, `plan_mismatch`,
 `session_busy` (retry shortly), `turn_superseded` (the reply was not saved

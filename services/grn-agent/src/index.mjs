@@ -10,6 +10,9 @@
  * - The MCP_ALLOWED_HOSTS allowlist for forwarding the grower's token. An
  *   empty list fails closed (mcp.mjs).
  *
+ * The guide is also Pro only: every turn checks the grower's entitlements with
+ * grn-api first (chat-entitlement.mjs).
+ *
  * Deployed as a NODE_22 arm64 CodeZip (scripts/build.mjs and
  * scripts/package-artifact.mjs; template.yaml).
  */
@@ -24,6 +27,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { z } from 'zod';
 import { agentBuilder } from './agent.mjs';
+import { checkChatEntitlement, entitlementsUrlFor } from './chat-entitlement.mjs';
 import { fencedSnapshotStorage } from './fenced-storage.mjs';
 import { createConnection } from './connection.mjs';
 import { bearerToken, verifiedUserId } from './identity.mjs';
@@ -36,6 +40,8 @@ if (!tableName) throw new Error('TABLE_NAME is not set');
 
 const allowedHosts = parseAllowedHosts(env.MCP_ALLOWED_HOSTS);
 const memoryId = env.AGENT_MEMORY_ID;
+// Unset refuses every turn (chat-entitlement.mjs fails closed).
+const entitlementsUrl = entitlementsUrlFor(env.GRN_API_URL);
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const store = sessionStore({
@@ -104,6 +110,14 @@ const app = new BedrockAgentCoreApp({
       send,
       log,
       deps: {
+        checkChatEntitlement: ({ correlationId }) =>
+          checkChatEntitlement({
+            fetchImpl: fetch,
+            entitlementsUrl,
+            token: connectionToken,
+            correlationId,
+            onLookupFailure: (reason) => log.warn({ correlationId, reason }, 'Entitlement lookup failed')
+          }),
         openSession: ({ clientSessionId, planId }) => openGuidedSession({ store, clientSessionId, userId, planId, env }),
         buildAgent: (args) => buildAgent({ ...args, connectionToken, connectionCorrelationId }),
         handleUserMessage,

@@ -11,6 +11,9 @@
  * Error messages carry a stable `error` code and, for unexpected failures,
  * the turn's `correlation_id` so a grower's report can be traced.
  *
+ * The guide is Pro only (chat-entitlement.mjs). Every turn is checked before
+ * its session is opened, so a refused one writes, loads and calls nothing.
+ *
  * Turns on one connection run one at a time, in the order they arrive. Across
  * connections and runtime instances, a per-conversation lease in the chat
  * table lets one turn run at a time; a second socket gets `session_busy`.
@@ -72,6 +75,7 @@ export function parseClientMessage(raw) {
 
 /**
  * deps: {
+ *   checkChatEntitlement({ correlationId }) → { allowed } or { allowed: false, error },
  *   openSession({ clientSessionId, userId, planId }) → { config, plan, storageSessionId },
  *   buildAgent({ sessionId, userId, config, plan, fence }) → { agent, mcpClients },
  *   handleUserMessage(agent, options),
@@ -110,6 +114,13 @@ export function createConnection({ userId, send, log, deps }) {
   }
 
   async function runTurn(message) {
+    // Asked on every turn, so a downgrade or lapse applies to the next one.
+    const access = await deps.checkChatEntitlement({ correlationId: message.correlationId });
+    if (access?.allowed !== true) {
+      log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: access.error.error }, 'Turn refused');
+      send(access.error);
+      return false;
+    }
     // Ownership is checked again on every turn, before anything is loaded.
     const opened = await deps.openSession({ clientSessionId: message.sessionId, userId, planId: message.planId });
     const holder = deps.newHolderId();
@@ -155,6 +166,7 @@ export function createConnection({ userId, send, log, deps }) {
       // from what was saved, so the next turn reloads it.
       if (session && current === session) current.epoch = finished && released ? epoch : null;
     }
+    return true;
   }
 
   async function turn(raw) {
@@ -167,8 +179,9 @@ export function createConnection({ userId, send, log, deps }) {
     await withTurn(message.correlationId, async () => {
       const started = Date.now();
       try {
-        await runTurn(message);
-        log.info({ correlationId: message.correlationId, sessionId: message.sessionId, ms: Date.now() - started }, 'Turn finished');
+        if (await runTurn(message)) {
+          log.info({ correlationId: message.correlationId, sessionId: message.sessionId, ms: Date.now() - started }, 'Turn finished');
+        }
       } catch (error) {
         if (error instanceof SessionRefused) {
           log.warn({ correlationId: message.correlationId, userId, sessionId: message.sessionId, code: error.code }, 'Session refused');

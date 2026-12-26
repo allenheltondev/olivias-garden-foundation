@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { agentBuilder } from '../src/agent.mjs';
+import { checkChatEntitlement as checkGate } from '../src/chat-entitlement.mjs';
 import { MAX_REQUEST_LENGTH, createConnection, parseClientMessage } from '../src/connection.mjs';
 import { correlatedFetch, currentCorrelationId, turnCorrelationId, withTurn } from '../src/correlation.mjs';
 import { bearerToken, jwtClaims, verifiedUserId } from '../src/identity.mjs';
@@ -16,6 +17,8 @@ const SESSION_2 = '7f0e3f2c-6a1d-4f9c-8a4b-1d2e3f4a5b6c';
 const MCP_URL = 'https://api.example.org/grn-mcp';
 const ENV = { GRN_MCP_URL: MCP_URL, GUIDE_MODEL_ID: 'test-model' };
 const quiet = { info() {}, warn() {}, error() {} };
+// The Pro gate has its own tests (chat-entitlement.test.mjs).
+const allowPro = async () => ({ allowed: true });
 
 function jwt(claims) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -352,7 +355,7 @@ describe('a grower connection', () => {
   let holders = 0;
 
   /** A connection over a real session store; `table` may be shared to model two sockets. */
-  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage } = {}) {
+  function harness({ userId = GROWER, table = fakeTable(), handleUserMessage, checkChatEntitlement = allowPro } = {}) {
     const sent = [];
     const calls = { open: [], build: [], turns: [], closed: [] };
     const { store } = table;
@@ -361,6 +364,7 @@ describe('a grower connection', () => {
       send: (message) => sent.push(message),
       log: quiet,
       deps: {
+        checkChatEntitlement,
         openSession: (args) => {
           calls.open.push(args);
           return openGuidedSession({ store, ...args, userId, env: ENV });
@@ -416,6 +420,7 @@ describe('a grower connection', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowPro,
         // Even a store that ignored the owner binding must still refuse.
         openSession: (args) => openGuidedSession({ store: owner.table.store, ...args, clientSessionId: SESSION, userId: GROWER, env: ENV }).then(() => {
           throw new SessionRefused('forbidden', 'This conversation belongs to someone else.');
@@ -490,6 +495,94 @@ describe('a grower connection', () => {
     await connection.onMessage('not json');
     assert.equal(sent[0].error, 'invalid_json');
     assert.equal(calls.open.length, 0);
+  });
+
+  describe('the Pro gate', () => {
+    /** The real gate over a fake grn-api whose answer the test can change. */
+    function gated(plan, table = fakeTable()) {
+      const api = { plan };
+      const fetchImpl = async () => {
+        if (api.plan === 'down') throw new TypeError('fetch failed');
+        const entitlements = api.plan === 'pro' ? ['core.discovery', 'ai.assistant.chat'] : ['core.discovery'];
+        return new Response(JSON.stringify({ tier: api.plan, entitlements }));
+      };
+      const checkChatEntitlement = ({ correlationId }) =>
+        checkGate({ fetchImpl, entitlementsUrl: 'https://api.example.org/me/entitlements', token: 'grower-token', correlationId });
+      return { api, ...harness({ table, checkChatEntitlement }) };
+    }
+
+    const refusals = [
+      { plan: 'free', error: 'feature_locked', retryable: false },
+      { plan: 'supporter', error: 'feature_locked', retryable: false },
+      { plan: 'down', error: 'entitlement_lookup_failed', retryable: true }
+    ];
+
+    it('lets a Pro grower start and resume a chat', async () => {
+      const { connection, sent, calls } = gated('pro');
+      await connection.onMessage(message({ plan_id: 'first-garden' }));
+      await connection.onMessage(message({}));
+      assert.equal(calls.turns.length, 2);
+      assert.deepEqual(sent.map((out) => out.type), ['complete', 'complete']);
+    });
+
+    for (const { plan, error, retryable } of refusals) {
+      it(`refuses to start a chat (${plan}): nothing is opened, written, built or run`, async () => {
+        const { connection, sent, calls, table } = gated(plan);
+        await connection.onMessage(message({ plan_id: 'first-garden', correlation_id: 'turn-0003' }));
+        assert.deepEqual(sent, [
+          {
+            type: 'error',
+            error,
+            entitlement_key: 'ai.assistant.chat',
+            required_tier: 'pro',
+            upgrade_hint_key: 'upgrade.pro',
+            retryable,
+            correlation_id: 'turn-0003'
+          }
+        ]);
+        assert.deepEqual([calls.open.length, calls.build.length, calls.turns.length, table.items.size, table.reads.length], [0, 0, 0, 0, 0]);
+      });
+
+      it(`refuses to resume a chat (${plan}), even with the agent already built`, async () => {
+        const { api, connection, sent, calls, table } = gated('pro');
+        await connection.onMessage(message({ plan_id: 'first-garden' }));
+        const before = structuredClone([...table.items]);
+        const reads = table.reads.length;
+
+        api.plan = plan;
+        await connection.onMessage(message({}));
+        // A reconnect has no agent yet, and must not build one.
+        const reconnected = gated(plan, table);
+        await reconnected.connection.onMessage(message({}));
+
+        assert.equal(sent.at(-1).error, error);
+        assert.equal(reconnected.sent[0].error, error);
+        assert.deepEqual([calls.open.length, calls.build.length, calls.turns.length], [1, 1, 1]);
+        assert.deepEqual([reconnected.calls.open.length, reconnected.calls.build.length, reconnected.calls.turns.length], [0, 0, 0]);
+        assert.deepEqual([...table.items], before);
+        assert.equal(table.reads.length, reads);
+      });
+    }
+
+    it('lets the grower retry once the lookup works again', async () => {
+      const { api, connection, sent, calls } = gated('down');
+      await connection.onMessage(message({ plan_id: 'first-garden' }));
+      api.plan = 'pro';
+      await connection.onMessage(message({ plan_id: 'first-garden' }));
+      assert.equal(calls.turns.length, 1);
+      assert.equal(sent.at(-1).type, 'complete');
+    });
+
+    it('runs no turn when the gate itself throws', async () => {
+      const { connection, sent, calls } = harness({
+        checkChatEntitlement: async () => {
+          throw new Error('boom');
+        }
+      });
+      await connection.onMessage(message({ plan_id: 'first-garden' }));
+      assert.equal(sent[0].error, 'internal_error');
+      assert.deepEqual([calls.open.length, calls.turns.length], [0, 0]);
+    });
   });
 });
 
@@ -585,6 +678,7 @@ function connectionOn(table, { userId = GROWER, handleUserMessage } = {}) {
     send: (out) => sent.push(out),
     log: quiet,
     deps: {
+      checkChatEntitlement: allowPro,
       openSession: (args) => openGuidedSession({ store, ...args, userId, env: ENV }),
       buildAgent: async (args) => (calls.build.push(args), { agent: {}, mcpClients: [] }),
       handleUserMessage: handleUserMessage ?? (async (_agent, options) => options.send({ type: 'complete', session_id: options.sessionId })),
@@ -655,6 +749,7 @@ describe('a turn that outlives its lease', () => {
       send: (out) => sent.push(out),
       log: quiet,
       deps: {
+        checkChatEntitlement: allowPro,
         openSession: (args) => openGuidedSession({ store, ...args, userId: GROWER, env: ENV }),
         buildAgent: async ({ sessionId, fence }) => {
           builds.push(sessionId);

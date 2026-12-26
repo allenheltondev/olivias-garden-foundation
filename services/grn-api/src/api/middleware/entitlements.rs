@@ -283,6 +283,7 @@ mod tests {
         "ai.copilot.garden_review",
         "ai.feed_insights.read",
         "agent.tasks.automation",
+        "ai.assistant.chat",
     ];
 
     #[test]
