@@ -31,6 +31,9 @@ variables:
   - key: defaultCatalogCropId
     value: '8e7139d1-8aed-4228-bd5e-ff38c1311765'
     description: Stable fallback crop ID for CI when catalog chaining has not run yet
+  - key: proTaskId
+    value: ''
+    description: Agent task created by the pro entitlement matrix, updated by it too
   - key: listingId
     value: ''
     description: Captured listing ID for 409 conflict tests

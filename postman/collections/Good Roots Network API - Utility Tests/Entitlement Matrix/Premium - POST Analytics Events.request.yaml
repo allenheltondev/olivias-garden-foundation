@@ -1,7 +1,7 @@
 $kind: http-request
-name: 'Premium - POST /analytics/premium/events → non-403'
+name: 'Premium - POST /analytics/premium/events → 202'
 description: |-
-  Verifies that a pro-tier token is NOT rejected with 403
+  Verifies that a pro-tier token is accepted
   when calling the pro analytics event tracking endpoint.
 method: POST
 url: '{{baseUrl}}/analytics/pro/events'
@@ -22,6 +22,10 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status code is not 403", function () {
-          pm.expect(pm.response.code).to.not.equal(403);
+      pm.test("Status code is 202", function () {
+          pm.response.to.have.status(202);
+      });
+
+      pm.test("Response accepts the event", function () {
+          pm.expect(pm.response.json()).to.have.property("accepted", true);
       });

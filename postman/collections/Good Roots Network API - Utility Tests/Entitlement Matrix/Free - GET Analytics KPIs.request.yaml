@@ -22,7 +22,7 @@ scripts:
       pm.test("Response contains feature_locked error with correct entitlement fields", function () {
           const body = pm.response.json();
           pm.expect(body).to.have.property("error", "feature_locked");
-          pm.expect(body).to.have.property("entitlementKey").that.is.a("string");
+          pm.expect(body).to.have.property("entitlementKey", "pro.analytics.read");
           pm.expect(body).to.have.property("requiredTier", "pro");
           pm.expect(body).to.have.property("upgradeHintKey").that.is.a("string");
       });

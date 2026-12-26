@@ -1,7 +1,7 @@
 $kind: http-request
-name: 'Premium - GET /agent-tasks → non-403'
+name: 'Premium - GET /agent-tasks → 200'
 description: |-
-  Verifies that a pro-tier token is NOT rejected with 403
+  Verifies that a pro-tier token is accepted
   when listing agent tasks.
 method: GET
 url: '{{baseUrl}}/agent-tasks'
@@ -13,6 +13,10 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status code is not 403", function () {
-          pm.expect(pm.response.code).to.not.equal(403);
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Response lists agent tasks", function () {
+          pm.expect(pm.response.json()).to.have.property("items");
       });

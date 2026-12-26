@@ -78,10 +78,6 @@ pub async fn create_agent_task(
 ) -> Result<Response<Body>, lambda_http::Error> {
     let user_id = extract_user_id(request)?;
     let payload: CreateAgentTaskRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if payload.name.trim().is_empty() || payload.instruction.trim().is_empty() {
         return error_response(400, "name and instruction are required");
@@ -89,6 +85,11 @@ pub async fn create_agent_task(
 
     if payload.schedule_cron.split_whitespace().count() < 5 {
         return error_response(400, "scheduleCron must look like a cron expression");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -127,13 +128,14 @@ pub async fn update_agent_task_status(
     let task_uuid = Uuid::parse_str(task_id)
         .map_err(|_| lambda_http::Error::from("taskId must be a valid UUID"))?;
     let payload: UpdateAgentTaskStatusRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if !matches!(payload.status.as_str(), "active" | "paused") {
         return error_response(400, "status must be active or paused");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -224,4 +226,81 @@ fn error_response(status: u16, message: &str) -> Result<Response<Body>, lambda_h
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::handlers::gate_test_support::{assert_gate, TestUser, GATE_CASES};
+
+    #[tokio::test]
+    async fn list_gate_allows_only_pro() {
+        for case in GATE_CASES {
+            let Some(user) = TestUser::seed(case.tier).await else {
+                return;
+            };
+            let request = user.request(case.claimed_tier, "GET", "/agent-tasks", "");
+
+            let response = list_agent_tasks(&request, "gate-test").await.unwrap();
+
+            assert_gate(case.tier, &response, "agent.tasks.automation", 200);
+            user.delete().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn create_gate_allows_only_pro() {
+        for case in GATE_CASES {
+            let Some(user) = TestUser::seed(case.tier).await else {
+                return;
+            };
+            let request = user.request(
+                case.claimed_tier,
+                "POST",
+                "/agent-tasks",
+                r#"{"name":"Plan","scheduleCron":"0 9 * * 1","instruction":"Plan the week"}"#,
+            );
+
+            let response = create_agent_task(&request, "gate-test").await.unwrap();
+
+            assert_gate(case.tier, &response, "agent.tasks.automation", 201);
+            user.delete().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn update_gate_allows_only_pro() {
+        for case in GATE_CASES {
+            let Some(user) = TestUser::seed(case.tier).await else {
+                return;
+            };
+            let client = &user.client;
+            let task_id: Uuid = client
+                .query_one(
+                    "
+                    insert into agent_tasks (user_id, name, schedule_cron, instruction, status)
+                    values ($1, 'Plan', '0 9 * * 1', 'Plan the week', 'active')
+                    returning id
+                    ",
+                    &[&user.id],
+                )
+                .await
+                .unwrap()
+                .get("id");
+            let request = user.request(
+                case.claimed_tier,
+                "PUT",
+                "/agent-tasks",
+                r#"{"status":"paused"}"#,
+            );
+
+            let response = update_agent_task_status(&request, "gate-test", &task_id.to_string())
+                .await
+                .unwrap();
+
+            assert_gate(case.tier, &response, "agent.tasks.automation", 200);
+            user.delete().await;
+        }
+    }
 }

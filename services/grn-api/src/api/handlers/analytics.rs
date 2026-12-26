@@ -29,13 +29,6 @@ pub async fn track_pro_event(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    let client = db::connect().await?;
-    if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
-    {
-        return json_response(403, &feature_locked.to_response());
-    }
-
     let payload: TrackEventRequest = parse_json_body(request)?;
 
     if !matches!(
@@ -43,6 +36,13 @@ pub async fn track_pro_event(
         "paywall_view" | "checkout_start" | "subscribe" | "cancel"
     ) {
         return error_response(400, "Unsupported analytics event");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) =
+        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
+    {
+        return json_response(403, &feature_locked.to_response());
     }
 
     client
@@ -187,4 +187,46 @@ fn count_to_f64(value: i64) -> f64 {
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::handlers::gate_test_support::{assert_gate, TestUser, GATE_CASES};
+
+    #[tokio::test]
+    async fn track_event_gate_allows_only_pro() {
+        for case in GATE_CASES {
+            let Some(user) = TestUser::seed(case.tier).await else {
+                return;
+            };
+            let request = user.request(
+                case.claimed_tier,
+                "POST",
+                "/analytics/pro/events",
+                r#"{"eventName":"paywall_view"}"#,
+            );
+
+            let response = track_pro_event(&request, "gate-test").await.unwrap();
+
+            assert_gate(case.tier, &response, "pro.analytics.read", 202);
+            user.delete().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn kpis_gate_allows_only_pro() {
+        for case in GATE_CASES {
+            let Some(user) = TestUser::seed(case.tier).await else {
+                return;
+            };
+            let request = user.request(case.claimed_tier, "GET", "/analytics/pro/kpis", "");
+
+            let response = get_pro_kpis(&request, "gate-test").await.unwrap();
+
+            assert_gate(case.tier, &response, "pro.analytics.read", 200);
+            user.delete().await;
+        }
+    }
 }

@@ -625,6 +625,62 @@ fn json_response<T: Serialize>(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::handlers::gate_test_support::{TestUser, GATE_CASES};
+
+    #[tokio::test]
+    async fn derived_feed_stays_open_and_only_pro_gets_the_ai_summary() {
+        // A geohash cell of its own, seeded with a signal and a cached summary
+        // so that a pro caller has a summary to receive.
+        const GEO: &str = "zzgt";
+
+        for case in GATE_CASES {
+            let Some(user) = TestUser::seed(case.tier).await else {
+                return;
+            };
+            user.client
+                .batch_execute(&format!(
+                    "
+                    delete from derived_supply_signals where geo_boundary_key = '{GEO}';
+                    delete from derived_signal_summaries where geo_boundary_key = '{GEO}';
+                    insert into derived_supply_signals
+                      (geo_boundary_key, geo_precision, window_days, bucket_start, expires_at)
+                    values ('{GEO}', 4, 7, now(), now() + interval '1 hour');
+                    insert into derived_signal_summaries
+                      (geo_boundary_key, window_days, summary_text, model_id, model_version,
+                       expires_at)
+                    values ('{GEO}', 7, 'cached summary', 'mock', 'v1', now() + interval '1 hour');
+                    "
+                ))
+                .await
+                .unwrap();
+            let request = user.request(
+                case.claimed_tier,
+                "GET",
+                &format!("/feed/derived?geoKey={GEO}&windowDays=7"),
+                "",
+            );
+
+            let response = get_derived_feed(&request, "gate-test").await.unwrap();
+
+            assert_eq!(response.status(), 200, "tier {}", case.tier);
+            let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+            if case.tier == "pro" {
+                assert_eq!(body["aiSummary"]["summaryText"], "cached summary");
+            } else {
+                assert!(body["aiSummary"].is_null(), "tier {}", case.tier);
+            }
+            user.client
+                .batch_execute(&format!(
+                    "
+                    delete from derived_supply_signals where geo_boundary_key = '{GEO}';
+                    delete from derived_signal_summaries where geo_boundary_key = '{GEO}';
+                    "
+                ))
+                .await
+                .unwrap();
+            user.delete().await;
+        }
+    }
 
     #[test]
     fn parse_derived_feed_query_defaults() {

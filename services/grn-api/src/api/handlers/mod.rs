@@ -14,6 +14,8 @@ pub mod feed;
 pub mod garden_canvas;
 pub mod garden_review;
 pub mod garden_share;
+#[cfg(test)]
+pub mod gate_test_support;
 pub mod guidance;
 pub mod journal;
 pub mod listing;
