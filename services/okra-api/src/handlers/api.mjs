@@ -45,6 +45,7 @@ import {
 import { acknowledgeFirstGardenOffer, claimFirstGardenOffer } from '../services/first-garden-offer.mjs';
 import { getUserActivity } from '../services/user-activity.mjs';
 import { listSeedShipmentPins } from '../services/seed-shipment-pins.mjs';
+import { summarizeByRegion } from '../services/region-summary.mjs';
 import { buildSubmissionContext, getIpHashKey } from '../services/submission-context.mjs';
 import { getDonationRefKey, issueDonationRef } from '../services/donation-ref.mjs';
 import { getCurrentSettings } from '../services/seed-fulfillment-settings.mjs';
@@ -557,7 +558,7 @@ app.get('/stats', async () => {
   const client = await createDbClient();
   await client.connect();
   try {
-    const [res, seedPacketsSent] = await Promise.all([
+    const [res, regionRes, seedPacketsSent] = await Promise.all([
       client.query(
         `SELECT
            COUNT(*)::int AS total_pins,
@@ -567,11 +568,24 @@ app.get('/stats', async () => {
          WHERE status = 'approved'
            AND NOT (display_lat = 0 AND display_lng = 0)`
       ),
+      client.query(
+        `SELECT id, display_lat, display_lng, privacy_mode, country
+         FROM submissions
+         WHERE status = 'approved'
+           AND NOT (display_lat = 0 AND display_lng = 0)
+           AND country IS NOT NULL AND country <> ''`
+      ),
       getSeedPacketsSentCount()
     ]);
     const { total_pins, country_count, contributor_count } = res.rows[0];
     return new Response(
-      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent }),
+      JSON.stringify({
+        total_pins,
+        country_count,
+        contributor_count,
+        seed_packets_sent: seedPacketsSent,
+        by_region: summarizeByRegion(regionRes.rows)
+      }),
       {
         status: 200,
         headers: {

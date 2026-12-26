@@ -154,7 +154,8 @@ function applyHead(templateHtml, route) {
 
   // Remove any previous prerender JSON-LD so reruns are idempotent.
   html = html.replace(/\s*<script type="application\/ld\+json" data-seo-id="[^"]*">[\s\S]*?<\/script>/g, '');
-  html = html.replace('</head>', `${jsonLdScripts}</head>`);
+  // Function replacers: page content may contain "$&"-style sequences.
+  html = html.replace('</head>', () => `${jsonLdScripts}</head>`);
 
   return html;
 }
@@ -180,9 +181,9 @@ function applyBody(html, route) {
   // because React.createRoot().render() would replace it on hydration; placing
   // it as a sibling lets browsers ignore it entirely once JS runs.
   if (/<div id="root"><\/div>/i.test(html)) {
-    html = html.replace(/<div id="root"><\/div>/i, `<div id="root"></div>\n${noscriptBlock}`);
+    html = html.replace(/<div id="root"><\/div>/i, () => `<div id="root"></div>\n${noscriptBlock}`);
   } else {
-    html = html.replace('</body>', `${noscriptBlock}  </body>`);
+    html = html.replace('</body>', () => `${noscriptBlock}  </body>`);
   }
 
   return html;

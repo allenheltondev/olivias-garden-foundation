@@ -2095,6 +2095,26 @@ components:
           type: integer
         contributor_count:
           type: integer
+        by_region:
+          type: array
+          description: >-
+            Gardens per region, sorted by count. The region is a US state for
+            pins in the United States (from the pin's public, privacy-fuzzed
+            position) and otherwise the country.
+          items:
+            type: object
+            required:
+              - region
+              - country
+              - count
+            properties:
+              region:
+                type: string
+              country:
+                type: string
+              count:
+                type: integer
+                minimum: 1
 
     ErrorResponse:
       type: object

@@ -74,6 +74,11 @@ const OkraGuidePage = lazy(async () => {
   return { default: module.OkraGuidePage };
 });
 
+const WhereOkraIsGrowingPage = lazy(async () => {
+  const module = await import('./site/pages/WhereOkraIsGrowingPage');
+  return { default: module.WhereOkraIsGrowingPage };
+});
+
 const WorkshopsPage = lazy(async () => {
   const module = await import('./site/pages/WorkshopsPage');
   return { default: module.WorkshopsPage };
@@ -433,6 +438,20 @@ function App() {
                   authSession={authSession}
                   authReady={authReady}
                   onNavigate={navigate}
+                />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/okra/where-okra-is-growing"
+            element={
+              <Suspense fallback={routeFallback}>
+                <WhereOkraIsGrowingPage
+                  onNavigate={navigate}
+                  authEnabled={authConfig.enabled}
+                  authSession={authSession}
+                  onLogin={openLoginPage}
+                  onSignup={openSignupPage}
                 />
               </Suspense>
             }

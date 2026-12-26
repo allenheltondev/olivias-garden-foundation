@@ -23,6 +23,8 @@ import {
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
+import { buildWhereOkraIsGrowing, whereOkraJsonLdId } from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
 export const instagramUrl = 'https://instagram.com/oliviasgardentx';
@@ -123,6 +125,10 @@ export const faqJsonLd = {
     acceptedAnswer: { '@type': 'Answer', text: item.answer },
   }))),
 };
+
+// "Where okra is growing": numbers come from the committed snapshot so they are
+// in the prerendered HTML. The React page refreshes them in the browser.
+const whereOkraModel = buildWhereOkraIsGrowing({ ...whereOkraIsGrowingSnapshot, siteUrl });
 
 /** @returns {SeoRoute} */
 function buildOkraGuideSeoRoute(guide) {
@@ -311,6 +317,7 @@ export const seoRoutes = [
           Okra Project garden becomes visible.
         </li>
       </ol>
+      <p>See <a href="${whereOkraModel.path}">where okra is growing</a> by state and region.</p>
 ${renderGuideListHtml(okraGuides)}
       <p>
         Plan your own beds with the free <a href="/good-roots">Good Roots garden planner</a>, learn the
@@ -318,6 +325,18 @@ ${renderGuideListHtml(okraGuides)}
         program</a>.
       </p>
     `,
+  },
+  {
+    path: whereOkraModel.path,
+    title: whereOkraModel.title,
+    description:
+      'See where Okra Project gardens are growing: gardens on the map, states and regions, seed packets mailed, and photos and stories from growers.',
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: whereOkraModel.asOf },
+    bodyFallback: whereOkraModel.fallbackHtml,
+    extraJsonLd: whereOkraModel.jsonLd.map((data) => ({ id: whereOkraJsonLdId(data), data })),
   },
   {
     path: '/impact',

@@ -22,3 +22,20 @@ scripts:
           pm.expect(body).to.have.property("contributor_count").that.is.a("number");
           pm.expect(body).to.have.property("seed_packets_sent").that.is.a("number");
       });
+
+      pm.test("Response breaks gardens down by region", function () {
+          const body = pm.response.json();
+          pm.expect(body.by_region).to.be.an("array");
+          body.by_region.forEach(function (row) {
+              pm.expect(row).to.have.all.keys("region", "country", "count");
+              pm.expect(row.region).to.be.a("string").that.is.not.empty;
+              pm.expect(row.country).to.be.a("string").that.is.not.empty;
+              pm.expect(row.count).to.be.a("number").that.is.above(0);
+          });
+      });
+
+      pm.test("Region totals never exceed the gardens on the map", function () {
+          const body = pm.response.json();
+          const counted = body.by_region.reduce(function (sum, row) { return sum + row.count; }, 0);
+          pm.expect(counted).to.be.at.most(body.total_pins);
+      });

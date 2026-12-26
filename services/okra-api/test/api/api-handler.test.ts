@@ -82,7 +82,8 @@ describe('api handler wrapper', () => {
       total_pins: 3,
       country_count: 2,
       contributor_count: 2,
-      seed_packets_sent: 9
+      seed_packets_sent: 9,
+      by_region: []
     });
     expect(res.headers['x-correlation-id']).toBe('corr-123');
   });

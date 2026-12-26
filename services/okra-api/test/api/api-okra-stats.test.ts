@@ -106,6 +106,7 @@ describe('GET /okra/stats — correct aggregates with mixed data', () => {
       country_count: 7,
       contributor_count: 15,
       seed_packets_sent: 12,
+      by_region: [],
     });
   });
 });
@@ -248,5 +249,61 @@ describe('GET /okra/stats — database error handling', () => {
     expect(body.error.message).toBe('An unexpected error occurred');
 
     consoleSpy.mockRestore();
+  });
+});
+
+describe('GET /okra/stats — by_region', () => {
+  const pin = (id: string, country: string | null, lat: number, lng: number) => ({
+    id,
+    country,
+    display_lat: lat,
+    display_lng: lng,
+    privacy_mode: 'city',
+  });
+
+  it('counts US gardens by state and others by country, without coordinates', async () => {
+    queryResponses = {
+      'COUNT(*)': {
+        rows: [{ total_pins: 5, country_count: 2, contributor_count: 5 }],
+        rowCount: 1,
+      },
+      'SELECT id, display_lat': {
+        rows: [
+          pin('a', 'United States of America', 30.27, -97.74), // Austin
+          pin('b', 'United States of America', 32.78, -96.8), // Dallas
+          pin('c', 'United States of America', 35.47, -97.52), // Oklahoma City
+          pin('d', 'Brazil', -23.55, -46.63),
+          pin('e', null, 10, 10),
+        ],
+        rowCount: 5,
+      },
+    };
+
+    const res = await handler(makeRestApiEvent('/okra/stats'));
+    const { statusCode, body } = parseRes(res);
+
+    expect(statusCode).toBe(200);
+    expect(body.by_region).toEqual([
+      { region: 'Texas', country: 'United States of America', count: 2 },
+      { region: 'Brazil', country: 'Brazil', count: 1 },
+      { region: 'Oklahoma', country: 'United States of America', count: 1 },
+    ]);
+  });
+
+  it('only counts approved pins that have a location', async () => {
+    queryResponses = {
+      'COUNT(*)': {
+        rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }],
+        rowCount: 1,
+      },
+    };
+
+    await handler(makeRestApiEvent('/okra/stats'));
+
+    const sql = mockClient.query.mock.calls
+      .map(([text]) => text)
+      .find((text) => text.includes('SELECT id, display_lat'));
+    expect(sql).toContain("status = 'approved'");
+    expect(sql).toContain('NOT (display_lat = 0 AND display_lng = 0)');
   });
 });

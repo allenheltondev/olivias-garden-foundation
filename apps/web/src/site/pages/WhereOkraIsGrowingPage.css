@@ -1,0 +1,103 @@
+.where-okra {
+  display: grid;
+  gap: 2.5rem;
+}
+
+.where-okra__numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+
+.where-okra__number {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 1rem;
+  border: 1px solid var(--site-border);
+  border-radius: 0.75rem;
+}
+
+.where-okra__number dt {
+  color: var(--site-muted);
+}
+
+.where-okra__number dd {
+  margin: 0;
+  color: var(--site-branch);
+  font-family: var(--site-display);
+  font-size: 2rem;
+}
+
+.where-okra__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.where-okra__table th,
+.where-okra__table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--site-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.where-okra__table td {
+  width: 50%;
+}
+
+.where-okra__count {
+  display: inline-block;
+  min-width: 3.5rem;
+}
+
+.where-okra__bar {
+  display: inline-block;
+  width: calc(100% - 4rem);
+  vertical-align: middle;
+}
+
+.where-okra__bar > span {
+  display: block;
+  height: 0.6rem;
+  border-radius: 0 4px 4px 0;
+  background: var(--site-leaf);
+}
+
+.where-okra__stories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.where-okra__story {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.where-okra__story img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.75rem;
+}
+
+.where-okra__story blockquote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.where-okra__story figcaption {
+  color: var(--site-muted);
+}
+
+.where-okra__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
