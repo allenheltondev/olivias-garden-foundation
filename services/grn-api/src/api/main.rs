@@ -6,6 +6,7 @@ mod auth;
 mod badge_cabinet;
 mod badge_evidence;
 mod db;
+mod flower_power;
 mod gardener_tier;
 mod handlers;
 mod location;

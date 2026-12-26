@@ -1,5 +1,6 @@
 use crate::badge_cabinet;
 use crate::db;
+use crate::flower_power;
 use crate::gardener_tier;
 use crate::location;
 use crate::middleware::entitlements;
@@ -504,6 +505,8 @@ async fn to_me_response(
         }
     };
 
+    let flower_power = flower_power::load_highest_read_only(client, user_id).await?;
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -523,6 +526,7 @@ async fn to_me_response(
         },
         gardener_tier,
         badge_cabinet,
+        flower_power,
         seasonal_timeline,
         experience_level,
         experience_signals,

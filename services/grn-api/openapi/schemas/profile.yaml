@@ -31,6 +31,29 @@ MeProfileResponse:
     ratingSummary:
       $ref: '#/UserRatingSummary'
       nullable: true
+    flowerPower:
+      $ref: '#/FlowerPowerBadge'
+      nullable: true
+      description: Highest earned Flower Power tier; null until bronze is earned.
+
+FlowerPowerBadge:
+  type: object
+  required: [badgeKey, tier, earnedAt, supportingVarietyCount, evidenceSummary]
+  properties:
+    badgeKey:
+      type: string
+      enum: [flower_power_bronze, flower_power_silver, flower_power_gold]
+    tier:
+      type: string
+      enum: [bronze, silver, gold]
+    earnedAt:
+      type: string
+      format: date-time
+    supportingVarietyCount:
+      type: integer
+      description: Distinct flower varieties with photo proof when this tier was awarded.
+    evidenceSummary:
+      type: string
 
 PutMeRequest:
   type: object
