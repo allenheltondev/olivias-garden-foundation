@@ -428,6 +428,25 @@ fn should_mark_onboarding_complete(payload: &PutMeRequest) -> bool {
     false
 }
 
+fn seasonal_timeline(
+    badge_cabinet: &[badge_cabinet::BadgeCabinetEntry],
+) -> Vec<SeasonalTimelineEntry> {
+    badge_cabinet
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .badge_key
+                .strip_prefix("gardener_season_")
+                .and_then(|level| level.parse::<i32>().ok())
+                .map(|level| SeasonalTimelineEntry {
+                    badge_key: entry.badge_key.clone(),
+                    level,
+                    earned_at: entry.earned_at.clone(),
+                })
+        })
+        .collect()
+}
+
 async fn to_me_response(
     client: &tokio_postgres::Client,
     user_row: Row,
@@ -477,20 +496,7 @@ async fn to_me_response(
 
     let curated_tips = recommend_curated_tips(experience_level, season, zone, &[], 6);
 
-    let seasonal_timeline = badge_cabinet
-        .iter()
-        .filter_map(|entry| {
-            entry
-                .badge_key
-                .strip_prefix("gardener_season_")
-                .and_then(|level| level.parse::<i32>().ok())
-                .map(|level| SeasonalTimelineEntry {
-                    badge_key: entry.badge_key.clone(),
-                    level,
-                    earned_at: entry.earned_at.clone(),
-                })
-        })
-        .collect();
+    let seasonal_timeline = seasonal_timeline(&badge_cabinet);
 
     let gardener_tier = match gardener_tier::load_tier_read_only(client, user_id).await {
         Ok(tier) => tier,

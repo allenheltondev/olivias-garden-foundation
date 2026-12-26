@@ -1,3 +1,4 @@
+import { stories, storySchema } from './stories.mjs';
 import { useEffect } from 'react';
 import { foundationOrganization } from './organization';
 import type { AppRoute } from './routes';
@@ -80,6 +81,11 @@ export function useRouteSeo(route: AppRoute, pathname: string) {
   useEffect(() => {
     const pageTitle = buildPageTitle(route);
     const pageUrl = absoluteUrl(pathname === '/' ? '/' : pathname);
+    if (route.path === '/stories' || route.path.startsWith('/stories/')) {
+      ensureStructuredData('growers', storySchema(siteUrl, stories.find(s => route.path === '/stories/' + s.slug)));
+    } else {
+      removeStructuredData('growers');
+    }
     const pageImage = absoluteUrl(route.seoImage ?? socialShareImage);
     const pageImageAlt = route.seoImageAlt ?? socialShareImageAlt;
     const robots = route.allowIndex === false

@@ -135,6 +135,15 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.environment_name == 'prod' && '0' || '1' }}
+
+      - name: Determine original grower story publication date
+        if: inputs.environment_name == 'prod'
+        run: |
+          epoch=$(git log --first-parent --diff-filter=A --format=%ct -- apps/web/src/site/stories.json | tail -1)
+          test -n "$epoch"
+          echo "VITE_STORY_LAUNCH_DATE=$(date -u -d "@$epoch" +%F)" >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4.3.1

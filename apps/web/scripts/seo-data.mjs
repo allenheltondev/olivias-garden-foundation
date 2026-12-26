@@ -1,3 +1,5 @@
+import impact from '../src/site/impact-snapshot.json' with { type: 'json' };
+import { stories, storyRoutes, storySchema } from '../src/site/stories.mjs';
 // Canonical SEO/prerender metadata for the foundation site.
 //
 // Why this file exists:
@@ -174,7 +176,22 @@ export const whereOkraIsGrowing = buildWhereOkraIsGrowing({
 });
 
 /** @type {SeoRoute[]} */
+function buildStoryRoute(route) {
+  const story = stories.find(s => route.path === '/stories/' + s.slug);
+  const content = story
+    ? [ [story.displayName, story.location].filter(Boolean).join(', '), ...story.body ]
+        .map(text => `<p>${escapeHtml(text)}</p>`).join('')
+    : stories.map(s => `<p><a href="/stories/${s.slug}">${escapeHtml(s.headline)}</a></p>`).join('');
+  return {
+    ...route,
+    sitemap: { changefreq: 'monthly', priority: 0.7 },
+    bodyFallback: `<h1>${escapeHtml(route.title)}</h1>${content}<a href="/okra">Get free seeds</a>`,
+    extraJsonLd: [{ id: 'growers', data: storySchema(siteUrl, story) }],
+  };
+}
+
 export const seoRoutes = [
+  ...storyRoutes.map(buildStoryRoute),
   {
     path: '/',
     title: "Olivia's Garden Foundation",
@@ -335,15 +352,21 @@ ${renderGuideListHtml(okraGuides)}
   },
   {
     path: '/impact',
-    title: "What we're building",
+    title: "Our impact",
     description:
-      "See what's growing at Olivia's Garden in McKinney, Texas: seasonal vegetables, flowers, animals, and the next steps for seed sharing and hands-on learning.",
+      "Read grower stories and see how gifts help Olivia's Garden cover seed packets, postage and bee signs.",
     seoImage: '/images/social/impact.png',
     seoImageAlt: "A basket of freshly harvested vegetables on the grass, with the headline: What we're growing.",
     prerender: true,
     sitemap: { changefreq: 'monthly', priority: 0.7 },
     bodyFallback: `
-      <h1>What's growing at Olivia's Garden right now</h1>
+      <h1>Where Olivia's seeds are going</h1>
+      <h2>Foundation-wide totals</h2>
+      <p>As of ${escapeHtml(impact.asOf)}</p>
+      ${impact.groups.map(group => `<h3>${escapeHtml(group.title)}</h3><dl>${group.tiles.map(tile =>
+        `<dt>${escapeHtml(tile.label)}</dt><dd>${escapeHtml(tile.value)} ${escapeHtml(tile.caption ?? '')}</dd>`
+      ).join('')}</dl>`).join('')}
+      <p><a href="/stories">Read grower stories</a></p>
       <p>
         The foundation is already doing real work. On the land in McKinney, Texas right now:
         productive garden beds, flowers, chickens, turkeys, geese, goats, bees, and guineas. A

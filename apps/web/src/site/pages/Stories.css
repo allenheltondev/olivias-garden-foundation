@@ -1,0 +1,132 @@
+.grower-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.grower-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .8rem;
+  --card-padding: clamp(1rem, 3vw, 2rem);
+  padding: var(--card-padding);
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background: #fffaf1;
+  border: 1px solid #dedfcc;
+  color: #243c29;
+  font-size: 1.1rem;
+  line-height: 1.6;
+}
+
+.grower-card :is(h3, p) { margin: 0; max-width: 60ch; }
+.grower-card h3 { font-size: 1.4rem; line-height: 1.3; }
+.grower-card strong { margin-top: auto; }
+.grower-card img, .grower-body img { max-width: 100%; border-radius: 1rem; }
+.grower-seedling { width: 4rem; padding: .6rem; background: #e6efd9; }
+.grower-body { max-width: 64ch; margin: 2rem auto; padding: 0 1rem; font-size: 1.2rem; line-height: 1.75; }
+.grower-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.grower-actions button {
+  cursor: pointer;
+  border: 1px solid #315e31;
+  color: #315e31;
+  background: white;
+  border-radius: 2rem;
+  font: inherit;
+  padding: .7rem 1rem;
+}
+.grower-actions button:is(:hover, [aria-pressed=true]) { color: white; background: #315e31; }
+
+.grower-quote {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  background: #e5edda;
+  color: #243c29;
+  border-radius: 1rem;
+}
+.grower-quote blockquote {
+  margin: 0 0 .75rem;
+  font: 1.25rem/1.4 Georgia, serif;
+  max-width: 42ch;
+}
+.grower-card { position: relative; }
+.grower-card:nth-child(3n + 2) { background: #f2f6e9; }
+.grower-card:nth-child(3n) { background: #fcf1df; }
+.grower-card a::after { content: ''; position: absolute; inset: 0; border-radius: 1.25rem; }
+.grower-card:hover, .grower-card:focus-within { outline: 2px solid #315e31; }
+.grower-nav { margin-top: 2rem; }
+.grower-next {
+  display: block;
+  width: 100%;
+  padding: 1rem;
+  background: #e5edda;
+  color: #243c29;
+  border-radius: 1rem;
+  font-size: 1rem;
+  text-decoration: none;
+}
+.grower-next strong { display: block; font-size: 1.2rem; text-decoration: underline; }
+.grower-select { display: none; }
+@media (max-width: 700px) {
+  .grower-filters { display: none; }
+  .grower-select { display: flex; align-items: center; gap: .75rem; }
+  .grower-select select {
+    flex: 1;
+    min-width: 0;
+    padding: .75rem;
+    font: inherit;
+    border-radius: .75rem;
+    border: 1px solid #315e31;
+    color: #243c29;
+    background: white;
+  }
+}
+
+.grower-card .grower-cover {
+  width: calc(100% + 2 * var(--card-padding));
+  max-width: none;
+  margin: calc(-1 * var(--card-padding)) calc(-1 * var(--card-padding)) .4rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0;
+}
+.grower-quote img {
+  width: 100%;
+  max-height: 16rem;
+  object-fit: cover;
+  border-radius: .75rem;
+  margin-bottom: .75rem;
+}
+.grower-gallery { margin-block: 1.25rem; }
+.grower-gallery figure { margin: 0; }
+.grower-gallery figure img {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  background: #f2eedf;
+}
+.grower-gallery figcaption { font-size: 1rem; }
+.grower-gallery [role=group] {
+  display: flex;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-top: .75rem;
+}
+.grower-gallery button {
+  padding: .2rem;
+  border: 2px solid transparent;
+  border-radius: .75rem;
+  background: transparent;
+  cursor: pointer;
+}
+.grower-gallery button[aria-pressed=true] { border-color: #315e31; }
+.grower-gallery button img {
+  display: block;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: .5rem;
+  object-fit: cover;
+}

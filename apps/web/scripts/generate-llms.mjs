@@ -1,3 +1,4 @@
+import { storyRoutes } from '../src/site/stories.mjs';
 // Adds published okra guides to dist/llms.txt (copied from public/llms.txt by
 // Vite). Guides are listed under "## Okra Growing Guides", right after
 // "## Key Pages", so LLM crawlers can find and cite them. Drafts are never
@@ -34,7 +35,9 @@ export function withGuideSection(text, guides) {
 
 async function main() {
   const published = okraGuides.filter((guide) => guide.status === 'published');
-  const text = await readFile(llmsPath, 'utf8');
+  const source = await readFile(llmsPath, "utf8");
+  const entries = storyRoutes.map(r => "- " + siteUrl + r.path + " : " + r.title);
+  const text = source.split("\n## Grower Stories\n")[0].trimEnd() + "\n\n## Grower Stories\n\n" + entries.join("\n") + "\n";
   await writeFile(llmsPath, withGuideSection(text, published), 'utf8');
   console.log(`generate-llms: listed ${published.length} okra guide(s) in ${llmsPath}`);
 }

@@ -1,3 +1,4 @@
+import { storyRoutes } from './stories.mjs';
 import { okraGuideRoutes } from './okra-guides';
 
 export type AppRoute = {
@@ -99,8 +100,8 @@ export const routes: AppRoute[] = [
     path: '/impact',
     label: 'Impact',
     showInFooter: true,
-    title: "What we're building",
-    description: "See what's growing at Olivia's Garden in McKinney, Texas: seasonal vegetables, flowers, animals, and the next steps for seed sharing and hands-on learning.",
+    title: "Our impact",
+    description: "Read grower stories and see how gifts help Olivia's Garden cover seed packets, postage and bee signs.",
     seoImage: '/images/social/impact.png',
     seoImageAlt: "A basket of freshly harvested vegetables on the grass, with the headline: What we're growing.",
     prerender: true,
@@ -224,6 +225,7 @@ export const routes: AppRoute[] = [
   },
   // Okra growing guides (/okra/<slug>), from src/site/okra-guides/content.
   ...okraGuideRoutes,
+  ...storyRoutes,
 ];
 
 export const notFoundRoute: AppRoute = {

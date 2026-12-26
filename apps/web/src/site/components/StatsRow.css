@@ -33,6 +33,6 @@
 }
 
 .stats-row__caption {
-  font-size: 0.78rem;
-  opacity: 0.75;
+  font-size: 0.9rem;
+  line-height: 1.45;
 }
