@@ -565,7 +565,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           # Zig 0.13 rejects Rust 1.101's -mfix-cortex-a53-843419.
-          # 1.100.1 passes the erratum fix directly to the ARM64 linker.
+          # cargo-zigbuild 0.23 filters the older -Wl form from Rust 1.100.1.
           toolchain: '1.100.1'
           target: aarch64-unknown-linux-gnu
 
