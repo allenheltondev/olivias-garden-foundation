@@ -1,7 +1,7 @@
 /billing/checkout-session:
   post:
     tags: [Billing]
-    summary: Create a Stripe checkout session for pro upgrade
+    summary: Create a Stripe checkout session for a supporter or pro subscription
     operationId: createCheckoutSession
     requestBody:
       required: true

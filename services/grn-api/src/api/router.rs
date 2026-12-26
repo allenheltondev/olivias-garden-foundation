@@ -632,6 +632,7 @@ fn map_api_error_to_response(
         || message.contains("Invalid listing status")
         || message.contains("Invalid limit")
         || message.contains("Invalid offset")
+        || message.contains("tier must be")
         || message.contains("Invalid pickupDisclosurePolicy")
         || message.contains("Invalid contactPref")
         || message.contains("quantityTotal")
@@ -702,6 +703,7 @@ fn map_api_error_to_response(
     if message.contains("is not configured")
         || message.contains("STRIPE_SECRET_KEY")
         || message.contains("STRIPE_PRO_PRICE_ID")
+        || message.contains("STRIPE_SUPPORTER_PRICE_ID")
         || message.contains("STRIPE_WEBHOOK_SECRET")
         || message.contains("MEDIA_BUCKET_NAME")
     {
@@ -995,6 +997,13 @@ mod tests {
             lambda_http::Error::from("Error: STRIPE_PRO_PRICE_ID is not configured".to_string());
         let response = map_api_error_to_response(&error).unwrap();
         assert_eq!(response.status().as_u16(), 503);
+    }
+
+    #[test]
+    fn map_api_error_maps_invalid_checkout_tier_to_400() {
+        let error = lambda_http::Error::from("tier must be 'supporter' or 'pro'".to_string());
+        let response = map_api_error_to_response(&error).unwrap();
+        assert_eq!(response.status().as_u16(), 400);
     }
 
     #[test]

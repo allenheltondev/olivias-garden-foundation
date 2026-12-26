@@ -944,7 +944,7 @@
       "path": "/billing/checkout-session",
       "method": "POST",
       "operationId": "createCheckoutSession",
-      "summary": "Create a Stripe checkout session for pro upgrade",
+      "summary": "Create a Stripe checkout session for a supporter or pro subscription",
       "description": null,
       "tags": [
         "Billing"

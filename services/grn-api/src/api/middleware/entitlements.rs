@@ -231,6 +231,17 @@ mod tests {
     }
 
     #[test]
+    fn supporter_tier_inherits_free_and_adds_nothing() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        let supporter = resolve_or_skip(config, "supporter");
+        assert!(supporter.is_some());
+        assert_eq!(supporter, resolve_or_skip(config, "free"));
+    }
+
+    #[test]
     fn policy_flags_match_phase6_rules() {
         let Some(config) = config_or_skip() else {
             return;
