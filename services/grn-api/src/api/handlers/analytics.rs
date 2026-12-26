@@ -29,13 +29,6 @@ pub async fn track_pro_event(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    let client = db::connect().await?;
-    if let Err(feature_locked) =
-        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
-    {
-        return json_response(403, &feature_locked.to_response());
-    }
-
     let payload: TrackEventRequest = parse_json_body(request)?;
 
     if !matches!(
@@ -43,6 +36,13 @@ pub async fn track_pro_event(
         "paywall_view" | "checkout_start" | "subscribe" | "cancel"
     ) {
         return error_response(400, "Unsupported analytics event");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) =
+        entitlements::require_entitlement(&client, user_id, "pro.analytics.read").await
+    {
+        return json_response(403, &feature_locked.to_response());
     }
 
     client
@@ -187,4 +187,76 @@ fn count_to_f64(value: i64) -> f64 {
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::middleware::gate_test_support as gate;
+
+    async fn track(user_id: Uuid, jwt_tier: &str, event_name: &str) -> (u16, serde_json::Value) {
+        let body = serde_json::json!({ "eventName": event_name });
+        let request = gate::request(
+            "POST",
+            "/analytics/pro/events",
+            user_id,
+            jwt_tier,
+            Some(body),
+        );
+        gate::read(track_pro_event(&request, "test").await)
+    }
+
+    async fn kpis(user_id: Uuid, jwt_tier: &str) -> (u16, serde_json::Value) {
+        let request = gate::request("GET", "/analytics/pro/kpis", user_id, jwt_tier, None);
+        gate::read(get_pro_kpis(&request, "test").await)
+    }
+
+    #[tokio::test]
+    async fn track_event_gate_allows_only_pro() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+
+        for (db_tier, jwt_tier) in gate::DENIED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = track(user_id, jwt_tier, "paywall_view").await;
+            gate::assert_locked(status, &body, "pro.analytics.read");
+            assert_eq!(gate::count(&db, "pro_analytics_events", user_id).await, 0);
+            gate::remove_user(&db, user_id).await;
+        }
+
+        for (db_tier, jwt_tier) in gate::ALLOWED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = track(user_id, jwt_tier, "paywall_view").await;
+            assert_eq!(status, 202, "{db_tier}: {body}");
+            gate::remove_user(&db, user_id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn kpis_gate_allows_only_pro() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+
+        for (db_tier, jwt_tier) in gate::DENIED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = kpis(user_id, jwt_tier).await;
+            gate::assert_locked(status, &body, "pro.analytics.read");
+            gate::remove_user(&db, user_id).await;
+        }
+
+        for (db_tier, jwt_tier) in gate::ALLOWED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = kpis(user_id, jwt_tier).await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+            gate::remove_user(&db, user_id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn track_event_validates_before_authorizing() {
+        let (status, _) = track(Uuid::new_v4(), "free", "not_an_event").await;
+        assert_eq!(status, 400);
+    }
 }

@@ -37,6 +37,9 @@ variables:
   - key: claimId
     value: ''
     description: Captured claim ID for idempotency tests
+  - key: entitlementTaskId
+    value: ''
+    description: Agent task created by the pro entitlement check, updated by the next one
   - key: reminderId
     value: ''
     description: Captured reminder ID for idempotency tests

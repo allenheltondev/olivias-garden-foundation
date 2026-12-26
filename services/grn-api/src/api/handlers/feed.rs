@@ -625,6 +625,79 @@ fn json_response<T: Serialize>(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::middleware::gate_test_support as gate;
+
+    /// Gives a geohash scope of its own a live signal and a cached summary, so
+    /// that only the entitlement decides whether a caller sees the summary.
+    async fn seed_summary(db: &tokio_postgres::Client) -> String {
+        // Hex digits are all valid geohash characters except `a`.
+        let geo = Uuid::new_v4().simple().to_string()[..4].replace('a', "z");
+        db.execute(
+            "
+            insert into derived_supply_signals
+              (geo_boundary_key, geo_precision, window_days, bucket_start, expires_at)
+            values ($1, 4, 7, now(), now() + interval '1 hour')
+            ",
+            &[&geo],
+        )
+        .await
+        .unwrap();
+        db.execute(
+            "
+            insert into derived_signal_summaries
+              (geo_boundary_key, window_days, summary_text, model_id, model_version,
+               expires_at)
+            values ($1, 7, 'Cached summary', 'test-model', 'v1', now() + interval '1 hour')
+            ",
+            &[&geo],
+        )
+        .await
+        .unwrap();
+        geo
+    }
+
+    async fn remove_summary(db: &tokio_postgres::Client, geo: &str) {
+        for statement in [
+            "delete from derived_supply_signals where geo_boundary_key = $1",
+            "delete from derived_signal_summaries where geo_boundary_key = $1",
+        ] {
+            db.execute(statement, &[&geo]).await.unwrap();
+        }
+    }
+
+    async fn call(user_id: Uuid, jwt_tier: &str, geo: &str) -> (u16, serde_json::Value) {
+        let uri = format!("/feed/derived?geoKey={geo}");
+        let request = gate::request("GET", &uri, user_id, jwt_tier, None);
+        gate::read(Box::pin(get_derived_feed(&request, "test")).await)
+    }
+
+    #[tokio::test]
+    async fn feed_gate_withholds_only_the_ai_summary() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+        let geo = seed_summary(&db).await;
+
+        for (db_tier, jwt_tier) in gate::DENIED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = call(user_id, jwt_tier, &geo).await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+            assert!(body["aiSummary"].is_null(), "{db_tier}: {body}");
+            assert_eq!(body["signals"].as_array().map(Vec::len), Some(1));
+            assert_eq!(gate::count(&db, "ai_usage_events", user_id).await, 0);
+            gate::remove_user(&db, user_id).await;
+        }
+
+        for (db_tier, jwt_tier) in gate::ALLOWED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = call(user_id, jwt_tier, &geo).await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+            assert_eq!(body["aiSummary"]["summaryText"], "Cached summary");
+            gate::remove_user(&db, user_id).await;
+        }
+
+        remove_summary(&db, &geo).await;
+    }
 
     #[test]
     fn parse_derived_feed_query_defaults() {

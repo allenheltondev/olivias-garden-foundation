@@ -1,11 +1,9 @@
 $kind: http-request
-name: 'Premium - PUT /agent-tasks/{id} → non-403'
+name: 'Premium - PUT /agent-tasks/{id} → 200'
 description: |-
-  Verifies that a pro-tier token is NOT rejected with 403
-  when calling the agent task update endpoint.
-  A placeholder UUID is used; a 404 is acceptable — the key assertion is no 403.
+  Verifies that a pro-tier token gets 200 from PUT /agent-tasks/{id}.
 method: PUT
-url: '{{baseUrl}}/agent-tasks/00000000-0000-4000-a000-000000000000'
+url: '{{baseUrl}}/agent-tasks/{{entitlementTaskId}}'
 order: 8000
 headers:
   - key: Authorization
@@ -16,12 +14,12 @@ body:
   type: json
   content: |-
     {
-      "status": "active"
+      "status": "paused"
     }
 scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status code is not 403", function () {
-          pm.expect(pm.response.code).to.not.equal(403);
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
       });

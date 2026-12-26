@@ -57,16 +57,6 @@ pub async fn generate_weekly_plan(
     }
     let geo_prefix = geo_key[..4].to_string();
 
-    if !has_weekly_plan_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: "ai.copilot.weekly_grow_plan".to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
@@ -174,10 +164,6 @@ pub async fn generate_weekly_plan(
     }
 }
 
-fn has_weekly_plan_access(tier: &str) -> bool {
-    matches!(tier, "pro")
-}
-
 fn build_recommendations(rows: &[Row]) -> Vec<WeeklyPlanRecommendation> {
     if rows.is_empty() {
         return vec![WeeklyPlanRecommendation {
@@ -269,6 +255,7 @@ fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::middleware::gate_test_support as gate;
 
     #[test]
     fn parse_window_days_defaults() {
@@ -279,11 +266,43 @@ mod tests {
         assert_eq!(payload.window_days.unwrap_or(DEFAULT_WINDOW_DAYS), 7);
     }
 
-    #[test]
-    fn weekly_plan_access_requires_pro_tier() {
-        assert!(has_weekly_plan_access("pro"));
-        assert!(!has_weekly_plan_access("free"));
-        assert!(!has_weekly_plan_access("supporter"));
-        assert!(!has_weekly_plan_access(""));
+    async fn call(user_id: Uuid, jwt_tier: &str, window_days: i32) -> (u16, serde_json::Value) {
+        let body = serde_json::json!({ "geoKey": "9v6kn7", "windowDays": window_days });
+        let request = gate::request(
+            "POST",
+            "/almanac/weekly-plan",
+            user_id,
+            jwt_tier,
+            Some(body),
+        );
+        gate::read(generate_weekly_plan(&request, "test").await)
+    }
+
+    #[tokio::test]
+    async fn weekly_plan_gate_allows_only_pro() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+
+        for (db_tier, jwt_tier) in gate::DENIED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = call(user_id, jwt_tier, 7).await;
+            gate::assert_locked(status, &body, "ai.copilot.weekly_grow_plan");
+            assert_eq!(gate::count(&db, "ai_usage_events", user_id).await, 0);
+            gate::remove_user(&db, user_id).await;
+        }
+
+        for (db_tier, jwt_tier) in gate::ALLOWED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = call(user_id, jwt_tier, 7).await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+            gate::remove_user(&db, user_id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn weekly_plan_validates_before_authorizing() {
+        let (status, _) = call(Uuid::new_v4(), "free", 9).await;
+        assert_eq!(status, 400);
     }
 }

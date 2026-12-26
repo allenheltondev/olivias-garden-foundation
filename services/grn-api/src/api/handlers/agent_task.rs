@@ -78,10 +78,6 @@ pub async fn create_agent_task(
 ) -> Result<Response<Body>, lambda_http::Error> {
     let user_id = extract_user_id(request)?;
     let payload: CreateAgentTaskRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if payload.name.trim().is_empty() || payload.instruction.trim().is_empty() {
         return error_response(400, "name and instruction are required");
@@ -89,6 +85,11 @@ pub async fn create_agent_task(
 
     if payload.schedule_cron.split_whitespace().count() < 5 {
         return error_response(400, "scheduleCron must look like a cron expression");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -127,13 +128,14 @@ pub async fn update_agent_task_status(
     let task_uuid = Uuid::parse_str(task_id)
         .map_err(|_| lambda_http::Error::from("taskId must be a valid UUID"))?;
     let payload: UpdateAgentTaskStatusRequest = parse_json_body(request)?;
-    let client = db::connect().await?;
-    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
-        return json_response(403, &feature_locked.to_response());
-    }
 
     if !matches!(payload.status.as_str(), "active" | "paused") {
         return error_response(400, "status must be active or paused");
+    }
+
+    let client = db::connect().await?;
+    if let Err(feature_locked) = require_premium_automation(&client, user_id).await {
+        return json_response(403, &feature_locked.to_response());
     }
 
     let row = client
@@ -224,4 +226,93 @@ fn error_response(status: u16, message: &str) -> Result<Response<Body>, lambda_h
 
 fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
     lambda_http::Error::from(format!("Database query error: {error}"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::middleware::gate_test_support as gate;
+
+    const KEY: &str = "agent.tasks.automation";
+
+    async fn list(user_id: Uuid, jwt_tier: &str) -> (u16, serde_json::Value) {
+        let request = gate::request("GET", "/agent-tasks", user_id, jwt_tier, None);
+        gate::read(list_agent_tasks(&request, "test").await)
+    }
+
+    async fn create(user_id: Uuid, jwt_tier: &str, cron: &str) -> (u16, serde_json::Value) {
+        let body = serde_json::json!({
+            "name": "Weekly plan",
+            "scheduleCron": cron,
+            "instruction": "Plan the week"
+        });
+        let request = gate::request("POST", "/agent-tasks", user_id, jwt_tier, Some(body));
+        gate::read(create_agent_task(&request, "test").await)
+    }
+
+    async fn update(
+        user_id: Uuid,
+        jwt_tier: &str,
+        task_id: &str,
+        status: &str,
+    ) -> (u16, serde_json::Value) {
+        let body = serde_json::json!({ "status": status });
+        let uri = format!("/agent-tasks/{task_id}");
+        let request = gate::request("PUT", &uri, user_id, jwt_tier, Some(body));
+        gate::read(update_agent_task_status(&request, "test", task_id).await)
+    }
+
+    #[tokio::test]
+    async fn agent_task_gates_deny_free_and_supporter() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+        let task_id = Uuid::new_v4().to_string();
+
+        for (db_tier, jwt_tier) in gate::DENIED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+
+            let (status, body) = list(user_id, jwt_tier).await;
+            gate::assert_locked(status, &body, KEY);
+            let (status, body) = create(user_id, jwt_tier, "0 9 * * 1").await;
+            gate::assert_locked(status, &body, KEY);
+            let (status, body) = update(user_id, jwt_tier, &task_id, "paused").await;
+            gate::assert_locked(status, &body, KEY);
+
+            assert_eq!(gate::count(&db, "agent_tasks", user_id).await, 0);
+            gate::remove_user(&db, user_id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_task_gates_allow_pro() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+
+        for (db_tier, jwt_tier) in gate::ALLOWED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+
+            let (status, task) = create(user_id, jwt_tier, "0 9 * * 1").await;
+            assert_eq!(status, 201, "{db_tier}: {task}");
+            let (status, body) = list(user_id, jwt_tier).await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+            let task_id = task["id"].as_str().unwrap();
+            let (status, body) = update(user_id, jwt_tier, task_id, "paused").await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+
+            gate::remove_user(&db, user_id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_task_writes_validate_before_authorizing() {
+        let user_id = Uuid::new_v4();
+        let (status, _) = create(user_id, "free", "daily").await;
+        assert_eq!(status, 400);
+        let task_id = Uuid::new_v4().to_string();
+        let (status, _) = update(user_id, "free", &task_id, "deleted").await;
+        assert_eq!(status, 400);
+    }
 }

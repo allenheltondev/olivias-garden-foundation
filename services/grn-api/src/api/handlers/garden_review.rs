@@ -71,16 +71,6 @@ pub async fn generate_garden_review(
     let user_id = Uuid::parse_str(&auth.user_id)
         .map_err(|_| lambda_http::Error::from("Invalid user ID format"))?;
 
-    if !has_garden_review_access(&auth.tier) {
-        return json_response(
-            403,
-            &entitlements::FeatureLockedError {
-                entitlement_key: ENTITLEMENT_KEY.to_string(),
-            }
-            .to_response(),
-        );
-    }
-
     let client = db::connect().await?;
 
     if let Err(feature_locked) =
@@ -177,10 +167,6 @@ pub async fn generate_garden_review(
             insights,
         },
     )
-}
-
-fn has_garden_review_access(tier: &str) -> bool {
-    matches!(tier, "pro")
 }
 
 // --- Insight engine ---------------------------------------------------------
@@ -449,6 +435,7 @@ fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::middleware::gate_test_support as gate;
 
     fn bed(id: &str, name: &str) -> ReviewBed {
         ReviewBed {
@@ -472,11 +459,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn garden_review_access_requires_pro_tier() {
-        assert!(has_garden_review_access("pro"));
-        assert!(!has_garden_review_access("free"));
-        assert!(!has_garden_review_access("supporter"));
+    async fn call(user_id: Uuid, jwt_tier: &str) -> (u16, serde_json::Value) {
+        let request = gate::request("POST", "/almanac/garden-review", user_id, jwt_tier, None);
+        gate::read(Box::pin(generate_garden_review(&request, "test")).await)
+    }
+
+    #[tokio::test]
+    async fn garden_review_gate_allows_only_pro() {
+        let Some(db) = gate::connect().await else {
+            return;
+        };
+
+        for (db_tier, jwt_tier) in gate::DENIED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = call(user_id, jwt_tier).await;
+            gate::assert_locked(status, &body, "ai.copilot.garden_review");
+            assert_eq!(gate::count(&db, "ai_usage_events", user_id).await, 0);
+            gate::remove_user(&db, user_id).await;
+        }
+
+        for (db_tier, jwt_tier) in gate::ALLOWED {
+            let user_id = gate::seed_user(&db, db_tier).await;
+            let (status, body) = call(user_id, jwt_tier).await;
+            assert_eq!(status, 200, "{db_tier}: {body}");
+            gate::remove_user(&db, user_id).await;
+        }
     }
 
     #[test]
