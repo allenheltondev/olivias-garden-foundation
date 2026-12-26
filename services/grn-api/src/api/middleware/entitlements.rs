@@ -316,4 +316,41 @@ mod tests {
             );
         }
     }
+
+    const PRO_ENTITLEMENTS: &[&str] = &[
+        "ai.copilot.weekly_grow_plan",
+        "ai.copilot.garden_review",
+        "ai.feed_insights.read",
+        "pro.analytics.read",
+        "agent.tasks.automation",
+    ];
+
+    #[test]
+    fn supporter_tier_inherits_free_without_pro_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        let core = tier_has_entitlement(config, "supporter", "core.discovery");
+        assert!(core.unwrap_or(false), "supporter should inherit free");
+        for key in PRO_ENTITLEMENTS {
+            let lookup = tier_has_entitlement(config, "supporter", key);
+            assert!(lookup.is_ok(), "lookup failed for {key}");
+            assert!(!lookup.unwrap_or(true), "supporter must not have {key}");
+        }
+    }
+
+    #[test]
+    fn free_and_pro_tiers_match_pro_entitlement_matrix() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for key in PRO_ENTITLEMENTS {
+            let free = tier_has_entitlement(config, "free", key);
+            assert!(!free.unwrap_or(true), "free must not have {key}");
+            let pro = tier_has_entitlement(config, "pro", key);
+            assert!(pro.unwrap_or(false), "pro must have {key}");
+        }
+    }
 }
