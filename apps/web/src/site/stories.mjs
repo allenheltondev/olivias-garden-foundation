@@ -22,7 +22,22 @@ export function publishedStories(entries) {
   return entries.filter(s => s.status === 'published');
 }
 
-export const stories = publishedStories(records);
+// The production workflow supplies the first mainline commit date. A PR
+// preview has no publication date yet, so omit it from both HTML and JSON-LD.
+export function resolveRelease(entries, launchDate) {
+  return publishedStories(entries).map(story => {
+    if (story.publishedDate !== 'initial-release') return story;
+    if (launchDate && (!/^\d{4}-\d{2}-\d{2}$/.test(launchDate) || launchDate < story.approvedDate ||
+        new Date(launchDate).toISOString().slice(0, 10) !== launchDate)) {
+      throw Error('Invalid story release date: ' + launchDate);
+    }
+    return { ...story, publishedDate: launchDate || undefined };
+  });
+}
+
+const launchDate = import.meta.env?.VITE_STORY_LAUNCH_DATE ??
+  (typeof process !== 'undefined' ? process.env.VITE_STORY_LAUNCH_DATE : undefined);
+export const stories = resolveRelease(records, launchDate);
 export const storyRoutes = [
   { path: '/stories', title: 'Grower stories', label: 'Stories', prerender: true,
     description: "Meet the people planting Olivia's okra seeds and sharing them with family, neighbors and other gardeners." },

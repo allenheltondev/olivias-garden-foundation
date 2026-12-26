@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Section } from '../chrome';
+import snapshot from '../impact-snapshot.json';
 import { stories } from '../stories.mjs';
 import { webApiBase } from '../routes';
 import './StatsRow.css';
@@ -13,7 +14,7 @@ type ImpactMetric = {
 };
 
 type Tile = {
-  key: string;
+  key?: string;
   label: string;
   value: string;
   caption?: string;
@@ -57,8 +58,16 @@ export function ImpactStats() {
 
   return (
     <>
+      <Section title="Foundation-wide totals" body={`As of ${snapshot.asOf}`}>
+        {snapshot.groups.map(group => (
+          <div key={group.title}>
+            <h3>{group.title}</h3>
+            <StatsRow tiles={group.tiles} />
+          </div>
+        ))}
+      </Section>
       {manualTiles.length > 0 && (
-        <Section title="Foundation-wide totals">
+        <Section title="Additional program updates">
           <StatsRow tiles={manualTiles} />
         </Section>
       )}
@@ -76,7 +85,7 @@ function StatsRow({ tiles }: { tiles: Tile[] }) {
   return (
     <dl className="stats-row">
       {tiles.map((tile) => (
-        <div className="stats-row__tile" key={tile.key}>
+        <div className="stats-row__tile" key={tile.key ?? tile.label}>
           <dt className="stats-row__value">{tile.value}</dt>
           <dd className="stats-row__label">
             {tile.label}

@@ -1,3 +1,4 @@
+import impact from '../src/site/impact-snapshot.json' with { type: 'json' };
 import { stories, storyRoutes, storySchema } from '../src/site/stories.mjs';
 // Canonical SEO/prerender metadata for the foundation site.
 //
@@ -346,6 +347,11 @@ ${renderGuideListHtml(okraGuides)}
     sitemap: { changefreq: 'monthly', priority: 0.7 },
     bodyFallback: `
       <h1>Where Olivia's seeds are going</h1>
+      <h2>Foundation-wide totals</h2>
+      <p>As of ${escapeHtml(impact.asOf)}</p>
+      ${impact.groups.map(group => `<h3>${escapeHtml(group.title)}</h3><dl>${group.tiles.map(tile =>
+        `<dt>${escapeHtml(tile.label)}</dt><dd>${escapeHtml(tile.value)} ${escapeHtml(tile.caption ?? '')}</dd>`
+      ).join('')}</dl>`).join('')}
       <p><a href="/stories">Read grower stories</a></p>
       <p>
         The foundation is already doing real work. On the land in McKinney, Texas right now:

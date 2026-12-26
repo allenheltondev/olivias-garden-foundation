@@ -44,12 +44,16 @@ test('mobile readers can continue within a theme and return to it', async ({ pag
   const first = page.locator('.grower-card a').first();
   await first.click();
   const familyStories = stories.filter(s => s.themes.includes('Family tradition'));
-  const publishedDate = familyStories[0].publishedDate!;
+  const publishedDate = familyStories[0].publishedDate;
   const date = page.locator('.grower-body time');
-  await expect(date).toHaveAttribute('datetime', publishedDate);
-  await expect(date).toHaveText(new Date(publishedDate).toLocaleDateString('en-US', {
-    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
-  }));
+  if (publishedDate) {
+    await expect(date).toHaveAttribute('datetime', publishedDate);
+    await expect(date).toHaveText(new Date(publishedDate).toLocaleDateString('en-US', {
+      year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+    }));
+  } else {
+    await expect(date).toHaveCount(0);
+  }
   await page.goBack();
   await expect(select).toHaveValue('Family tradition');
   await first.click();
@@ -66,7 +70,13 @@ test('impact separates foundation totals from published story counts', async ({ 
   await page.goto('/impact');
   const totals = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Foundation-wide totals' }) });
   const published = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Published grower stories' }) });
-  await expect(totals).toContainText('Packets mailed');
+  await expect(totals).toContainText('December 26, 2026');
+  await expect(totals.locator('dt')).toHaveText(['5,323', '700', '15', '50', '11', '2', '1', '6', '23', '23']);
+  await expect(totals).toContainText('1 additional packet in person');
+  await expect(totals).toContainText('US and UK');
+  await expect(totals).toContainText('US and Canada');
+  await expect(page.getByRole('heading', { name: 'Additional program updates' })).toBeVisible();
+  await expect(totals).not.toContainText('123');
   await expect(totals).not.toContainText('States named in stories');
   await expect(published).toContainText('States named in stories');
   await expect(published).not.toContainText('Packets mailed');

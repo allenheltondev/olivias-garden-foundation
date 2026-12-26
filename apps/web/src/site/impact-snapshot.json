@@ -1,0 +1,30 @@
+{
+  "asOf": "December 26, 2026",
+  "groups": [
+    {
+      "title": "Seed requests and fulfillment",
+      "tiles": [
+        { "label": "Seed requests received", "value": "5,323" },
+        { "label": "Seed packets prepared", "value": "700", "caption": "Awaiting the upcoming bulk mailing." },
+        { "label": "Seed packets mailed", "value": "15", "caption": "We also handed out 1 additional packet in person." }
+      ]
+    },
+    {
+      "title": "Where requests came from and where we mailed seeds",
+      "tiles": [
+        { "label": "States requesting seeds", "value": "50", "caption": "We also received requests from DC and Puerto Rico." },
+        { "label": "States mailed to", "value": "11" },
+        { "label": "Countries requesting seeds", "value": "2", "caption": "US and Canada" },
+        { "label": "Countries mailed to", "value": "1", "caption": "US only" }
+      ]
+    },
+    {
+      "title": "Growers and supporters",
+      "tiles": [
+        { "label": "Growers on the map", "value": "6", "caption": "US and UK" },
+        { "label": "Donors", "value": "23", "caption": "Stripe and foundation records exclude Deed, PayPal Giving Fund and unrecorded offline donations from this count." },
+        { "label": "Bee signs", "value": "23" }
+      ]
+    }
+  ]
+}

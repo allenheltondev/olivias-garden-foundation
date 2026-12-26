@@ -142,7 +142,7 @@ export function StoryPage({ story }: { story: Story }) {
     <>
       <PageHero title={story.headline} body={byline(story)} />
       <article className="grower-body">
-        {publishedDate && <time dateTime={publishedDate}>{dateFormat.format(new Date(publishedDate))}</time>} · {story.themes.join(' · ')}
+        {publishedDate && <><time dateTime={publishedDate}>{dateFormat.format(new Date(publishedDate))}</time> · </>}{story.themes.join(' · ')}
         <StoryGallery key={story.slug} story={story} />
         {story.body.map(p => <p key={p}>{p}</p>)}
         <nav className="grower-actions grower-nav" aria-label="More grower stories">
