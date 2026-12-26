@@ -76,4 +76,30 @@ describe('SettingsPage', () => {
       screen.queryByRole('button', { name: 'Edit location and sharing' })
     ).not.toBeInTheDocument();
   });
+
+  it('shows the highest Flower Power tier with its evidence summary', () => {
+    const { container } = renderSettings({
+      ...user,
+      flowerPower: {
+        badgeKey: 'flower_power_silver',
+        tier: 'silver',
+        earnedAt: '2026-06-01T00:00:00+00:00',
+        supportingVarietyCount: 9,
+        evidenceSummary: '9 distinct flower varieties with timestamped photo proof',
+      },
+    });
+
+    const profileCard = container.querySelector('#profile');
+    expect(profileCard).toHaveTextContent('Flower Power');
+    expect(profileCard).toHaveTextContent('Silver badge');
+    expect(profileCard).toHaveTextContent(
+      '9 distinct flower varieties with timestamped photo proof'
+    );
+  });
+
+  it('leaves Flower Power out until a tier has been earned', () => {
+    renderSettings({ ...user, flowerPower: null });
+
+    expect(screen.queryByText('Flower Power')).not.toBeInTheDocument();
+  });
 });

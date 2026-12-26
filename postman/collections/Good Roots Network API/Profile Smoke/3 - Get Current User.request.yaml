@@ -185,7 +185,10 @@ scripts:
               "water_wise",
               "compost_champion",
               "season_starter",
-              "season_finisher"
+              "season_finisher",
+              "flower_power_bronze",
+              "flower_power_silver",
+              "flower_power_gold"
           ];
 
           jsonData.badgeCabinet.forEach((entry) => {
@@ -215,6 +218,20 @@ scripts:
                   `badgeCabinet[${index}].earnedAt should be parseable: ${entry.earnedAt}`
               ).to.eql(false);
           });
+      });
+
+      pm.test("flowerPower is null or a complete tier summary", function () {
+          pm.expect(jsonData).to.have.property("flowerPower");
+          const badge = jsonData.flowerPower;
+          if (badge === null) {
+              return;
+          }
+
+          pm.expect(badge.tier).to.be.oneOf(["bronze", "silver", "gold"]);
+          pm.expect(badge.badgeKey).to.eql(`flower_power_${badge.tier}`);
+          pm.expect(Number.isNaN(Date.parse(badge.earnedAt))).to.eql(false);
+          pm.expect(badge.supportingVarietyCount).to.be.at.least(3);
+          pm.expect(badge.evidenceSummary).to.be.a("string").and.not.empty;
       });
 
       // --- Subscription Metadata Validation (Issue #67) ---

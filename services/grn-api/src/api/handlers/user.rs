@@ -504,6 +504,8 @@ async fn to_me_response(
         }
     };
 
+    let flower_power = badge_cabinet::highest_flower_power(&badge_cabinet);
+
     Ok(MeProfileResponse {
         id: user_id.to_string(),
         email: user_row.get("email"),
@@ -523,6 +525,7 @@ async fn to_me_response(
         },
         gardener_tier,
         badge_cabinet,
+        flower_power,
         seasonal_timeline,
         experience_level,
         experience_signals,

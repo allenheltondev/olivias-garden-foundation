@@ -9,6 +9,12 @@ const membershipLabels = {
   pro: 'Pro',
 } as const;
 
+const flowerPowerTierLabels = {
+  bronze: 'Bronze',
+  silver: 'Silver',
+  gold: 'Gold',
+} as const;
+
 export interface SettingsPageProps {
   user: UserProfile | null;
   /** Reloads the signed-in user after a profile edit. */
@@ -32,6 +38,16 @@ export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
             <dl className="grn-settings-details">
               <dt>Email</dt>
               <dd>{user.email || 'Not provided'}</dd>
+              {user.flowerPower ? (
+                <>
+                  <dt>Flower Power</dt>
+                  <dd>
+                    {flowerPowerTierLabels[user.flowerPower.tier]} badge
+                    <br />
+                    {user.flowerPower.evidenceSummary}
+                  </dd>
+                </>
+              ) : null}
             </dl>
 
             {user.growerProfile ? (
