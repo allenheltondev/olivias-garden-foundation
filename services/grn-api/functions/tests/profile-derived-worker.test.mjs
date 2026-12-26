@@ -1,5 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import {
+  countDistinctFlowerVarieties,
+  flowerPowerTiersFor,
+  syncFlowerPower,
+} from "../profile-derived-worker.mjs";
 
 // ── pure logic mirrored from worker ──────────────────────────────────────────
 
@@ -409,5 +414,80 @@ describe("Property 9: User ID extraction covers all event shapes [Feature: get-m
       }),
       { numRuns: 100 }
     );
+  });
+});
+
+describe("Flower Power ladder", () => {
+  const proven = (canonical_id, variety_id) => ({ canonical_id, variety_id, has_timestamped_proof: true });
+
+  function fakeClient(entries, awarded = new Set()) {
+    const inserts = [];
+    return {
+      inserts,
+      async query(sql, params) {
+        if (sql.includes("from grower_crop_library")) return { rows: entries };
+        if (sql.includes("select id from badge_award_audit")) {
+          return { rows: awarded.has(params[1]) ? [{ id: 1 }] : [] };
+        }
+        if (sql.includes("insert into badge_award_audit")) {
+          if (awarded.has(params[1])) return { rows: [] };
+          awarded.add(params[1]);
+          inserts.push({ badgeKey: params[1], snapshot: JSON.parse(params[3]) });
+          return { rows: [] };
+        }
+        throw new Error(`unexpected query: ${sql}`);
+      },
+    };
+  }
+  const varieties = (n) => Array.from({ length: n }, (_, i) => proven("c1", `v${i}`));
+
+  it("dedupes by variety id and ignores order", () => {
+    const a = proven("c1", "v1");
+    const b = proven("c1", "v2");
+    assert.equal(countDistinctFlowerVarieties([a, a, b]), 2);
+    assert.equal(countDistinctFlowerVarieties([b, a, a]), 2);
+  });
+  it("falls back to canonical crop when no variety", () => {
+    const e = proven("c1", null);
+    assert.equal(countDistinctFlowerVarieties([e, { ...e }]), 1);
+  });
+  it("does not count a crop-level entry beside the same crop's varieties", () => {
+    assert.equal(countDistinctFlowerVarieties([proven("c1", "v1"), proven("c1", "v2"), proven("c1", null)]), 2);
+    assert.equal(countDistinctFlowerVarieties([proven("c1", "v1"), proven("c2", null)]), 2);
+  });
+  it("skips unlinked or unproven entries", () => {
+    assert.equal(countDistinctFlowerVarieties([
+      { canonical_id: null, variety_id: null, has_timestamped_proof: true },
+      { canonical_id: "c1", variety_id: "v1", has_timestamped_proof: false },
+    ]), 0);
+  });
+  it("tier thresholds are cumulative at 3/8/15", () => {
+    const names = (n) => flowerPowerTiersFor(n).map((t) => t.tier);
+    assert.deepEqual(names(2), []);
+    assert.deepEqual(names(3), ["bronze"]);
+    assert.deepEqual(names(7), ["bronze"]);
+    assert.deepEqual(names(8), ["bronze", "silver"]);
+    assert.deepEqual(names(15), ["bronze", "silver", "gold"]);
+  });
+  it("syncFlowerPower awards nothing below bronze", async () => {
+    const client = fakeClient(varieties(2));
+    await syncFlowerPower(client, "u1");
+    assert.equal(client.inserts.length, 0);
+  });
+  it("syncFlowerPower awards bronze with the variety count, once across repeat runs", async () => {
+    const client = fakeClient([...varieties(3), proven("c1", "v0")]);
+    await syncFlowerPower(client, "u1");
+    await syncFlowerPower(client, "u1");
+    assert.deepEqual(client.inserts.map((i) => i.badgeKey), ["flower_power_bronze"]);
+    assert.equal(client.inserts[0].snapshot.varietyCount, 3);
+  });
+  it("syncFlowerPower adds higher tiers later without repeating earlier ones", async () => {
+    const awarded = new Set();
+    await syncFlowerPower(fakeClient(varieties(8), awarded), "u1");
+    const client = fakeClient(varieties(15), awarded);
+    await syncFlowerPower(client, "u1");
+    assert.deepEqual(client.inserts.map((i) => i.badgeKey), ["flower_power_gold"]);
+    assert.equal(client.inserts[0].snapshot.varietyCount, 15);
+    assert.deepEqual([...awarded].sort(), ["flower_power_bronze", "flower_power_gold", "flower_power_silver"]);
   });
 });
