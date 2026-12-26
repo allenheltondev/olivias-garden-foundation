@@ -38,6 +38,18 @@ export interface SubscriptionMetadata {
 }
 
 /**
+ * Highest earned Flower Power tier.
+ * Mirrors `FlowerPowerSummary` on the backend.
+ */
+export interface FlowerPowerSummary {
+  badgeKey: string;
+  tier: 'bronze' | 'silver' | 'gold';
+  earnedAt: string;
+  supportingVarietyCount: number;
+  evidenceSummary: string;
+}
+
+/**
  * User profile returned from `GET /me`.
  *
  * The shape mirrors the GRN backend's `MeProfileResponse` after the
@@ -57,4 +69,5 @@ export interface UserProfile {
   createdAt?: string;
   subscription: SubscriptionMetadata;
   growerProfile?: GrowerProfile | null;
+  flowerPower?: FlowerPowerSummary | null;
 }
