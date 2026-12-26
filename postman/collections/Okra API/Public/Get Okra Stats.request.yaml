@@ -22,3 +22,25 @@ scripts:
           pm.expect(body).to.have.property("contributor_count").that.is.a("number");
           pm.expect(body).to.have.property("seed_packets_sent").that.is.a("number");
       });
+
+      pm.test("by_region holds only region, country and a positive count", function () {
+          const rows = pm.response.json().by_region;
+          pm.expect(rows).to.be.an("array");
+          rows.forEach(function (row) {
+              pm.expect(Object.keys(row).sort()).to.eql(["count", "country", "region"]);
+              pm.expect(row.region).to.be.a("string").and.not.empty;
+              pm.expect(row.country).to.be.a("string").and.not.empty;
+              pm.expect(Number.isInteger(row.count) && row.count > 0).to.eql(true);
+          });
+      });
+
+      pm.test("by_region is sorted by count, largest first", function () {
+          const counts = pm.response.json().by_region.map((row) => row.count);
+          pm.expect(counts).to.eql([...counts].sort((a, b) => b - a));
+      });
+
+      pm.test("by_region never counts more gardens than are on the map", function () {
+          const body = pm.response.json();
+          const total = body.by_region.reduce((sum, row) => sum + row.count, 0);
+          pm.expect(total).to.be.at.most(body.total_pins);
+      });

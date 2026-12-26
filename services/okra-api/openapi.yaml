@@ -2095,6 +2095,21 @@ components:
           type: integer
         contributor_count:
           type: integer
+        seed_packets_sent:
+          type: integer
+        by_region:
+          type: array
+          description: >-
+            Approved gardens by US state, or by country elsewhere, largest
+            first. States come from the same fuzzed coordinates the public map
+            shows. Submissions without a country are left out.
+          items:
+            type: object
+            required: [region, country, count]
+            properties:
+              region: { type: string }
+              country: { type: string }
+              count: { type: integer, minimum: 1 }
 
     ErrorResponse:
       type: object

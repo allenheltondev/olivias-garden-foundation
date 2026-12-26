@@ -1,0 +1,104 @@
+.where-okra__numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+
+.where-okra__number {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: 1.25rem;
+  background: var(--site-paper, #fffaf1);
+  border: 1px solid var(--site-border, rgba(76, 52, 38, 0.14));
+  border-radius: 14px;
+}
+
+.where-okra__number dt {
+  color: var(--site-muted, #6a5848);
+  font-size: 0.95rem;
+}
+
+.where-okra__number dd {
+  margin: 0;
+  color: var(--site-ink, #2e2318);
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.where-okra__as-of {
+  color: var(--site-muted, #6a5848);
+  font-size: 0.9rem;
+}
+
+.where-okra__table-wrap {
+  overflow-x: auto;
+}
+
+.where-okra__table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.where-okra__table th,
+.where-okra__table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--site-border, rgba(76, 52, 38, 0.14));
+  text-align: left;
+}
+
+.where-okra__count {
+  display: inline-block;
+  min-width: 3ch;
+  margin-right: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One hue: the bar only repeats the number beside it. */
+.where-okra__bar {
+  display: none;
+  height: 0.6rem;
+  border-radius: 0 4px 4px 0;
+  background: var(--color-primary-600);
+}
+
+@media (min-width: 640px) {
+  .where-okra__bar {
+    display: inline-block;
+  }
+}
+
+.where-okra__stories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.where-okra__story {
+  overflow-wrap: anywhere;
+}
+
+.where-okra__story img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+}
+
+.where-okra__story-region {
+  color: var(--site-muted, #6a5848);
+  font-size: 0.9rem;
+}
+
+.where-okra__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

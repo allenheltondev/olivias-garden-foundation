@@ -95,6 +95,7 @@ const processSeedRequestIdempotent = makeIdempotent(
 );
 import { errorResponse, corsHeaders } from '../services/pagination.mjs';
 import { fuzzCoordinates } from '../services/privacy-fuzzing.mjs';
+import { countByRegion } from '../services/region-stats.mjs';
 import { createHttpRouterHandler, getCorrelationId } from '../services/http-handler.mjs';
 
 const app = new Router();
@@ -570,8 +571,22 @@ app.get('/stats', async () => {
       getSeedPacketsSentCount()
     ]);
     const { total_pins, country_count, contributor_count } = res.rows[0];
+    // A second query on the same client, so it waits for the counts above.
+    const regionRes = await client.query(
+      `SELECT id, display_lat, display_lng, privacy_mode, country
+         FROM submissions
+        WHERE status = 'approved'
+          AND NOT (display_lat = 0 AND display_lng = 0)
+          AND country IS NOT NULL AND country <> ''`
+    );
     return new Response(
-      JSON.stringify({ total_pins, country_count, contributor_count, seed_packets_sent: seedPacketsSent }),
+      JSON.stringify({
+        total_pins,
+        country_count,
+        contributor_count,
+        seed_packets_sent: seedPacketsSent,
+        by_region: countByRegion(regionRes.rows)
+      }),
       {
         status: 200,
         headers: {

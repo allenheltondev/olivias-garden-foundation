@@ -243,6 +243,7 @@ async function run() {
     reporter.assert('public', res.json?.total_pins !== undefined, 'GET /okra/stats has total_pins', res.json);
     reporter.assert('public', res.json?.country_count !== undefined, 'GET /okra/stats has country_count', res.json);
     reporter.assert('public', res.json?.contributor_count !== undefined, 'GET /okra/stats has contributor_count', res.json);
+    reporter.assert('public', Array.isArray(res.json?.by_region), 'GET /okra/stats has by_region', res.json);
   }
 
   // --- Auth boundary checks (Task 3.3) ---

@@ -23,6 +23,13 @@ import {
   renderGuideListHtml,
 } from '../src/site/okra-guides/guide-core.mjs';
 import { loadOkraGuides } from './okra-guides.mjs';
+import {
+  buildWhereOkraIsGrowing,
+  WHERE_OKRA_IS_GROWING_DESCRIPTION,
+  WHERE_OKRA_IS_GROWING_PATH,
+  whereOkraJsonLdBlocks,
+} from '../src/site/where-okra-is-growing.mjs';
+import { whereOkraIsGrowingSnapshot } from '../src/site/where-okra-is-growing-snapshot.mjs';
 
 export const siteUrl = (process.env.VITE_SITE_URL ?? 'https://oliviasgarden.org').replace(/\/+$/, '');
 export const instagramUrl = 'https://instagram.com/oliviasgardentx';
@@ -123,6 +130,10 @@ export const faqJsonLd = {
     acceptedAnswer: { '@type': 'Answer', text: item.answer },
   }))),
 };
+
+// Numbers come from the committed snapshot, so they are in the prerendered
+// HTML. Refresh it with scripts/refresh-where-okra-snapshot.mjs.
+const whereOkraModel = buildWhereOkraIsGrowing({ ...whereOkraIsGrowingSnapshot, siteUrl });
 
 /** @returns {SeoRoute} */
 function buildOkraGuideSeoRoute(guide) {
@@ -312,12 +323,24 @@ export const seoRoutes = [
         </li>
       </ol>
 ${renderGuideListHtml(okraGuides)}
+      <p><a href="${WHERE_OKRA_IS_GROWING_PATH}">See where okra is growing</a>, by state and country.</p>
       <p>
         Plan your own beds with the free <a href="/good-roots">Good Roots garden planner</a>, learn the
         <a href="/about">story behind the foundation</a>, or <a href="/donate">support the
         program</a>.
       </p>
     `,
+  },
+  {
+    path: WHERE_OKRA_IS_GROWING_PATH,
+    title: whereOkraModel.title,
+    description: WHERE_OKRA_IS_GROWING_DESCRIPTION,
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+    sitemap: { changefreq: 'weekly', priority: 0.7, lastmod: whereOkraModel.asOf },
+    bodyFallback: whereOkraModel.fallbackHtml,
+    extraJsonLd: whereOkraJsonLdBlocks(whereOkraModel.jsonLd),
   },
   {
     path: '/impact',

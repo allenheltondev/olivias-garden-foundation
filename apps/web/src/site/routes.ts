@@ -77,6 +77,15 @@ export const routes: AppRoute[] = [
     prerender: true,
   },
   {
+    path: '/okra/where-okra-is-growing',
+    label: 'Where okra is growing',
+    title: 'Where okra is growing',
+    description: "See where Olivia's okra is growing: gardens on the map by state and country, seed packets mailed, and photos and stories from growers.",
+    seoImage: '/images/social/okra.png',
+    seoImageAlt: "Green okra pods beside a seed packet, with the headline: Free okra seeds from Olivia's garden.",
+    prerender: true,
+  },
+  {
     path: '/good-roots',
     label: 'Garden Planner',
     showInNav: true,

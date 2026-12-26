@@ -9,6 +9,7 @@ import { SubmissionModal } from './components/SubmissionModal';
 import { okraGuides } from '../site/okra-guides';
 import { guidePath } from '../site/okra-guides/guide-core.mjs';
 import { ResponsiveImage } from '../site/responsive-images';
+import { WHERE_OKRA_IS_GROWING_PATH } from '../site/where-okra-is-growing.mjs';
 import './buttons.css';
 import './theme.css';
 import './OkraExperience.css';
@@ -71,7 +72,10 @@ export function OkraExperience({
   const [stats, setStats] = useState<StatsData | null>(null);
   const [focusPin, setFocusPin] = useState<PinData | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSeedModalOpen, setIsSeedModalOpen] = useState(false);
+  // /okra?request=seeds (linked from "Where okra is growing") opens the form.
+  const [isSeedModalOpen, setIsSeedModalOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('request') === 'seeds'
+  );
 
   const handlePinsLoaded = useCallback((data: PinData[]) => setPins(data), []);
   const handleStatsLoaded = useCallback((data: StatsData) => setStats(data), []);
@@ -209,6 +213,16 @@ export function OkraExperience({
           <p className="ok-map__sub">
             Pins go up once growers send back a photo. Click one to see their garden.
           </p>
+          <a
+            className="ok-link-btn"
+            href={WHERE_OKRA_IS_GROWING_PATH}
+            onClick={(event) => {
+              event.preventDefault();
+              onNavigate(WHERE_OKRA_IS_GROWING_PATH);
+            }}
+          >
+            See where okra is growing →
+          </a>
         </header>
 
         {hasStats ? (
