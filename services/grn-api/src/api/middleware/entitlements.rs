@@ -231,6 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn supporter_tier_has_exactly_the_free_entitlements() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        assert_eq!(
+            resolve_or_skip(config, "supporter"),
+            resolve_or_skip(config, "free")
+        );
+    }
+
+    #[test]
     fn policy_flags_match_phase6_rules() {
         let Some(config) = config_or_skip() else {
             return;

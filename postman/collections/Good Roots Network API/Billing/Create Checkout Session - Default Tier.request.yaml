@@ -1,0 +1,26 @@
+$kind: http-request
+name: Create Checkout Session - Default Tier
+description: |-
+  Omitting `tier` still works and checks out Pro, as it did before tiers existed.
+method: POST
+url: '{{baseUrl}}/billing/checkout-session'
+order: 1100
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "successUrl": "https://app.example.com/billing/success",
+      "cancelUrl": "https://app.example.com/billing/cancel"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 or 503 when Stripe is not configured", function () {
+          pm.expect([200, 503]).to.include(pm.response.code);
+      });

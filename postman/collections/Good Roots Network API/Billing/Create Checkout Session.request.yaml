@@ -1,7 +1,10 @@
 $kind: http-request
 name: Create Checkout Session
 description: |-
-  Create a Stripe checkout session for premium subscription.
+  Create a Stripe checkout session for a subscription.
+
+  `tier` is optional: `supporter` or `pro`. Omitting it means `pro`, and any
+  other value (including an empty string) is rejected with 400.
 
   Redirects user to Stripe-hosted checkout page for payment processing.
 method: POST
@@ -17,12 +20,20 @@ body:
   content: |-
     {
       "successUrl": "https://app.example.com/billing/success",
-      "cancelUrl": "https://app.example.com/billing/cancel"
+      "cancelUrl": "https://app.example.com/billing/cancel",
+      "tier": "supporter"
     }
 scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
+      pm.test("Request carries redirect URLs and a supported tier", function () {
+          const request = JSON.parse(pm.request.body.raw);
+          pm.expect(request).to.have.property("successUrl").that.is.a("string").and.not.empty;
+          pm.expect(request).to.have.property("cancelUrl").that.is.a("string").and.not.empty;
+          pm.expect(["supporter", "pro"]).to.include(request.tier);
+      });
+
       pm.test("Status code is 200 or 503 when Stripe is not configured", function () {
           pm.expect([200, 503]).to.include(pm.response.code);
       });

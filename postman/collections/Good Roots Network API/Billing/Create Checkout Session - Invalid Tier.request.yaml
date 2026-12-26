@@ -1,0 +1,33 @@
+$kind: http-request
+name: Create Checkout Session - Invalid Tier
+description: |-
+  An unknown `tier` is rejected before Stripe is called, so this is a 400 even
+  where Stripe is not configured.
+method: POST
+url: '{{baseUrl}}/billing/checkout-session'
+order: 1200
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "successUrl": "https://app.example.com/billing/success",
+      "cancelUrl": "https://app.example.com/billing/cancel",
+      "tier": "premium"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error names the accepted tiers", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("error", "tier must be one of: supporter, pro");
+      });
