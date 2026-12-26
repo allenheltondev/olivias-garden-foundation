@@ -53,8 +53,7 @@ pub fn summarize_highest_veggie_lover_tier(
         let replace = match &best {
             None => true,
             Some((best_rank, best_award, _)) => {
-                rank > *best_rank
-                    || (rank == *best_rank && award.earned_at < best_award.earned_at)
+                rank > *best_rank || (rank == *best_rank && award.earned_at < best_award.earned_at)
             }
         };
         if replace {
@@ -170,8 +169,14 @@ mod tests {
     /// Validates: issue #124 AC — profile shows highest earned tier.
     #[test]
     fn veggie_lover_tier_ranks_bronze_silver_gold() {
-        assert_eq!(veggie_lover_tier("veggie_lover_bronze"), Some(("bronze", 1)));
-        assert_eq!(veggie_lover_tier("veggie_lover_silver"), Some(("silver", 2)));
+        assert_eq!(
+            veggie_lover_tier("veggie_lover_bronze"),
+            Some(("bronze", 1))
+        );
+        assert_eq!(
+            veggie_lover_tier("veggie_lover_silver"),
+            Some(("silver", 2))
+        );
         assert_eq!(veggie_lover_tier("veggie_lover_gold"), Some(("gold", 3)));
         assert_eq!(veggie_lover_tier("first_harvest"), None);
     }
