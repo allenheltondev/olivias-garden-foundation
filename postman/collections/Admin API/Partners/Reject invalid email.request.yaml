@@ -1,0 +1,20 @@
+$kind: http-request
+name: Reject invalid email
+method: POST
+url: '{{baseUrl}}/admin/partners'
+order: 3405
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"orgName": "Postman Fixture Garden", "primaryType": "community_garden", "source": "outbound", "contactEmail": "not-an-email"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reject invalid email", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error.toLowerCase()).to.include("email");
+      });

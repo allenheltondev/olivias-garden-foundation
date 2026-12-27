@@ -1,0 +1,18 @@
+$kind: http-request
+name: Partner report
+method: GET
+url: '{{baseUrl}}/admin/partners/report'
+order: 3402
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Partner report", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          for (const key of ["packsSent", "signsPosted", "listingsVerifiedBothWays", "activeSatelliteGrowers", "followUpsDueThisWeek"]) {
+              pm.expect(body[key], key).to.be.a("number");
+          }
+          pm.expect(body.byStatus).to.have.property("prospect");
+          pm.expect(body.byType).to.have.property("satellite_grower");
+      });

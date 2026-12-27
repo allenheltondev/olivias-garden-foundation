@@ -1,0 +1,16 @@
+$kind: http-request
+name: List partners
+method: GET
+url: '{{baseUrl}}/admin/partners?sort=follow_up&limit=5'
+order: 3401
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("List partners", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.partners).to.be.an("array");
+          pm.expect(body.total).to.be.a("number");
+          pm.expect(pm.response.headers.get("cache-control")).to.include("no-store");
+      });

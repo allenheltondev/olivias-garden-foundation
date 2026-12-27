@@ -516,7 +516,7 @@ ${renderGuideListHtml(okraGuides)}
       <p>
         Olivia's Garden Foundation is a young, family-run 501(c)(3) nonprofit in McKinney, Texas
         (EIN ${ein}). We'd like to grow alongside organizations that share the work of helping
-        people grow their own food. We don't have any partners yet.
+        people grow their own food.
       </p>
       <h2>Who we'd love to work with</h2>
       <ul>

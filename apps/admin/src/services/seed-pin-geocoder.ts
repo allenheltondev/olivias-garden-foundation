@@ -105,3 +105,20 @@ export async function findSeedPinLocation(
   }
   return null;
 }
+
+/** City-level location for a partner's public pin. Only the public city, region and country are sent. */
+export async function findCityLocation(
+  { city, region, country }: { city: string; region?: string | null; country?: string | null },
+  fetcher: Fetcher = (input, init) => fetch(input, init),
+): Promise<{ lat: number; lng: number } | null> {
+  const params = new URLSearchParams({
+    city, ...(region ? { state: region } : {}), country: country || 'US', format: 'json', limit: '1',
+  });
+  try {
+    const res = await fetcher(`${NOMINATIM_SEARCH_URL}?${params}`, { headers: { Accept: 'application/json' } });
+    const location = res.ok ? parseResult(await res.json(), 'city') : null;
+    return location && { lat: location.lat, lng: location.lng };
+  } catch {
+    return null;
+  }
+}

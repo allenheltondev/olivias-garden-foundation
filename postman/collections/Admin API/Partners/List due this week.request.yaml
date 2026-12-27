@@ -1,0 +1,16 @@
+$kind: http-request
+name: List due this week
+method: GET
+url: '{{baseUrl}}/admin/partners?followUp=this_week&limit=5'
+order: 3414
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("List due this week", function () {
+          pm.response.to.have.status(200);
+          for (const partner of pm.response.json().partners) {
+              pm.expect(partner.followUpOn).to.be.a("string");
+              pm.expect(partner.followUpOverdue).to.eql(false);
+          }
+      });
