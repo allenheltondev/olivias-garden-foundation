@@ -21,7 +21,7 @@ export const PARTNER_STATUSES = {
   paused: 'Paused',
   inactive: 'Inactive',
 } as const;
-export const PARTNER_SOURCES = { inbound: 'They contacted us', outbound: 'We contacted them', referral: 'Referral' } as const;
+export const PARTNER_SOURCES = { inbound: 'Inbound', outbound: 'Outbound', referral: 'Referral' } as const;
 export const FOLLOW_UPS = {
   overdue: 'Overdue',
   due: 'Due today or overdue',

@@ -4,6 +4,7 @@ import { Button, Card, FormFeedback, PageHeading } from '@olivias/ui';
 import { ApiError } from '../api';
 import type { AdminSession } from '../auth/session';
 import {
+  PARTNER_SOURCES,
   PARTNER_STATUSES,
   PARTNER_TYPES,
   getPartner,
@@ -23,7 +24,7 @@ import { PartnerForm, type Field, type FieldValues } from './PartnerForm';
 import { RECORD_FIELDS, recordBody, recordValues } from './partner-fields';
 
 const CHANNELS = { email: 'Email', call: 'Call', in_person: 'In person' };
-const DIRECTIONS = { outbound: 'We contacted them', inbound: 'They contacted us' };
+const DIRECTIONS = { outbound: 'Outbound', inbound: 'Inbound' };
 const COMMITMENTS = { asked: 'Asked', agreed: 'Agreed', active: 'Growing', completed: 'Completed', declined: 'Declined' };
 const SEED_SOURCES = { harvested: 'Harvested by us', donated: 'Donated seed' };
 
@@ -274,7 +275,7 @@ export function PartnerDetailPage({ session }: { session: AdminSession }) {
   return <section className="admin-section">
     {back}
     <PageHeading title={partner.orgName}>
-      <p>{[PARTNER_TYPES[partner.primaryType], ...partner.tags.map((tag) => PARTNER_TYPES[tag])].join(' · ')} · {PARTNER_STATUSES[partner.status]}</p>
+      <p>{[PARTNER_TYPES[partner.primaryType], ...partner.tags.map((tag) => PARTNER_TYPES[tag])].join(' · ')} · {PARTNER_SOURCES[partner.source]} · {PARTNER_STATUSES[partner.status]}</p>
       <p>{partner.lastContactedOn ? `Last contact ${partner.lastContactedOn}` : 'No outreach logged'}</p>
     </PageHeading>
     {duplicates?.length ? <FormFeedback tone="info">

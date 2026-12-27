@@ -14,7 +14,7 @@ const ADDRESSES = ['mailingAddress', 'gardenLocation'] as const;
 export const RECORD_FIELDS: Field[] = [
   { name: 'orgName', label: 'Organization', required: true, maxLength: 200 },
   { name: 'primaryType', label: 'Type', kind: 'select', options: PARTNER_TYPES, required: true },
-  { name: 'source', label: 'How it started', kind: 'select', options: PARTNER_SOURCES, required: true },
+  { name: 'source', label: 'Inbound or outbound', kind: 'select', options: PARTNER_SOURCES, required: true, hint: 'Inbound: they contacted us first' },
   { name: 'sourceDetail', label: 'Source detail', maxLength: 500 },
   { name: 'contactName', label: 'Contact name', maxLength: 200 },
   { name: 'contactEmail', label: 'Contact email', kind: 'email', maxLength: 254 },

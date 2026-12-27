@@ -65,6 +65,7 @@ describe('PartnersPage', () => {
     const row = (await screen.findByText('Example Test Garden')).closest('li')!;
     expect(row.className).toContain('is-overdue');
     expect(row.textContent).toContain('Overdue: 2020-01-02 (Tester)');
+    expect(row.textContent).toContain('Outbound · Community garden');
     expect(screen.getByText('Later Test School').closest('li')!.className).not.toContain('is-overdue');
     const tiles = await screen.findByRole('region', { name: 'Partner report' });
     expect(tiles.textContent).toContain('Packs sent4');
@@ -77,7 +78,7 @@ describe('PartnersPage', () => {
     await screen.findByText('Example Test Garden');
     type('Type', 'school');
     type('Status', 'listed');
-    type('Source', 'inbound');
+    type('Inbound or outbound', 'inbound');
     type('Follow-up', 'overdue');
     type('Sort by', 'name');
     type('Search', ' testville ');
@@ -114,6 +115,7 @@ describe('PartnersPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }));
     const form = screen.getByRole('form', { name: 'Add a partner' });
     fireEvent.change(within(form).getByLabelText('Organization *'), { target: { value: 'Example Test Garden' } });
+    fireEvent.change(within(form).getByLabelText(/^Inbound or outbound/), { target: { value: 'outbound' } });
     fireEvent.change(within(form).getByLabelText(/^Mailing: city/), { target: { value: 'Testville' } });
     fireEvent.submit(form);
     await within(form).findByText('Possible duplicate of Example Test Garden (same email). Nothing was saved yet.');
@@ -121,7 +123,7 @@ describe('PartnersPage', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save it anyway' }));
     await screen.findByRole('heading', { name: 'Example Test Garden' });
     const [first, second] = vi.mocked(createPartner).mock.calls.map(([, body]) => body as Record<string, unknown>);
-    expect(first).toMatchObject({ orgName: 'Example Test Garden', primaryType: 'satellite_grower', status: 'prospect', mailingAddress: { city: 'Testville', line1: null } });
+    expect(first).toMatchObject({ orgName: 'Example Test Garden', primaryType: 'satellite_grower', source: 'outbound', status: 'prospect', mailingAddress: { city: 'Testville', line1: null } });
     expect(first).not.toHaveProperty('gardenLocation');
     expect(second).toEqual({ ...first, contactName: 'Second Person', allowDuplicate: true });
   });

@@ -23,7 +23,7 @@ const SORTS = { follow_up: 'Follow-up date', name: 'Name', updated: 'Recently up
 const FILTERS: Array<[string, string, Record<string, string>]> = [
   ['type', 'Type', PARTNER_TYPES],
   ['status', 'Status', PARTNER_STATUSES],
-  ['source', 'Source', PARTNER_SOURCES],
+  ['source', 'Inbound or outbound', PARTNER_SOURCES],
   ['followUp', 'Follow-up', FOLLOW_UPS],
 ];
 const CREATE_FIELDS: Field[] = [
@@ -96,7 +96,7 @@ function Row({ partner }: { partner: PartnerSummary }) {
   return <li className={`admin-partners__row ${partner.followUpOverdue ? 'is-overdue' : ''}`.trim()}>
     <div>
       <Link to={`/partners/${partner.id}`}>{partner.orgName}</Link>
-      <p>{[PARTNER_TYPES[partner.primaryType], ...partner.tags.map((tag) => PARTNER_TYPES[tag]), place].filter(Boolean).join(' · ')}</p>
+      <p>{[PARTNER_SOURCES[partner.source], PARTNER_TYPES[partner.primaryType], ...partner.tags.map((tag) => PARTNER_TYPES[tag]), place].filter(Boolean).join(' · ')}</p>
       {partner.contactName || partner.contactEmail
         ? <p>{[partner.contactName, partner.contactEmail].filter(Boolean).join(' · ')}</p> : null}
       {shown && <p>Public on the {shown}</p>}
