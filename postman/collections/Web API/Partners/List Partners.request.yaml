@@ -1,0 +1,24 @@
+$kind: http-request
+name: List Partners
+description: |-
+  Public read of partners who approved being on the partners page.
+method: GET
+url: '{{webBaseUrl}}/partners'
+order: 961
+headers:
+  - key: X-Correlation-Id
+    value: postman-partners-list
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("List Partners", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.items).to.be.an("array");
+          // Only these fields are public. Anything else here is a leak.
+          for (const item of body.items) {
+              pm.expect(item).to.have.all.keys("id", "type", "name", "city", "region", "country", "blurb", "websiteUrl");
+              pm.expect(item.type).to.not.eql("for_profit_resource_sharer");
+          }
+      });

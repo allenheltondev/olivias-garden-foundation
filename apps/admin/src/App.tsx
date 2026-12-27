@@ -11,6 +11,8 @@ import { SeedRequestsPage } from './pages/SeedRequestsPage';
 import { OkraQueuePage } from './pages/OkraQueuePage';
 import { StorePage } from './pages/StorePage';
 import { StoreOrdersPage } from './pages/StoreOrdersPage';
+import { PartnersPage } from './pages/PartnersPage';
+import { PartnerDetailPage } from './pages/PartnerDetailPage';
 import { WorkshopsPage } from './pages/WorkshopsPage';
 import { ImpactPage } from './pages/ImpactPage';
 import { McpKeysPage } from './pages/McpKeysPage';
@@ -87,6 +89,8 @@ export default function App() {
         <Route path="/store" element={<StorePage session={session} />} />
         <Route path="/store/orders" element={<StoreOrdersPage session={session} />} />
         <Route path="/workshops" element={<WorkshopsPage session={session} />} />
+        <Route path="/partners" element={<PartnersPage session={session} />} />
+        <Route path="/partners/:id" element={<PartnerDetailPage session={session} />} />
         <Route path="/impact" element={<ImpactPage session={session} />} />
         <Route path="/ai-assistant" element={<McpKeysPage session={session} />} />
         <Route path="*" element={<Navigate to="/" replace />} />

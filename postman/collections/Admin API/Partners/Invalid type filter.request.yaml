@@ -1,0 +1,13 @@
+$kind: http-request
+name: Invalid type filter
+method: GET
+url: '{{baseUrl}}/admin/partners?type=money_donor'
+order: 3403
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Invalid type filter", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error).to.include("type");
+      });

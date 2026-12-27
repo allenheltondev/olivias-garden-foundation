@@ -20,6 +20,7 @@ import { registerQueueTools } from './tools/queues.mjs';
 import { registerBulkMailTools } from './tools/bulk-mail.mjs';
 import { registerExpenseTools } from './tools/expenses.mjs';
 import { registerInKindTools } from './tools/in-kind.mjs';
+import { registerPartnerTools } from './tools/partners.mjs';
 import { registerReportTools } from './tools/reports.mjs';
 
 export const SERVER_INFO = { name: 'olivias-garden-operator', version: '1.0.0' };
@@ -35,6 +36,8 @@ const INSTRUCTIONS =
   'Expense tools list spending, show receipts, record and void expenses. Correct a confirmed void with a new entry ID. ' +
   'They also track in-kind gifts (donated goods, services, use of facilities) at fair market value, ' +
   'and which donors have been sent a written acknowledgment. ' +
+  'Partner tools track partner organizations: outreach, follow-ups, seed packs, signs, website listings and satellite growers. ' +
+  'Their contact details are private; only set_partner_public_permission publishes anything, and only text the partner approved. ' +
   'Report tools read activity, revenue and dashboard stats. Every change is made as the key\'s operator and recorded in the ' +
   'owning service exactly as an admin-app change would be. Prices are in cents. whoami says what this key may do.';
 
@@ -75,6 +78,7 @@ export function buildServer(key, deps) {
   registerExpenseTools(scoped(server, 'expenses', key.scopes), ctx);
   // In-kind gifts are part of the finance ledger, so they share its scope.
   registerInKindTools(scoped(server, 'expenses', key.scopes), ctx);
+  registerPartnerTools(scoped(server, 'partners', key.scopes), ctx);
   registerReportTools(scoped(server, 'reports', key.scopes), ctx);
   return server;
 }

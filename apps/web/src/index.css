@@ -4266,7 +4266,34 @@ html {
   text-align: right;
 }
 
+.partners-list {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.partners-list__item {
+  overflow-wrap: anywhere;
+}
+
+.partners-list__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.partners-list__type {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--site-border);
+  border-radius: 999px;
+}
+
 @media (min-width: 760px) {
+  .partners-list,
   .partners-sponsor-ways {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -63,6 +63,91 @@ paths:
                           type: [string, 'null']
                         sortOrder:
                           type: integer
+  /partners:
+    get:
+      summary: Partners who approved being listed on the partners page
+      description: |
+        Only partners with recorded partners-page permission, at the listed stage or later (or shown
+        early on purpose). For-profit resource sharers are never returned. Contact details, street
+        addresses and notes are never part of this response. Empty when there are none.
+      responses:
+        '200':
+          description: Partners with permission, ordered by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, type, name, city, region, country, blurb, websiteUrl]
+                      properties:
+                        id:
+                          type: string
+                        type:
+                          type: string
+                          enum: [satellite_grower, community_garden, school, food_pantry, animal_sanctuary, seed_donor, nonprofit]
+                        name:
+                          type: string
+                        city:
+                          type: [string, 'null']
+                        region:
+                          type: [string, 'null']
+                        country:
+                          type: [string, 'null']
+                        blurb:
+                          type: [string, 'null']
+                          description: Exactly the text the partner approved.
+                        websiteUrl:
+                          type: [string, 'null']
+  /partners/map:
+    get:
+      summary: Partner pins for the okra map
+      description: |
+        Only partners with recorded map permission, which is separate from partners-page permission.
+        Coordinates are city level unless the partner approved their exact garden location.
+      responses:
+        '200':
+          description: Partners with permission, ordered by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, type, name, city, region, country, blurb, websiteUrl, lat, lng]
+                      properties:
+                        id:
+                          type: string
+                        type:
+                          type: string
+                          enum: [satellite_grower, community_garden, school, food_pantry, animal_sanctuary, seed_donor, nonprofit]
+                        name:
+                          type: string
+                        city:
+                          type: [string, 'null']
+                        region:
+                          type: [string, 'null']
+                        country:
+                          type: [string, 'null']
+                        blurb:
+                          type: [string, 'null']
+                          description: Exactly the text the partner approved.
+                        websiteUrl:
+                          type: [string, 'null']
+                        lat:
+                          type: number
+                        lng:
+                          type: number
   /site-announcement:
     get:
       summary: The site-wide announcement shown under the header on every page

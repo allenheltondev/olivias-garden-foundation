@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { isSeedPin, type PinData } from './PinLayer';
+import { PartnerPinDetails } from './PartnerPinDetails';
 import { SeedPacketArt, SeedPinDetails, getSeedPinTitle } from './SeedPinDetails';
 import { getContributorDisplayName, getPhotoAltText } from './PinPopup';
 import './BottomSheet.css';
@@ -163,7 +164,7 @@ export function BottomSheet({ pin, onClose }: BottomSheetProps) {
   const hasStory = pin.story_text != null && pin.story_text.trim() !== '';
   const hasPhotos = pin.photo_urls.length > 0;
   const seedPin = isSeedPin(pin);
-  const dialogLabel = seedPin ? getSeedPinTitle(pin) : `Garden by ${displayName}`;
+  const dialogLabel = pin.partner ? pin.partner.name : seedPin ? getSeedPinTitle(pin) : `Garden by ${displayName}`;
 
   // Animate in on mount
   useEffect(() => {
@@ -246,7 +247,9 @@ export function BottomSheet({ pin, onClose }: BottomSheetProps) {
         </div>
 
         <div className="bottom-sheet-content">
-          {seedPin ? (
+          {pin.partner ? (
+            <PartnerPinDetails partner={pin.partner} classPrefix="bottom-sheet" />
+          ) : seedPin ? (
             <>
               <SeedPacketArt classPrefix="bottom-sheet" />
               <SeedPinDetails pin={pin} classPrefix="bottom-sheet" />

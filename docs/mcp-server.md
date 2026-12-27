@@ -150,7 +150,7 @@ the same way.
 ## Scopes
 
 A key is granted per area: `store`, `workshops`, `content`, `queues`, `reports`,
-and `expenses` (which also covers in-kind gifts), each `:read` or `:write` (`all:read` / `all:write` grant every area). With
+`expenses` (which also covers in-kind gifts) and `partners`, each `:read` or `:write` (`all:read` / `all:write` grant every area). With
 `<area>:write` a key gets every tool in that area; with `<area>:read` only the
 tools annotated `readOnlyHint`. A tool a key may not use is never registered: it
 is absent from `tools/list`, and calling it is an unknown-tool error.
@@ -204,6 +204,14 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `record_in_kind_contribution` | `expenses:write` | Save donated goods, services or use of facilities at fair market value, with how the value was determined. |
 | `acknowledge_in_kind_contribution` | `expenses:write` | Record the date the donor was sent a written acknowledgment (once per contribution). |
 | `void_in_kind_contribution` | `expenses:write` | Void a contribution while keeping its history. |
+| `list_partners` / `search_partners` / `get_partner` | `partners:read` | Partners by type, status, source or follow-up due; find one; everything about one, private contact details included. See "Partners". |
+| `get_partner_report` | `partners:read` | Counts by status and type, packs, signs, listings verified both ways, active satellite growers and follow-ups due. |
+| `create_partner` / `update_partner` | `partners:write` | Add a partner (refused if it may be a duplicate, unless `allow_duplicate`); change only the given fields. |
+| `set_partner_status` / `set_partner_followup` | `partners:write` | Move a partner along, keeping its status history; set or clear the next follow-up. |
+| `log_partner_outreach` | `partners:write` | Record an email, call or visit, either direction, with an optional next step and follow-up. |
+| `record_partner_pack` / `record_partner_sign` / `record_partner_listing` | `partners:write` | Seed packs with their contents; the garden sign; website listings each way. |
+| `record_satellite_commitment` | `partners:write` | What a satellite grower agreed to grow in a year, and what came back. |
+| `set_partner_public_permission` | `partners:write` | The public name, text and map pin a partner approved, or taking them down. |
 | `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
 | `get_sponsorship_report` | `reports:read` | Seed program sponsorships (#456) apart from request-associated and ordinary gifts, so nothing is counted twice: settled gross, refunds, fees (estimated ones labelled), net, counts by status, pending delayed gifts, individual vs organization, anonymous and recognition-consent counts, backend checkout completion, and estimated funded packet equivalents at the current packet cost (an estimate, not people or families helped). Sponsorship is a reporting category, not a restricted fund. Aggregates only. |
@@ -290,6 +298,43 @@ carries donor names and emails. The date is set once; repeating it succeeds, a d
 The admin API endpoint is `GET /admin/finance/in-kind?from=&to=` (returns
 `{ contributions }`) and `PUT /admin/finance/in-kind` with a contribution, or
 `{ id, action: "acknowledge", acknowledgedOn }`, or `{ id, action: "void" }`.
+
+### Partners
+
+Seed packs, signs, listings and satellite growing are tracked per partner. Money
+donors stay in the donor records, and in-kind gifts in `record_in_kind_contribution`;
+`seed_donor` is for people who gave seed. Keys keep the scopes they had at
+creation, including `all:write` keys, so mint a new key to use the partner tools.
+
+**Private and public.** Contacts, addresses, notes and outreach are private.
+The website reads one database view, `public_partners`, which has no private
+column and alone decides who appears. A partner appears only when all of these hold:
+
+- Permission for the partners page or the map is recorded, with the date, who
+  gave it, and `exact_text_approved: true` for exactly the public text sent.
+- The status is `listed` or `active_satellite`, or they agreed to be shown
+  sooner. `declined`, `paused` and `inactive` partners are always hidden.
+- They are not a `for_profit_resource_sharer`, as their type or a tag.
+
+The map pin follows from that permission, so no tool adds one separately. It
+marks the city, rounded to about a kilometer, unless the partner approved their
+exact location. Public pages are cached for five minutes, so a change can take
+that long to show.
+
+**Retries.** Creating a partner and logging outreach or a pack need a fresh UUID
+from the caller. Retry with the same one and nothing is saved twice.
+
+**Counts.** In the report, a partner counts under its primary type and each tag,
+as the `type` filter matches, so the types can add up to more than the total.
+`follow_up: this_week` lists what the report counts as due this week; `week` adds
+what is overdue.
+
+The admin app's **Partners** page uses the same endpoints, under
+`/admin/partners`: `GET` and `POST` there, `GET /report`, `GET /export` (CSV),
+`GET` and `PUT /{id}`, then under `/{id}`: `POST /status`, and `PUT` for
+`/follow-up`, `/outreach/{uuid}`, `/packs/{uuid}`, `/sign`, `/listing`,
+`/satellite/{year}` and `/public`. The public reads are `GET /partners` and
+`GET /partners/map` on the web API.
 
 ### Seed request pins
 

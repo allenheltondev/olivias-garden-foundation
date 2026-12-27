@@ -1101,3 +1101,5 @@ await testStoreImageHelpers();
 console.log('admin api tests passed');
 await import('./ledger.mjs');
 await import('./in-kind.mjs');
+await import('./partners.mjs');
+await import('./partners-db.mjs');

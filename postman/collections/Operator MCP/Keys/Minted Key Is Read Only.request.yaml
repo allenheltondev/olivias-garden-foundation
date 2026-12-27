@@ -49,6 +49,9 @@ scripts:
           pm.expect(names).to.not.include("record_in_kind_contribution");
           pm.expect(names).to.not.include("acknowledge_in_kind_contribution");
           pm.expect(names).to.not.include("void_in_kind_contribution");
+          pm.expect(names).to.include("list_partners");
+          pm.expect(names).to.not.include("create_partner");
+          pm.expect(names).to.not.include("set_partner_public_permission");
           pm.expect(names).to.not.include("create_store_product");
           pm.expect(names).to.not.include("mark_seed_request_done");
       });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { isSeedPin, type PinData } from './PinLayer';
+import { PartnerPinDetails } from './PartnerPinDetails';
 import { SeedPacketArt, SeedPinDetails, getSeedPinTitle } from './SeedPinDetails';
 import './PinPopup.css';
 
@@ -149,7 +150,7 @@ export function PinPopup({ pin, onClose }: PinPopupProps) {
   const hasStory = pin.story_text != null && pin.story_text.trim() !== '';
   const hasPhotos = pin.photo_urls.length > 0;
   const seedPin = isSeedPin(pin);
-  const dialogLabel = seedPin ? getSeedPinTitle(pin) : `Garden by ${displayName}`;
+  const dialogLabel = pin.partner ? pin.partner.name : seedPin ? getSeedPinTitle(pin) : `Garden by ${displayName}`;
 
   // Focus trap + Escape to dismiss
   useEffect(() => {
@@ -220,7 +221,9 @@ export function PinPopup({ pin, onClose }: PinPopupProps) {
       <div ref={popupRef} className="pin-popup-card" tabIndex={-1} role="dialog" aria-label={dialogLabel}>
         <button className="pin-popup-close" onClick={onClose} aria-label="Close popup">&times;</button>
 
-        {seedPin ? (
+        {pin.partner ? (
+          <PartnerPinDetails partner={pin.partner} classPrefix="pin-popup" />
+        ) : seedPin ? (
           <>
             <SeedPacketArt classPrefix="pin-popup" />
             <SeedPinDetails pin={pin} classPrefix="pin-popup" />

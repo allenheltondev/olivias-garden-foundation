@@ -10,6 +10,7 @@ export const AREA_LABELS: Record<McpArea, string> = {
   queues: 'Seed requests, okra photos, API access',
   reports: 'Dashboard, activity and revenue',
   expenses: 'Expenses, receipts and in-kind gifts',
+  partners: 'Partners, outreach and satellite growers',
 };
 
 /** The scopes a key is minted with: `all:write` / `all:read` when every area agrees. */

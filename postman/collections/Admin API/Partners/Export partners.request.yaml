@@ -1,0 +1,15 @@
+$kind: http-request
+name: Export partners
+method: GET
+url: '{{baseUrl}}/admin/partners/export?search=Postman%20Fixture'
+order: 3413
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Export partners", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.filename).to.match(/\.csv$/);
+          pm.expect(body.csv).to.be.a("string");
+      });

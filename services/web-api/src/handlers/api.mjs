@@ -33,6 +33,7 @@ import {
 } from '../services/newsletter.mjs';
 import { listPublicImpactMetrics } from '../services/impact-metrics.mjs';
 import { listPublicTestimonials } from '../services/testimonials.mjs';
+import { listPublicPartnerPins, listPublicPartners } from '../services/partners.mjs';
 import { getPublicSiteAnnouncement } from '../services/site-announcement.mjs';
 import {
   cancelMyWorkshopSignup,
@@ -426,6 +427,30 @@ app.get('/testimonials', async ({ event }) => {
     return mapApiError(error, correlationId);
   }
 });
+
+// Partners who approved being shown. Short-lived caching, so a withdrawn
+// permission takes effect within minutes.
+for (const [path, read] of [['/partners', listPublicPartners], ['/partners/map', listPublicPartnerPins]]) {
+  app.get(path, async ({ event }) => {
+    const correlationId = getCorrelationId(event);
+    try {
+      return {
+        statusCode: 200,
+        headers: {
+          'x-correlation-id': correlationId,
+          'cache-control': 'public, max-age=300, stale-while-revalidate=60'
+        },
+        body: await read()
+      };
+    } catch (error) {
+      logger.error(`GET ${path} failed`, {
+        correlationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return mapApiError(error, correlationId);
+    }
+  });
+}
 
 app.get('/site-announcement', async ({ event }) => {
   const correlationId = getCorrelationId(event);

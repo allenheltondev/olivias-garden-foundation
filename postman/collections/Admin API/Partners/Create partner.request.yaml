@@ -1,0 +1,24 @@
+$kind: http-request
+name: Create partner
+method: POST
+url: '{{baseUrl}}/admin/partners'
+order: 3406
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id": "7c1f2a90-3b4d-4e5f-8a6b-9c0d1e2f3a4b", "orgName": "Postman Fixture Garden", "contactEmail": "fixture-garden@example.org", "primaryType": "community_garden", "source": "outbound", "notes": "Postman fixture note"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Create partner", function () {
+          pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+          pm.expect(pm.response.json().partner.id).to.eql("7c1f2a90-3b4d-4e5f-8a6b-9c0d1e2f3a4b");
+      });

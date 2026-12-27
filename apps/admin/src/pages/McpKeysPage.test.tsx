@@ -26,7 +26,7 @@ vi.mock('../api', async (importOriginal) => {
 vi.mock('../auth/reauth', () => ({ signInAgain: vi.fn() }));
 
 const session = { accessToken: 'token', email: 'admin@example.com', displayName: 'Admin', isAdmin: true };
-const AREAS = ['store', 'workshops', 'content', 'queues', 'reports', 'expenses'] as McpKeyList['areas'];
+const AREAS = ['store', 'workshops', 'content', 'queues', 'reports', 'expenses', 'partners'] as McpKeyList['areas'];
 const SERVER = 'https://api.example.org/mcp';
 const KEY = 'ogfmcp_0123456789abcdef.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
@@ -96,7 +96,7 @@ describe('AI assistant page', () => {
     await screen.findByLabelText('Name');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'reader' } });
     fireEvent.change(screen.getByLabelText('Store products and orders'), { target: { value: 'read' } });
-    for (const area of ['Workshops and sign-ups', 'Impact numbers and testimonials', 'Seed requests, okra photos, API access']) {
+    for (const area of ['Workshops and sign-ups', 'Impact numbers and testimonials', 'Seed requests, okra photos, API access', 'Partners, outreach and satellite growers']) {
       fireEvent.change(screen.getByLabelText(area), { target: { value: 'none' } });
     }
     fireEvent.change(screen.getByLabelText('Expenses, receipts and in-kind gifts'), { target: { value: 'read' } });
@@ -187,8 +187,8 @@ describe('AI assistant page', () => {
 
 describe('MCP setup helpers', () => {
   it('collapses uniform access to all:read / all:write and drops no-access areas', () => {
-    expect(scopesFor({ store: 'write', workshops: 'write', content: 'write', queues: 'write', reports: 'write', expenses: 'write' }, AREAS)).toEqual(['all:write']);
-    expect(scopesFor({ store: 'read', workshops: 'read', content: 'read', queues: 'read', reports: 'read', expenses: 'read' }, AREAS)).toEqual(['all:read']);
+    expect(scopesFor({ store: 'write', workshops: 'write', content: 'write', queues: 'write', reports: 'write', expenses: 'write', partners: 'write' }, AREAS)).toEqual(['all:write']);
+    expect(scopesFor({ store: 'read', workshops: 'read', content: 'read', queues: 'read', reports: 'read', expenses: 'read', partners: 'read' }, AREAS)).toEqual(['all:read']);
     expect(scopesFor({ store: 'write', queues: 'read' }, AREAS)).toEqual(['store:write', 'queues:read']);
     expect(scopesFor({}, AREAS)).toEqual([]);
   });

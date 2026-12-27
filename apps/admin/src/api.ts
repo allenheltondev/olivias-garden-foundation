@@ -233,7 +233,7 @@ function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, '');
 }
 
-function getAdminApiBaseUrl(): string {
+export function getAdminApiBaseUrl(): string {
   const baseUrl = import.meta.env.VITE_ADMIN_API_URL;
   if (!baseUrl) {
     throw new Error('Missing VITE_ADMIN_API_URL for admin app.');
@@ -315,7 +315,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(url: string, accessToken: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(url: string, accessToken: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -1300,7 +1300,7 @@ export function getMcpKeysUrl(): string | null {
   return /\/admin$/.test(trimmed) ? trimmed.replace(/\/admin$/, '/mcp/keys') : null;
 }
 
-export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports' | 'expenses';
+export type McpArea = 'store' | 'workshops' | 'content' | 'queues' | 'reports' | 'expenses' | 'partners';
 
 export interface McpKey {
   id: string;

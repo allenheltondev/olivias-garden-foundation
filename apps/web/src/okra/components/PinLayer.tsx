@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet.markercluster';
+import { PARTNER_TYPES, type PublicPartner } from '../../site/partners';
+import { partnerPinSvg } from './partnerIcons';
 import './PinLayer.css';
 
 export interface PinData {
@@ -9,9 +11,10 @@ export interface PinData {
   /**
    * `garden` pins come from approved okra submissions. `seeds` pins mark
    * places we've mailed seeds to — first name and city/region only.
+   * `partner` pins are organizations that agreed to be on the map.
    * Missing means `garden` for backward compatibility.
    */
-  kind?: 'garden' | 'seeds';
+  kind?: 'garden' | 'seeds' | 'partner';
   display_lat: number;
   display_lng: number;
   contributor_name: string | null;
@@ -24,6 +27,8 @@ export interface PinData {
   locality?: string | null;
   /** Seed pins only: YYYY-MM */
   sent_month?: string | null;
+  /** Partner pins only */
+  partner?: PublicPartner;
 }
 
 export function isSeedPin(pin: PinData): boolean {
@@ -74,7 +79,22 @@ const activeSeedIcon = L.divIcon({
   popupAnchor: [0, -44],
 });
 
+const [partnerIcon, activePartnerIcon] = [false, true].map((active) => L.divIcon({
+  html: partnerPinSvg(active),
+  className: `pin-icon pin-icon--partner${active ? ' pin-icon--active' : ''}`,
+  iconSize: [32, 40],
+  iconAnchor: [16, 40],
+  popupAnchor: [0, -40],
+}));
+
+/** Names the pin for its tooltip and for screen readers. */
+function pinTitle(pin: PinData): string {
+  if (pin.partner) return `${pin.partner.name}, ${PARTNER_TYPES[pin.partner.type].label.toLowerCase()}`;
+  return isSeedPin(pin) ? 'Seeds sent here' : 'Okra garden';
+}
+
 function iconFor(pin: PinData, active: boolean): L.DivIcon {
+  if (pin.partner) return active ? activePartnerIcon : partnerIcon;
   if (isSeedPin(pin)) return active ? activeSeedIcon : seedIcon;
   return active ? activeIcon : defaultIcon;
 }
@@ -184,10 +204,17 @@ export function PinLayer({ pins, activePinId, onPinClick }: PinLayerProps) {
     for (const pin of pins) {
       const marker = L.marker([pin.display_lat, pin.display_lng], {
         icon: iconFor(pin, pin.id === activePinId),
-        title: isSeedPin(pin) ? 'Seeds sent here' : 'Okra garden',
-        alt: isSeedPin(pin) ? 'Seeds sent here' : 'Okra garden',
+        title: pinTitle(pin),
+        alt: pinTitle(pin),
       });
       marker.on('click', () => onPinClick(pin));
+      // Leaflet makes pins focusable buttons but leaves the keys to us.
+      marker.on('keydown', (event) => {
+        const { originalEvent } = event as unknown as L.LeafletKeyboardEvent;
+        if (originalEvent.key !== 'Enter' && originalEvent.key !== ' ') return;
+        originalEvent.preventDefault();
+        onPinClick(pin);
+      });
       markersRef.current.set(pin.id, { marker, pin });
       markers.push(marker);
     }

@@ -3,6 +3,8 @@ import { expectNoHorizontalOverflow, gotoAndWait } from './test-helpers';
 
 test.describe('partners page', () => {
   test('invites partners and is linked from the footer and Get Involved', async ({ page }) => {
+    await page.route(/\/partners$/, (route) =>
+      route.request().resourceType() === 'document' ? route.continue() : route.fulfill({ json: { items: [] } }));
     await gotoAndWait(page, '/partners');
 
     await expect(page.getByRole('heading', { level: 1, name: 'Partner with us' })).toBeVisible();
