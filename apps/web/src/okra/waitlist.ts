@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { okraMapUrl } from './api';
 
 export const seedSupplyUpdate = 'We’ve run out of seeds for new requests, so we’ll grow more okra and save seeds for next year.';
-export const waitlistNotice = `${seedSupplyUpdate} New mailed requests join the 2027 waitlist. We’re fulfilling existing requests in the January batch. We’ll email you when your seeds are on the way.`;
+export const waitlistNotice = `${seedSupplyUpdate} New mailed requests join the 2027 waitlist. We’ll email you when your seeds are on the way.`;
 export const WaitlistContext = createContext<boolean | null>(null);
 export const useWaitlist = () => useContext(WaitlistContext);
 

@@ -36,7 +36,7 @@ for (const enabled of [true, false]) {
       await expect(dialog.getByRole('note')).toBeInViewport();
       await expect(dialog.getByRole('note')).toContainText('We’ve run out of seeds for new requests');
       await expect(dialog.getByRole('note')).toContainText('grow more okra and save seeds for next year');
-      await expect(dialog.getByRole('note')).toContainText('January batch');
+      await expect(dialog.getByRole('note')).toContainText('We’ll email you when your seeds are on the way');
       await expect(dialog.getByRole('status')).toContainText('2027 waitlist');
     } else {
       await expect(dialog).not.toContainText('waitlist');
@@ -44,7 +44,7 @@ for (const enabled of [true, false]) {
     }
     await expect(submit).toBeDisabled();
     await expect(dialog.locator(':required')).toHaveCount(7);
-    await expect(dialog.getByText(/January batch/)).toHaveCount(enabled ? 1 : 0);
+    await expect(dialog).not.toContainText(/January batch/i);
     await expect(dialog.getByRole('checkbox')).not.toBeChecked();
     await expect(dialog.getByPlaceholder('75069 or 75069-1234')).toBeVisible();
     const country = dialog.getByLabel('Country');
