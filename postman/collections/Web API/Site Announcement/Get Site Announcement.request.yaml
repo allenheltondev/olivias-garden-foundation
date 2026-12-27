@@ -38,8 +38,8 @@ scripts:
           pm.expect(a).to.not.have.property("updated_by");
       });
 
-      pm.test("Response is cacheable for a short time", function () {
-          pm.expect(pm.response.headers.get("cache-control") || "").to.include("max-age=60");
+      pm.test("Announcement updates bypass stale caches", function () {
+          pm.expect(pm.response.headers.get("cache-control") || "").to.include("no-store");
       });
 
       pm.test("Response includes correlation id header", function () {

@@ -1,3 +1,4 @@
+import { useWaitlist, waitlistNotice } from '../waitlist';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthSession } from '../../auth/session';
 import { trackEvent } from '../../observability/analytics';
@@ -80,6 +81,7 @@ export function SeedRequestModal({
   onLogin,
   onSignup,
 }: SeedRequestModalProps) {
+  const enabled = useWaitlist();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<FormState>(() => initialState(authSession));
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function SeedRequestModal({
   // Returned by okra-api with a new request; links an optional gift to it (#454).
   const [donationRef, setDonationRef] = useState<string | null>(null);
   // okra-api says `waitlisted` when the optional waitlist is on (#455).
-  const [waitlisted, setWaitlisted] = useState(false);
+  const [requestStatus, setRequestStatus] = useState<'open' | 'waitlisted' | null>(null);
   const [payItForwardStage, setPayItForwardStage] = useState<PayItForwardStage>('prompt');
   const idempotencyKeyRef = useRef<string>('');
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -99,7 +101,7 @@ export function SeedRequestModal({
       setSubmitError(null);
       setSubmitSuccess(false);
       setDonationRef(null);
-      setWaitlisted(false);
+      setRequestStatus(null);
       setPayItForwardStage('prompt');
       idempotencyKeyRef.current = createCorrelationId();
     }
@@ -120,8 +122,11 @@ export function SeedRequestModal({
     if (form.fulfillmentMethod === 'mail') {
       if (!form.line1.trim()) missing.push('Street address');
       if (!form.city.trim()) missing.push('City');
-      if (!form.region.trim()) missing.push('State / province');
-      if (!form.postalCode.trim()) missing.push('Postal code');
+      if (!form.region.trim()) missing.push(form.country === 'US' ? 'State' : 'Province');
+      const validPostal = form.country === 'US'
+        ? /^\d{5}(-\d{4})?$/
+        : /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] ?\d[ABCEGHJ-NPRSTV-Z]\d$/i;
+      if (!validPostal.test(form.postalCode.trim())) missing.push(form.country === 'US' ? 'Valid ZIP code' : 'Valid postal code');
     }
     return missing;
   }, [form]);
@@ -214,7 +219,7 @@ export function SeedRequestModal({
       if (form.visitNotes.trim()) visit.notes = form.visitNotes.trim();
       if (Object.keys(visit).length > 0) body.visitDetails = visit;
     }
-    if (form.message.trim()) body.message = form.message.trim();
+    if (form.fulfillmentMethod === 'mail' && form.message.trim()) body.message = form.message.trim();
     if (form.heardAboutUs) body.heardAboutUs = form.heardAboutUs;
     body.source = {
       ...(getVisitSource() ?? {}),
@@ -253,7 +258,9 @@ export function SeedRequestModal({
         if (typeof created?.donationRef === 'string' && created.donationRef) {
           setDonationRef(created.donationRef);
         }
-        setWaitlisted(created?.requestStatus === 'waitlisted');
+        if (created?.requestStatus === 'waitlisted' || created?.requestStatus === 'open') {
+          setRequestStatus(created.requestStatus);
+        }
       } catch {
         // The request is in; without a ref the confirmation just skips the ask.
       }
@@ -302,17 +309,39 @@ export function SeedRequestModal({
                 <h3 ref={successHeadingRef} tabIndex={-1} className="seed-request__confirmation-title">
                   Your seed request is in
                 </h3>
-                {waitlisted ? (
+                {requestStatus === 'waitlisted' ? (
                   <p>
-                    Request received, and you&apos;re on our waitlist. We&apos;re getting more requests than we can mail
-                    right away, so we&apos;re sending seeds in the order requests came in. Yours may take longer than
-                    usual, and we can&apos;t give a shipping date yet. Your place in line stays the same whether or not you
-                    give. We&apos;ll email you when your seeds are on the way.
+                    You’re on the 2027 waitlist. We’re fulfilling existing requests in the January batch.
+                    We don’t have a shipping date for your packet yet. We’ll email you when it’s on the way.
+                    Donations don’t change your place in line.
                   </p>
+                ) : requestStatus === 'open' ? (
+                  <p>Your request is open. {form.fulfillmentMethod === 'mail' ? 'We’ll email you when your seeds are on the way.' : 'We’ll email you about pickup near McKinney.'}</p>
                 ) : (
-                  <p>Request received. We&apos;ll be in touch by email soon.</p>
+                  <p>Request received. We’ll be in touch by email.</p>
                 )}
               </div>
+              {authEnabled && !authSession ? (
+                <section className="seed-request__account">
+                  <p>No account is needed for seed requests or email updates.</p>
+                  <details>
+                    <summary>Join the garden community</summary>
+                    <div className="submission-modal__auth-actions">
+                      <button type="button" className="submission-modal__auth-button" onClick={onLogin}>
+                        Log in
+                      </button>
+                      <button
+                        type="button"
+                        className="submission-modal__auth-button submission-modal__auth-button--primary"
+                        onClick={onSignup}
+                      >
+                        Sign up
+                      </button>
+                    </div>
+                  </details>
+                </section>
+              ) : null}
+
               {donationRef ? (
                 <PayItForward
                   donationRef={donationRef}
@@ -331,35 +360,16 @@ export function SeedRequestModal({
             </div>
           ) : (
             <>
-              {authEnabled && !authSession ? (
-                <section className="seed-request__account">
-                  <p>No sign-in required.</p>
-                  <details>
-                    <summary>Track this request with an account</summary>
-                    <div className="submission-modal__auth-actions">
-                      <button type="button" className="submission-modal__auth-button" onClick={onLogin}>
-                        Log in
-                      </button>
-                      <button
-                        type="button"
-                        className="submission-modal__auth-button submission-modal__auth-button--primary"
-                        onClick={onSignup}
-                      >
-                        Sign up
-                      </button>
-                    </div>
-                  </details>
-                </section>
-              ) : null}
-
               <section className="submission-modal__section">
                 <h3 className="submission-modal__section-heading">Your details</h3>
+                <p className="seed-request__hint">* Required · No account needed</p>
                 <div className="seed-request__grid">
                   <label className="seed-request__field">
                     <span className="seed-request__label">Name</span>
                     <input
                       className="seed-request__input"
                       type="text"
+                      required
                       value={form.name}
                       onChange={(e) => update('name', e.target.value)}
                       disabled={isSubmitting}
@@ -371,6 +381,7 @@ export function SeedRequestModal({
                     <input
                       className="seed-request__input"
                       type="email"
+                      required
                       value={form.email}
                       onChange={(e) => update('email', e.target.value)}
                       disabled={isSubmitting}
@@ -384,7 +395,7 @@ export function SeedRequestModal({
                 <h3 className="submission-modal__section-heading">How should we get them to you?</h3>
                 <p className="seed-request__hint">
                   We can only mail seeds within the United States and Canada. If you&apos;re
-                  planning a visit, we&apos;re happy to hand them off in person.
+                  planning a visit, we offer local pickup near McKinney, Texas.
                 </p>
                 <div className="seed-request__toggle" role="radiogroup" aria-label="Fulfillment method">
                   <button
@@ -416,6 +427,7 @@ export function SeedRequestModal({
                       <input
                         className="seed-request__input"
                         type="text"
+                        required
                         value={form.line1}
                         onChange={(e) => update('line1', e.target.value)}
                         disabled={isSubmitting}
@@ -438,6 +450,7 @@ export function SeedRequestModal({
                       <input
                         className="seed-request__input"
                         type="text"
+                        required
                         value={form.city}
                         onChange={(e) => update('city', e.target.value)}
                         disabled={isSubmitting}
@@ -445,31 +458,10 @@ export function SeedRequestModal({
                       />
                     </label>
                     <label className="seed-request__field">
-                      <span className="seed-request__label">State / province</span>
-                      <input
-                        className="seed-request__input"
-                        type="text"
-                        value={form.region}
-                        onChange={(e) => update('region', e.target.value)}
-                        disabled={isSubmitting}
-                        autoComplete="address-level1"
-                      />
-                    </label>
-                    <label className="seed-request__field">
-                      <span className="seed-request__label">Postal code</span>
-                      <input
-                        className="seed-request__input"
-                        type="text"
-                        value={form.postalCode}
-                        onChange={(e) => update('postalCode', e.target.value)}
-                        disabled={isSubmitting}
-                        autoComplete="postal-code"
-                      />
-                    </label>
-                    <label className="seed-request__field">
                       <span className="seed-request__label">Country</span>
                       <select
                         className="seed-request__input"
+                        required
                         value={form.country}
                         onChange={(e) => update('country', e.target.value as Country)}
                         disabled={isSubmitting}
@@ -477,6 +469,32 @@ export function SeedRequestModal({
                         <option value="US">United States</option>
                         <option value="CA">Canada</option>
                       </select>
+                    </label>
+                    <label className="seed-request__field">
+                      <span className="seed-request__label">{form.country === 'US' ? 'State' : 'Province'}</span>
+                      <input
+                        className="seed-request__input"
+                        type="text"
+                        required
+                        placeholder={form.country === 'US' ? 'TX' : 'ON'}
+                        value={form.region}
+                        onChange={(e) => update('region', e.target.value)}
+                        disabled={isSubmitting}
+                        autoComplete="address-level1"
+                      />
+                    </label>
+                    <label className="seed-request__field">
+                      <span className="seed-request__label">{form.country === 'US' ? 'ZIP code' : 'Postal code'}</span>
+                      <input
+                        className="seed-request__input"
+                        type="text"
+                        required
+                        placeholder={form.country === 'US' ? '75069 or 75069-1234' : 'K1A 0B1'}
+                        value={form.postalCode}
+                        onChange={(e) => update('postalCode', e.target.value)}
+                        disabled={isSubmitting}
+                        autoComplete="postal-code"
+                      />
                     </label>
                     <label className="seed-request__consent seed-request__field--wide">
                       <input
@@ -486,10 +504,8 @@ export function SeedRequestModal({
                         disabled={isSubmitting}
                       />
                       <span>
-                        Show my first name on the map. Once we mail your seeds, we add a &ldquo;seeds
-                        sent&rdquo; pin to the public okra map at your city with the month we mailed them
-                        &mdash; never your street address or last name. Leave this unchecked and the pin
-                        stays anonymous.
+                        Show my first name on the map. By default the public pin shows only your city
+                        and mailing month &mdash; never your street address or last name.
                       </span>
                     </label>
                   </div>
@@ -500,7 +516,7 @@ export function SeedRequestModal({
                       <input
                         className="seed-request__input"
                         type="text"
-                        placeholder="e.g. late May, summer 2026"
+                        placeholder="e.g. late May or early summer"
                         value={form.visitDate}
                         onChange={(e) => update('visitDate', e.target.value)}
                         disabled={isSubmitting}
@@ -521,19 +537,21 @@ export function SeedRequestModal({
               </section>
 
               <section className="submission-modal__section">
-                <h3 className="submission-modal__section-heading">Message (optional)</h3>
+                <h3 className="submission-modal__section-heading">Additional details (optional)</h3>
                 <div className="seed-request__grid">
-                  <label className="seed-request__field seed-request__field--wide">
-                    <span className="seed-request__label">Message</span>
-                    <textarea
-                      className="seed-request__input seed-request__textarea"
-                      rows={3}
-                      placeholder="Tell us a bit about where these seeds are going."
-                      value={form.message}
-                      onChange={(e) => update('message', e.target.value)}
-                      disabled={isSubmitting}
-                    />
-                  </label>
+                  {form.fulfillmentMethod === 'mail' && (
+                    <label className="seed-request__field seed-request__field--wide">
+                      <span className="seed-request__label">Message</span>
+                      <textarea
+                        className="seed-request__input seed-request__textarea"
+                        rows={3}
+                        placeholder="Tell us a bit about where these seeds are going."
+                        value={form.message}
+                        onChange={(e) => update('message', e.target.value)}
+                        disabled={isSubmitting}
+                      />
+                    </label>
+                  )}
                   <label className="seed-request__field seed-request__field--wide">
                     <span className="seed-request__label">How did you hear about us? (optional)</span>
                     <select
@@ -558,6 +576,13 @@ export function SeedRequestModal({
                 {missingFields.length > 0 ? (
                   <p className="seed-request__hint">Still needed: {missingFields.join(', ')}</p>
                 ) : null}
+                {form.fulfillmentMethod === 'mail' && (
+                  <p className="seed-request__hint" role="status">
+                    {enabled ? waitlistNotice : enabled === false
+                      ? 'We’ll email you when your seeds are on the way.'
+                      : 'We’ll confirm your request status after you submit.'}
+                  </p>
+                )}
                 <button
                   type="button"
                   className="ok-btn ok-btn--primary ok-btn--lg seed-request__submit"

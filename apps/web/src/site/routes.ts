@@ -259,7 +259,7 @@ function byPrimaryPageOrder(left: AppRoute, right: AppRoute) {
   return pageOrder(left) - pageOrder(right);
 }
 
-export const navRoutes = routes.filter((route) => route.showInNav).sort(byPrimaryPageOrder);
+export const navRoutes = routes.filter((route) => route.showInNav || route.path === '/okra/free-okra-seeds').sort(byPrimaryPageOrder);
 export const footerRoutes = routes.filter((route) => route.showInFooter).sort(byPrimaryPageOrder);
 export const legalFooterRoutes = routes.filter((route) => route.showInLegalFooter);
 export const prerenderRoutes = routes.filter((route) => route.prerender);

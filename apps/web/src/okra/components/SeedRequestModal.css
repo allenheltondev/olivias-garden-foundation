@@ -269,3 +269,16 @@
 .pay-it-forward__checkout {
   min-height: 12rem;
 }
+
+.seed-request__field:has(:required) .seed-request__label::after {
+  content: ' *';
+}
+
+.ok-btn.seed-request__submit:disabled {
+  background: #dddeda;
+  color: #555953;
+  border-color: transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}

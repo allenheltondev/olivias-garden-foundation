@@ -456,13 +456,14 @@ paths:
             Cache-Control:
               schema:
                 type: string
-                example: "public, max-age=60, stale-while-revalidate=60"
+                example: "no-store"
           content:
             application/json:
               schema:
                 type: object
-                required: [basis, available, costPerPacketCents, feeAssumption, presets, note]
+                required: [basis, waitlistEnabled, available, costPerPacketCents, feeAssumption, presets, note]
                 properties:
+                  waitlistEnabled: { type: boolean, description: Whether new mailed requests join the waitlist }
                   basis: { type: string, enum: [estimate] }
                   available: { type: boolean }
                   costPerPacketCents: { type: integer, nullable: true }

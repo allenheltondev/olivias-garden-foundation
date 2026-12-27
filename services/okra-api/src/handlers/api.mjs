@@ -624,12 +624,11 @@ app.get('/sponsorship/impact', async ({ event }) => {
   }
   try {
     const settings = await getCurrentSettings();
-    return new Response(JSON.stringify(buildSponsorshipImpact(settings, custom)), {
+    return new Response(JSON.stringify({ ...buildSponsorshipImpact(settings, custom), waitlistEnabled: settings.waitlistEnabled }), {
       status: 200,
       headers: {
         'content-type': 'application/json',
-        // Short, so a cost change reaches the page within minutes.
-        'cache-control': 'public, max-age=60, stale-while-revalidate=60',
+        'cache-control': 'no-store',
         ...corsHeaders
       }
     });

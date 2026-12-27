@@ -22,8 +22,8 @@ test.describe('okra seed request flow (staging)', () => {
     await dialog.getByLabel('Email', { exact: true }).fill(`playwright-seeds-${runId}@example.com`);
     await dialog.getByLabel('Street address', { exact: true }).fill('123 Garden Row');
     await dialog.getByLabel('City', { exact: true }).fill('McKinney');
-    await dialog.getByLabel('State / province', { exact: true }).fill('TX');
-    await dialog.getByLabel('Postal code', { exact: true }).fill('75069');
+    await dialog.getByLabel('State', { exact: true }).fill('TX');
+    await dialog.getByLabel('ZIP code', { exact: true }).fill('75069');
     await dialog.getByLabel('Country').selectOption('US');
 
     // Showing a name on the public map is opt-in: it must start unchecked and
@@ -39,7 +39,7 @@ test.describe('okra seed request flow (staging)', () => {
     await submitButton.click();
 
     await expect(dialog.getByRole('status')).toContainText(
-      "Request received. We'll be in touch by email soon.",
+      /Your request is open|2027 waitlist/,
       { timeout: 30000 },
     );
 

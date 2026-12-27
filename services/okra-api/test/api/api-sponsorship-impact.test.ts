@@ -95,20 +95,21 @@ function impactEvent(query: Record<string, string> | null = null) {
 describe('GET /okra/sponsorship/impact', () => {
   it('estimates packets for every preset from the default packet cost, labelled as an estimate', async () => {
     mockDynamoSend.mockResolvedValue({});
-    const { statusCode, body, multiValueHeaders } = parseRes(await handler(impactEvent() as any));
+    const { statusCode, body, headers } = parseRes(await handler(impactEvent() as any));
 
     expect(statusCode).toBe(200);
-    expect(multiValueHeaders['cache-control'].join(', ')).toContain('max-age=60');
-    expect(body).toMatchObject({ basis: 'estimate', available: true, costPerPacketCents: 89 });
+    expect(headers['cache-control']).toContain('no-store');
+    expect(body).toMatchObject({ basis: 'estimate', waitlistEnabled: false, available: true, costPerPacketCents: 89 });
     expect(body.presets.map((p: any) => [p.amountCents, p.estimatedPackets])).toEqual([
       [10000, 108], [25000, 272], [50000, 545], [100000, 1090], [250000, 2727],
     ]);
   });
 
   it('follows the configured cost and includes a custom amount on request', async () => {
-    mockDynamoSend.mockResolvedValue({ Item: { version: 2, effectiveFrom: '2026-12-01T00:00:00.000Z', postageCents: 100, packagingCents: 0, alertThresholdsPercent: [75] } });
+    mockDynamoSend.mockResolvedValue({ Item: { version: 2, waitlistEnabled: true, effectiveFrom: '2026-12-01T00:00:00.000Z', postageCents: 100, packagingCents: 0, alertThresholdsPercent: [75] } });
     const { body } = parseRes(await handler(impactEvent({ amountCents: '5000' }) as any));
 
+    expect(body.waitlistEnabled).toBe(true);
     expect(body.costPerPacketCents).toBe(100);
     expect(body.custom).toMatchObject({ amountCents: 5000, estimatedPackets: Math.floor((5000 - 175) / 100) });
   });

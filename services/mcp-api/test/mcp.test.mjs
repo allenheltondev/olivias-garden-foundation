@@ -337,6 +337,35 @@ describe('the endpoint', () => {
     assert.deepEqual(fake.calls[0].event.queryStringParameters, { packets: '10' });
   });
 
+  it('restricts the waitlist switch and patches only that setting, including retries', async () => {
+    const name = 'set_seed_waitlist_enabled';
+    const denied = await rpc(await mint(['queues:read']), 'tools/call', { name, arguments: { enabled: true } });
+    assert.ok(denied.body.error?.code ?? denied.body.result?.isError);
+    assert.equal(fake.calls.length, 0);
+    const settings = { version: 4, waitlistEnabled: false, postageCents: 78, monthlyBudgetCents: 3000, alertThresholdsPercent: [75] };
+    responder = (_service, event) => {
+      if (event.path === '/requests/waitlist') return { statusCode: 200, body: '{"total":3}' };
+      assert.equal(event.path, '/settings/seed-fulfillment');
+      let changed = false;
+      if (event.httpMethod === 'PUT') {
+        const patch = JSON.parse(event.body);
+        assert.deepEqual(patch, { expected_version: settings.version, waitlist_enabled: patch.waitlist_enabled });
+        changed = settings.waitlistEnabled !== patch.waitlist_enabled;
+        if (changed) settings.version++;
+        settings.waitlistEnabled = patch.waitlist_enabled;
+      }
+      return { statusCode: 200, body: JSON.stringify({ settings, changed }) };
+    };
+    for (const enabled of [true, true, false]) {
+      const previousWaitlistEnabled = settings.waitlistEnabled;
+      const result = await call(await mint(['queues:write']), name, { enabled });
+      assert.deepEqual(result.structuredContent, {
+        previousWaitlistEnabled, waitlistEnabled: enabled, changed: previousWaitlistEnabled !== enabled, total: 3
+      });
+    }
+    assert.equal(settings.version, 6);
+  });
+
   it('releases the next N waitlisted seed requests by naming the last one, so a retry is a no-op', async () => {
     const ids = ['0a0b0c0d-0000-4000-8000-000000000001', '0a0b0c0d-0000-4000-8000-000000000002', '0a0b0c0d-0000-4000-8000-000000000003'];
     responder = (_service, event) => event.httpMethod === 'GET'

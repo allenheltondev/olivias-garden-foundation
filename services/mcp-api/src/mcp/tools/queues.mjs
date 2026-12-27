@@ -406,6 +406,33 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin, scopes 
   );
 
   r.register(
+    'set_seed_waitlist_enabled',
+    {
+      title: 'Set the seed request waitlist',
+      description: 'Choose whether new mailed requests join the waitlist. Existing requests and local pickup are unchanged.',
+      inputSchema: z.object({ enabled: z.boolean() }),
+      annotations: WRITE
+    },
+    guarded(async ({ enabled }) => {
+      const path = '/settings/seed-fulfillment';
+      const { settings } = await backends.request('okra', { path });
+      const result = await backends.request('okra', {
+        path,
+        method: 'PUT',
+        body: { expected_version: settings.version, waitlist_enabled: enabled }
+      });
+      const { total } = await backends.request('okra', { path: '/requests/waitlist' });
+      return {
+        previousWaitlistEnabled: settings.waitlistEnabled,
+        waitlistEnabled: result.settings.waitlistEnabled,
+        changed: result.changed,
+        total
+      };
+    }, logger),
+    okra
+  );
+
+  r.register(
     'release_seed_waitlist',
     {
       title: 'Release waitlisted seed requests',

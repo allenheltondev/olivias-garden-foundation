@@ -7,6 +7,8 @@ const api = vi.hoisted(() => ({
   addSeedRequestMapPin: vi.fn(),
   cancelSeedRequest: vi.fn(),
   getSeedWaitlist: vi.fn(),
+  getSeedFulfillmentSettings: vi.fn(),
+  updateSeedFulfillmentSettings: vi.fn(),
   listSeedRequestQueue: vi.fn(),
   markSeedRequestHandled: vi.fn(),
   releaseSeedWaitlist: vi.fn(),
@@ -221,6 +223,19 @@ describe('the waitlist tab (#455)', () => {
       waitlistPosition: n,
     };
   }
+
+  it('changes only the waitlist switch from Seed Requests', async () => {
+    api.getSeedWaitlist.mockResolvedValue({ waitlistEnabled: true, total: 0, data: [] });
+    api.getSeedFulfillmentSettings.mockResolvedValue({ settings: { version: 7 } });
+    api.updateSeedFulfillmentSettings.mockResolvedValue({ settings: { waitlistEnabled: false } });
+    render(<SeedRequestsPage session={session} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Waitlist' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn waitlist off' }));
+    expect(await screen.findByRole('button', { name: 'Turn waitlist on' })).toBeTruthy();
+    expect(api.updateSeedFulfillmentSettings).toHaveBeenCalledWith(session.accessToken, {
+      expected_version: 7, waitlist_enabled: false,
+    });
+  });
 
   it('lists the waitlist in release order and releases through the chosen request', async () => {
     api.getSeedWaitlist.mockResolvedValue({ waitlistEnabled: false, total: 2, data: [waitlisted(1), waitlisted(2)] });

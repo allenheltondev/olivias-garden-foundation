@@ -435,9 +435,7 @@ app.get('/site-announcement', async ({ event }) => {
       statusCode: 200,
       headers: {
         'x-correlation-id': correlationId,
-        // Short, so turning the announcement on or off shows up within a
-        // minute or so; the site also keeps it for the browser session.
-        'cache-control': 'public, max-age=60, stale-while-revalidate=60'
+        'cache-control': 'no-store'
       },
       body: result
     };
