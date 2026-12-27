@@ -286,10 +286,10 @@
 .seed-request__waitlist {
   margin: 0 0 1rem;
   padding: 0.875rem 1rem;
-  border-left: 4px solid #346732;
+  border-left: 4px solid #D97706;
   border-radius: 0.5rem;
-  background: #edf2e8;
-  color: #27452d;
+  background: #FFF8E7;
+  color: #78350F;
   font-size: 0.9375rem;
   line-height: 1.45;
 }
