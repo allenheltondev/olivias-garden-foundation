@@ -1,0 +1,31 @@
+.partner-pin {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.partner-pin__badge {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.partner-pin__badge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.partner-pin__copy {
+  min-width: 0;
+  /* Keep a long name clear of the popup's close button. */
+  padding-right: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.partner-pin__link {
+  display: inline-block;
+  padding: 0.35rem 0;
+  color: var(--color-primary-600, #356a31);
+  font-weight: 600;
+}

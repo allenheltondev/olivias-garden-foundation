@@ -5,6 +5,8 @@ import { type StatsData } from './StatsBar';
 import { PinLayer, type PinData } from './PinLayer';
 import { PinPopup } from './PinPopup';
 import { BottomSheet } from './BottomSheet';
+import { PARTNER_TYPES, fetchPartnerPins, type PublicPartnerPin, type PublicPartnerType } from '../../site/partners';
+import { PartnerBadge } from './PartnerBadge';
 import { okraMapUrl } from '../api';
 import './MapView.css';
 
@@ -34,6 +36,21 @@ export function toSeedPin(row: SeedShipmentApiPin): PinData {
     photo_urls: [],
     locality: row.locality,
     sent_month: row.sent_month,
+  };
+}
+
+/** Adapt a public partner pin to the shared map pin shape. */
+function toPartnerPin(partner: PublicPartnerPin): PinData {
+  return {
+    id: `partner-${partner.id}`,
+    kind: 'partner',
+    display_lat: partner.lat,
+    display_lng: partner.lng,
+    contributor_name: null,
+    story_text: null,
+    country: partner.country,
+    photo_urls: [],
+    partner,
   };
 }
 
@@ -90,14 +107,21 @@ export function MapView({
 }: MapViewProps) {
   const [pins, setPins] = useState<PinData[] | null>(null);
   const [seedPins, setSeedPins] = useState<PinData[]>([]);
+  const [partnerPins, setPartnerPins] = useState<PinData[]>([]);
   const [pinError, setPinError] = useState<Error | null>(null);
   const [pinsLoading, setPinsLoading] = useState(true);
   const [selectedPin, setSelectedPin] = useState<PinData | null>(null);
 
   const allPins = useMemo(
-    () => (pins === null ? null : [...pins, ...seedPins]),
-    [pins, seedPins],
+    () => (pins === null ? null : [...pins, ...seedPins, ...partnerPins]),
+    [pins, seedPins, partnerPins],
   );
+
+  // In the order the types are listed, so the key does not reshuffle.
+  const partnerTypes = useMemo(() => {
+    const present = new Set(partnerPins.map((pin) => pin.partner?.type));
+    return (Object.keys(PARTNER_TYPES) as PublicPartnerType[]).filter((type) => present.has(type));
+  }, [partnerPins]);
 
   const mapRef = useRef<L.Map | null>(null);
   const isMobile = useIsMobile();
@@ -133,6 +157,11 @@ export function MapView({
       .then((data) => setSeedPins(data))
       .catch(() => setSeedPins([]));
 
+    // Partner pins are extra too.
+    const partnerPromise = fetchPartnerPins()
+      .then((partners) => setPartnerPins(partners.map(toPartnerPin)))
+      .catch(() => setPartnerPins([]));
+
     const statsPromise = fetch(okraMapUrl('/stats'))
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load stats: ${res.status}`);
@@ -145,7 +174,7 @@ export function MapView({
         /* stats error is non-fatal */
       });
 
-    await Promise.allSettled([pinPromise, seedPromise, statsPromise]);
+    await Promise.allSettled([pinPromise, seedPromise, partnerPromise, statsPromise]);
   }, [onPinsLoaded, onStatsLoaded]);
 
   useEffect(() => {
@@ -206,7 +235,7 @@ export function MapView({
   const showEmpty = !pinsLoading && !pinError && allPins !== null && allPins.length === 0;
   const showLoading = pinsLoading && !pinError;
   const showPins = !pinsLoading && !pinError && allPins !== null && allPins.length > 0;
-  const showLegend = showPins && seedPins.length > 0;
+  const showLegend = showPins && (seedPins.length > 0 || partnerTypes.length > 0);
 
   return (
     <div className="map-view">
@@ -227,10 +256,18 @@ export function MapView({
               <span className="map-view__legend-swatch map-view__legend-swatch--garden" aria-hidden="true" />
               Okra gardens
             </li>
-            <li>
-              <span className="map-view__legend-swatch map-view__legend-swatch--seeds" aria-hidden="true" />
-              Seeds sent
-            </li>
+            {seedPins.length > 0 ? (
+              <li>
+                <span className="map-view__legend-swatch map-view__legend-swatch--seeds" aria-hidden="true" />
+                Seeds sent
+              </li>
+            ) : null}
+            {partnerTypes.map((type) => (
+              <li key={type}>
+                <PartnerBadge type={type} className="map-view__legend-badge" />
+                {PARTNER_TYPES[type].plural}
+              </li>
+            ))}
           </ul>
         ) : null}
 

@@ -1,0 +1,24 @@
+$kind: http-request
+name: Replay create partner
+method: POST
+url: '{{baseUrl}}/admin/partners'
+order: 3407
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id": "7c1f2a90-3b4d-4e5f-8a6b-9c0d1e2f3a4b", "orgName": "Postman Fixture Garden", "contactEmail": "fixture-garden@example.org", "primaryType": "community_garden", "source": "outbound", "notes": "Postman fixture note"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Replay create partner", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().created).to.eql(false);
+      });

@@ -1,0 +1,26 @@
+$kind: http-request
+name: Log outreach
+method: PUT
+url: '{{baseUrl}}/admin/partners/7c1f2a90-3b4d-4e5f-8a6b-9c0d1e2f3a4b/outreach/2d3e4f50-6a7b-4c8d-9e0f-1a2b3c4d5e6f'
+order: 3409
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"occurredOn": "2026-01-05", "channel": "email", "direction": "outbound", "summary": "Postman fixture outreach"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Log outreach", function () {
+          pm.response.to.have.status(200);
+          const rows = pm.response.json().partner.outreach.filter((o) => o.id === "2d3e4f50-6a7b-4c8d-9e0f-1a2b3c4d5e6f");
+          pm.expect(rows).to.have.length(1);
+          pm.expect(rows[0].summary).to.eql("Postman fixture outreach");
+      });

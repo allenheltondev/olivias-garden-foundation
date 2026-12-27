@@ -1,0 +1,24 @@
+$kind: http-request
+name: Change status
+method: POST
+url: '{{baseUrl}}/admin/partners/7c1f2a90-3b4d-4e5f-8a6b-9c0d1e2f3a4b/status'
+order: 3411
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"status": "contacted"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Change status", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().partner.status).to.eql("contacted");
+      });

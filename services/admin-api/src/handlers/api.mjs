@@ -46,6 +46,7 @@ import {
   listWorkshopSignups,
   updateWorkshop
 } from '../services/workshops.mjs';
+import { handlePartnerRequest, isPartnerPath } from './partner-routes.mjs';
 
 const app = new Router();
 const logger = new Logger({ serviceName: 'admin-api', logLevel: 'DEBUG' });
@@ -518,6 +519,10 @@ export async function handler(event, context) {
 
   if (method === 'OPTIONS') {
     return jsonResponse(200, {}, correlationId);
+  }
+
+  if (isPartnerPath(normalizedPath)) {
+    return handlePartnerRequest(normalizedEvent, method, normalizedPath, logger);
   }
 
   try {

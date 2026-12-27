@@ -157,6 +157,19 @@ const navItems: AdminNavItem[] = [
     ),
   },
   {
+    id: 'partners',
+    path: '/partners',
+    label: 'Partners',
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path
+          d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8 0a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM8 13c-3.3 0-6.5 1.7-6.5 4.2V20h13v-2.8C14.5 14.7 11.3 13 8 13Zm8 0c-.5 0-1 0-1.5.1 1.3 1 2 2.4 2 4.1V20h6v-2.8c0-2.5-3.2-4.2-6.5-4.2Z"
+          fill="currentColor"
+        />
+      </svg>
+    ),
+  },
+  {
     id: 'impact',
     path: '/impact',
     label: 'Impact',

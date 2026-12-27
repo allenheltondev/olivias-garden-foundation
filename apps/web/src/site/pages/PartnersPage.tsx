@@ -1,7 +1,8 @@
 import { Button, Card, FormFeedback, Input, Select, Textarea } from '@olivias/ui';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { trackEvent } from '../../observability/analytics';
 import { PageHero, Section } from '../chrome';
+import { PARTNER_TYPES, fetchPartners, partnerLink, partnerPlace, type PublicPartner, type PublicPartnerType } from '../partners';
 import { foundationOrganization } from '../organization';
 import { ResponsiveImage } from '../responsive-images';
 import { webApiBase } from '../routes';
@@ -193,13 +194,83 @@ function PartnerInquiryForm() {
   );
 }
 
+function PartnerGroup({ type, partners }: { type: PublicPartnerType; partners: PublicPartner[] }) {
+  const { label, plural } = PARTNER_TYPES[type];
+  const headingId = `partners-${type}`;
+  return (
+    <section className="partners-group" aria-labelledby={headingId}>
+      <h3 id={headingId}>{plural}</h3>
+      <ul className="partners-list">
+        {partners.map((partner) => {
+          const place = partnerPlace(partner);
+          const link = partnerLink(partner.websiteUrl);
+          return (
+            <li key={partner.id} className="partners-audience partners-list__item">
+              <h4>{partner.name}</h4>
+              <p className="partners-list__meta">
+                <span className="partners-list__type">{label}</span>
+                {place ? <span>{place}</span> : null}
+              </p>
+              {partner.blurb ? <p>{partner.blurb}</p> : null}
+              {link ? (
+                <p>
+                  <a href={link} target="_blank" rel="noopener noreferrer">
+                    Visit {partner.name}&rsquo;s website
+                  </a>
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Seed donors are thanked on their own: giving seed is not the same as partnering. */
+function CurrentPartners({ partners }: { partners: PublicPartner[] }) {
+  const types = (Object.keys(PARTNER_TYPES) as PublicPartnerType[]).filter((type) => type !== 'seed_donor');
+  const groups = types
+    .map((type) => ({ type, members: partners.filter((partner) => partner.type === type) }))
+    .filter(({ members }) => members.length > 0);
+  const donors = partners.filter((partner) => partner.type === 'seed_donor');
+  return (
+    <>
+      {groups.length > 0 ? (
+        <Section title="Our partners" intro="Organizations growing alongside us.">
+          {groups.map(({ type, members }) => <PartnerGroup key={type} type={type} partners={members} />)}
+        </Section>
+      ) : null}
+      {donors.length > 0 ? (
+        <Section title="With thanks for donated seed" intro="These organizations gave seed for us to share.">
+          <PartnerGroup type="seed_donor" partners={donors} />
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
 export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => void } = {}) {
+  // Undefined until we know, so the page never claims there are no partners by mistake.
+  const [partners, setPartners] = useState<PublicPartner[]>();
+
+  useEffect(() => {
+    let active = true;
+    fetchPartners()
+      .then((items) => { if (active) setPartners(items); })
+      .catch(() => {
+        // The rest of the page still works without the list.
+      });
+    return () => { active = false; };
+  }, []);
+
   return (
     <div className="partners-page">
       <PageHero
         title="Partner with us"
         titleClassName="partners-hero__title"
-        body="We're a young, family-run foundation, and we'd like to grow alongside organizations that share the work of helping people grow their own food. We don't have any partners yet. You could be the first."
+        body={"We're a young, family-run foundation, and we'd like to grow alongside organizations that share the work of helping people grow their own food."
+          + (partners?.length === 0 ? " We don't have any partners yet. You could be the first." : '')}
         aside={(
           <div className="page-photo partners-hero__photo">
             <ResponsiveImage
@@ -212,6 +283,8 @@ export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => vo
           </div>
         )}
       />
+
+      {partners?.length ? <CurrentPartners partners={partners} /> : null}
 
       <Section
         title="Who we'd love to work with"

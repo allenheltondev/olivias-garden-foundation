@@ -60,8 +60,8 @@ describe('keys', () => {
     await mintKey(store, { label: 'writer', scopes: ['all:write', 'store:write'], operator: OPERATOR, now: new Date('2026-02-01T00:00:00Z') });
     const keys = await listKeys(store);
     assert.deepEqual(keys.map((k) => k.label), ['reader', 'writer']);
-    assert.deepEqual(keys[0].scopes, ['content:read', 'expenses:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
-    assert.equal(keys[1].scopes.length, 6);
+    assert.deepEqual(keys[0].scopes, ['content:read', 'expenses:read', 'partners:read', 'queues:read', 'reports:read', 'store:read', 'workshops:read']);
+    assert.equal(keys[1].scopes.length, 7);
     assert.ok(!JSON.stringify(keys).includes('secretHash'));
   });
 
