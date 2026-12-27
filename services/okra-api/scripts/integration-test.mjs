@@ -581,7 +581,7 @@ async function run() {
     reporter.assert('seed-request', replayRes.status === 201, `Replay returns 201 (got ${replayRes.status})`, replayRes.json);
     reporter.assert('seed-request', replayRes.json?.requestId === firstRequestId, `Replay returns cached requestId (got ${replayRes.json?.requestId}, expected ${firstRequestId})`, replayRes.json);
 
-    // 5. In-person exchange → 201 (no shipping address required)
+    // 5. In-person exchange → 422 (local pickup is unavailable)
     {
       const inPersonPayload = {
         name: `${namePrefix} In-Person Tester`,
@@ -594,7 +594,8 @@ async function run() {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify(inPersonPayload)
       });
-      reporter.assert('seed-request', res.status === 201, `In-person POST /requests returns 201 (got ${res.status})`, res.json);
+      reporter.assert('seed-request', res.status === 422, `In-person POST /requests returns 422 (got ${res.status})`, res.json);
+      reporter.assert('seed-request', res.json?.message?.includes('Local pickup is unavailable'), 'In-person rejection says pickup is unavailable', res.json);
     }
   } catch (err) {
     reporter.fail('seed-request', `Seed request scenario error: ${err.message}`);
@@ -645,8 +646,8 @@ async function run() {
       body: JSON.stringify({
         name: taggedName,
         email: `admin-queue+${runPrefix}@okra-test.local`,
-        fulfillmentMethod: 'in_person',
-        visitDetails: { approximateDate: 'next spring', notes: 'Admin queue integration run' }
+        fulfillmentMethod: 'mail',
+        shippingAddress: { line1: '1 Integration Way', city: 'McKinney', region: 'TX', postalCode: '75069', country: 'US' }
       })
     });
     reporter.assert('admin-seed-request', createRes.status === 201, `POST /requests returns 201 (got ${createRes.status})`, createRes.json);
@@ -673,7 +674,7 @@ async function run() {
       // Shape checks on the listed item.
       reporter.assert('admin-seed-request', matchedItem?.id === adminSeedRequestId, 'listed item id matches created requestId', matchedItem);
       reporter.assert('admin-seed-request', matchedItem?.name === taggedName, `listed item name equals "${taggedName}" (got "${matchedItem?.name}")`, matchedItem);
-      reporter.assert('admin-seed-request', matchedItem?.fulfillmentMethod === 'in_person', `listed item fulfillmentMethod is in_person (got ${matchedItem?.fulfillmentMethod})`, matchedItem);
+      reporter.assert('admin-seed-request', matchedItem?.fulfillmentMethod === 'mail', `listed item fulfillmentMethod is mail (got ${matchedItem?.fulfillmentMethod})`, matchedItem);
       reporter.assert('admin-seed-request',
         matchedItem?.requestStatus === 'open' || matchedItem?.requestStatus === undefined,
         `listed item requestStatus is open or unset (got ${matchedItem?.requestStatus})`, matchedItem);
