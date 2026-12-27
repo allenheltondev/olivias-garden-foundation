@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { listSeedRequests, refreshHouseholds, indexIntake } = vi.hoisted(() => ({
@@ -85,8 +87,38 @@ describe('backfill selectRequests', () => {
     expect(selectRequests(queue, { usps: true }).slice(0, 2).map((i) => i.requestId)).toEqual(['later']);
   });
 
+  it('leaves out Amazon-verified requests with unsure', () => {
+    const us = { ...mail, shippingAddress: { line1: '1 A St', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' } };
+    const queue = [
+      { requestId: 'verified', ...us, addressCheck: { status: 'verified' } },
+      { requestId: 'unchecked', ...us },
+      ...['street_not_found', 'mismatch', 'uncertain', 'not_found'].map((status) => ({ requestId: status, ...us, addressCheck: { status } })),
+      { requestId: 'usps-uncertain', ...us, addressCheck: { status: 'uncertain', provider: 'usps' } }
+    ];
+    expect(selectRequests(queue, { usps: true, unsure: true }).map((i) => i.requestId))
+      .toEqual(['unchecked', 'street_not_found', 'mismatch', 'uncertain', 'not_found']);
+  });
+
   it('re-checks with force and widens with status all', () => {
     expect(selectRequests(items, { force: true }).map((i) => i.requestId)).toEqual(['open-unchecked', 'open-checked']);
     expect(selectRequests(items, { status: 'all' }).map((i) => i.requestId)).toEqual(['open-unchecked', 'done']);
   });
+});
+
+describe('backfill command line', () => {
+  const script = fileURLToPath(new URL('../../scripts/backfill-seed-address-checks.mjs', import.meta.url));
+  const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+
+  // Both fail before any AWS call, and only if the script actually starts (it once exited 0 on Windows).
+  it('runs when started directly', () => {
+    const result = run();
+    expect(result.stderr).toContain('--table is required');
+    expect(result.status).toBe(1);
+  }, 30_000);
+
+  it('rejects --unsure without --usps', () => {
+    const result = run('--table', 't', '--unsure');
+    expect(result.stderr).toContain('--unsure only works with --usps');
+    expect(result.status).toBe(1);
+  }, 30_000);
 });
