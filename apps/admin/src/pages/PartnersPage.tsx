@@ -16,7 +16,7 @@ import {
   type PartnerSummary,
 } from '../partners-api';
 import { PartnerForm, type Field } from './PartnerForm';
-import { RECORD_FIELDS, recordBody } from './partner-fields';
+import { RECORD_FIELDS, recordBody, showDate } from './partner-fields';
 
 const PAGE_SIZE = 50;
 const SORTS = { follow_up: 'Follow-up date', name: 'Name', updated: 'Recently updated' };
@@ -27,33 +27,50 @@ const FILTERS: Array<[string, string, Record<string, string>]> = [
   ['followUp', 'Follow-up', FOLLOW_UPS],
 ];
 const CREATE_FIELDS: Field[] = [
-  ...RECORD_FIELDS,
+  ...RECORD_FIELDS.filter((field) => !field.group),
   { name: 'status', label: 'Status', kind: 'select', options: PARTNER_STATUSES, required: true },
   { name: 'followUpOn', label: 'Next follow-up', kind: 'date' },
   { name: 'followUpOwner', label: 'Follow-up owner', maxLength: 200 },
+  ...RECORD_FIELDS.filter((field) => field.group),
 ];
 
+function Attention({ report }: { report: PartnerReport }) {
+  const items: Array<[string, number, string]> = [
+    ['Overdue', report.followUpsOverdue, 'overdue'],
+    ['Due this week', report.followUpsDueThisWeek, 'week'],
+  ];
+  return <nav aria-label="Follow-ups" className="admin-partners__attention">
+    {items.map(([label, count, filter]) => <Link key={filter} to={`/partners?followUp=${filter}`}
+      className={filter === 'overdue' && count ? 'is-overdue' : undefined}>
+      <strong>{count}</strong> {label}
+    </Link>)}
+  </nav>;
+}
+
 function Report({ report }: { report: PartnerReport }) {
-  const tiles: Array<[string, number]> = [
-    ['Follow-ups overdue', report.followUpsOverdue],
-    ['Follow-ups due this week', report.followUpsDueThisWeek],
+  const totals: Array<[string, number]> = [
+    ['Partners', report.total],
     ['Packs sent', report.packsSent],
     ['Signs posted', report.signsPosted],
     ['Listings verified both ways', report.listingsVerifiedBothWays],
     ['Active satellite growers', report.activeSatelliteGrowers],
   ];
-  const counts = (labels: Record<string, string>, values: Record<string, number>) => Object.entries(labels)
-    .filter(([id]) => values[id]).map(([id, label]) => `${label} ${values[id]}`).join(' · ') || 'None yet';
-  return <section aria-label="Partner report" className="admin-stack">
-    <div className="admin-finance__totals">
-      {tiles.map(([label, value]) => <Card key={label} className="admin-finance__tile">
-        <p className="admin-finance__tile-label">{label}</p>
-        <p className="admin-finance__tile-value">{value}</p>
-      </Card>)}
+  const counts = (filter: string, labels: Record<string, string>, values: Record<string, number>) => {
+    const present = Object.entries(labels).filter(([id]) => values[id]);
+    return present.length ? <ul>{present.map(([id, label]) => <li key={id}>
+      <Link to={`/partners?${filter}=${id}`}>{label} <strong>{values[id]}</strong></Link>
+    </li>)}</ul> : <p>None yet</p>;
+  };
+  return <details className="admin-partners__panel">
+    <summary>Report <span className="admin-partners__note">Packs, signs, listings and counts by status and type</span></summary>
+    <div className="admin-stack" role="region" aria-label="Partner report">
+      <dl className="admin-partners__totals">
+        {totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <div className="admin-partners__counts"><h2>By status</h2>{counts('status', PARTNER_STATUSES, report.byStatus)}</div>
+      <div className="admin-partners__counts"><h2>By type</h2>{counts('type', PARTNER_TYPES, report.byType)}</div>
     </div>
-    <p className="admin-partners__counts"><strong>By status:</strong> {counts(PARTNER_STATUSES, report.byStatus)}</p>
-    <p className="admin-partners__counts"><strong>By type:</strong> {counts(PARTNER_TYPES, report.byType)}</p>
-  </section>;
+  </details>;
 }
 
 function NewPartner({ token, onCancel }: { token: string; onCancel: () => void }) {
@@ -63,8 +80,8 @@ function NewPartner({ token, onCancel }: { token: string; onCancel: () => void }
   const [duplicate, setDuplicate] = useState('');
   const allowDuplicate = useRef(false);
 
-  return <Card title="Add a partner">
-    <PartnerForm label="Add a partner" fields={CREATE_FIELDS} submit="Add partner" onCancel={onCancel}
+  return <Card>
+    <PartnerForm focus label="Add a partner" fields={CREATE_FIELDS} values={{ status: 'prospect' }} submit="Add partner" onCancel={onCancel}
       onSave={async (all, changed) => {
         const body = { id, ...recordBody(all, changed), ...(allowDuplicate.current ? { allowDuplicate: true } : {}) };
         allowDuplicate.current = false;
@@ -77,7 +94,7 @@ function NewPartner({ token, onCancel }: { token: string; onCancel: () => void }
           setDuplicate(err.message.split(' Nothing was saved')[0].replace(/, id [0-9a-f-]{36}/g, ''));
         }
       }}>
-      {duplicate && <div role="alert" className="admin-partner-form__wide">
+      {duplicate && <div role="alert" className="admin-partner-form__wide admin-partners__warning">
         <p>{duplicate} Nothing was saved yet.</p>
         <Button size="sm" variant="outline" onClick={(event) => {
           // Sends the form again, so anything edited since the warning counts.
@@ -95,18 +112,20 @@ function Row({ partner }: { partner: PartnerSummary }) {
   const shown = [partner.onPartnersPage && 'partners page', partner.onMap && 'map'].filter(Boolean).join(' and ');
   return <li className={`admin-partners__row ${partner.followUpOverdue ? 'is-overdue' : ''}`.trim()}>
     <div>
-      <Link to={`/partners/${partner.id}`}>{partner.orgName}</Link>
+      <p className="admin-partners__title">
+        <Link to={`/partners/${partner.id}`}>{partner.orgName}</Link>
+        <span className="admin-partners__pill">{PARTNER_STATUSES[partner.status]}</span>
+      </p>
       <p>{[PARTNER_SOURCES[partner.source], PARTNER_TYPES[partner.primaryType], ...partner.tags.map((tag) => PARTNER_TYPES[tag]), place].filter(Boolean).join(' · ')}</p>
       {partner.contactName || partner.contactEmail
-        ? <p>{[partner.contactName, partner.contactEmail].filter(Boolean).join(' · ')}</p> : null}
-      {shown && <p>Public on the {shown}</p>}
+        ? <p className="admin-partners__note">{[partner.contactName, partner.contactEmail].filter(Boolean).join(' · ')}</p> : null}
     </div>
     <div className="admin-partners__state">
-      <strong>{PARTNER_STATUSES[partner.status]}</strong>
-      {partner.followUpOn && <p className="admin-partners__follow-up">
-        {partner.followUpOverdue ? 'Overdue: ' : 'Follow up '}{partner.followUpOn}{partner.followUpOwner ? ` (${partner.followUpOwner})` : ''}
-      </p>}
-      <p>{partner.lastContactedOn ? `Last contact ${partner.lastContactedOn}` : 'No outreach logged'}</p>
+      <p className="admin-partners__follow-up">{partner.followUpOn
+        ? `${partner.followUpOverdue ? 'Overdue: ' : 'Follow up '}${showDate(partner.followUpOn)}${partner.followUpOwner ? ` (${partner.followUpOwner})` : ''}`
+        : 'No follow-up set'}</p>
+      <p className="admin-partners__note">{partner.lastContactedOn ? `Last contact ${showDate(partner.lastContactedOn)}` : 'No outreach yet'}</p>
+      {shown && <p className="admin-partners__note">Public on the {shown}</p>}
     </div>
   </li>;
 }
@@ -121,19 +140,25 @@ export function PartnersPage({ session }: { session: AdminSession }) {
   const [refresh, setRefresh] = useState(0);
   const [adding, setAdding] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
+  const listTop = useRef<HTMLDivElement>(null);
   const offset = Number(params.get('offset')) || 0;
   const query = params.toString();
   const filtered = [...params.keys()].some((key) => key !== 'offset' && key !== 'sort');
+  const filterCount = FILTERS.filter(([name]) => params.get(name)).length;
 
   useEffect(() => {
     let active = true;
-    setResult(undefined);
+    // The last results stay up while the next ones load, so the page does not jump.
+    setLoading(true);
     setFailed(false);
     const search = new URLSearchParams(query);
     search.set('limit', String(PAGE_SIZE));
     listPartners(token, search)
       .then((next) => { if (active) setResult(next); })
-      .catch(() => { if (active) setFailed(true); });
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [token, query, refresh]);
 
@@ -160,6 +185,11 @@ export function PartnersPage({ session }: { session: AdminSession }) {
     change('search', String(new FormData(event.currentTarget).get('search') ?? '').trim());
   }
 
+  function turnTo(next: number) {
+    change('offset', next > 0 ? String(next) : '');
+    listTop.current?.scrollIntoView?.({ block: 'start' });
+  }
+
   async function download() {
     setExportError('');
     try {
@@ -176,50 +206,68 @@ export function PartnersPage({ session }: { session: AdminSession }) {
     }
   }
 
+  if (adding) {
+    return <section className="admin-section">
+      <PageHeading title="Add a partner"><p>Only the organization, type, inbound or outbound and status are needed. Add the rest as you learn it.</p></PageHeading>
+      <NewPartner token={token} onCancel={() => setAdding(false)} />
+    </section>;
+  }
+
   return <section className="admin-section">
     <div className="admin-section__header">
       <PageHeading title="Partners">
-        <p>Outreach, seed packs, signs and satellite growers. Everything here is private unless a partner approves showing it.</p>
+        <p>Private unless a partner approves being shown.</p>
       </PageHeading>
       <div className="admin-partner-form__actions">
         <Button variant="outline" onClick={() => void download()}>Export CSV</Button>
-        <Button onClick={() => setAdding(true)} disabled={adding}>Add partner</Button>
+        <Button onClick={() => setAdding(true)}>Add partner</Button>
       </div>
     </div>
     {exportError && <FormFeedback tone="error">{exportError}</FormFeedback>}
-    {adding && <NewPartner token={token} onCancel={() => setAdding(false)} />}
+    {report && <Attention report={report} />}
     {report && <Report report={report} />}
     <Card>
-      <div className="admin-partner-form">
+      <div ref={listTop} className="admin-partners__filters">
         <form role="search" className="admin-partners__search" onSubmit={search}>
           <label><span>Search</span>
             <input key={params.get('search')} type="search" name="search" maxLength={200} defaultValue={params.get('search') ?? ''}
-              placeholder="Name, contact, email, website or city" />
+              placeholder="Name, email or city" />
           </label>
           <Button type="submit" size="sm" variant="secondary">Search</Button>
         </form>
-        {FILTERS.map(([name, label, options]) => <label key={name}><span>{label}</span>
-          <select value={params.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}>
-            <option value="">All</option>
-            {Object.entries(options).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
-          </select>
-        </label>)}
-        <label><span>Sort by</span>
-          <select value={params.get('sort') ?? 'follow_up'} onChange={(event) => change('sort', event.target.value)}>
-            {Object.entries(SORTS).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
-          </select>
-        </label>
+        <div className="admin-partners__filter-toggle">
+          <Button size="sm" variant="outline" aria-expanded={showFilters} aria-controls="partner-filters" onClick={() => setShowFilters((open) => !open)}>
+            {filterCount ? `Filter and sort (${filterCount} on)` : 'Filter and sort'}
+          </Button>
+        </div>
+        <div id="partner-filters" className={`admin-partner-form admin-partners__filter-fields ${showFilters ? 'is-open' : ''}`.trim()}>
+          {FILTERS.map(([name, label, options]) => <label key={name}><span>{label}</span>
+            <select value={params.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}>
+              <option value="">All</option>
+              {Object.entries(options).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+            </select>
+          </label>)}
+          <label><span>Sort by</span>
+            <select value={params.get('sort') ?? 'follow_up'} onChange={(event) => change('sort', event.target.value)}>
+              {Object.entries(SORTS).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+            </select>
+          </label>
+        </div>
+        {!failed && result && <div className="admin-partners__result">
+          <p role="status">{loading ? 'Loading…' : `${result.total} ${result.total === 1 ? 'partner' : 'partners'}${filtered ? (result.total === 1 ? ' matches' : ' match') : ''}`}</p>
+          {filtered && <Button size="sm" variant="ghost" onClick={() => setParams({})}>Clear filters</Button>}
+        </div>}
       </div>
       {failed ? <p role="alert">Unable to load partners. <Button size="sm" onClick={() => setRefresh((n) => n + 1)}>Retry</Button></p>
         : !result ? <p role="status">Loading partners…</p>
         : !result.partners.length ? <p>{filtered ? 'No partners match these filters.' : 'No partners yet. Add the first one.'}</p>
         : <>
-          <ul className="admin-partners__list" aria-label="Partners">{result.partners.map((partner) => <Row key={partner.id} partner={partner} />)}</ul>
-          <div className="admin-pagination">
-            <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => change('offset', String(Math.max(0, offset - PAGE_SIZE) || ''))}>Previous</Button>
+          <ul className={`admin-partners__list ${loading ? 'is-loading' : ''}`.trim()} aria-label="Partners" aria-busy={loading}>{result.partners.map((partner) => <Row key={partner.id} partner={partner} />)}</ul>
+          {result.total > PAGE_SIZE && <div className="admin-pagination">
+            <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => turnTo(offset - PAGE_SIZE)}>Previous</Button>
             <span className="admin-pagination__status">{offset + 1} to {offset + result.partners.length} of {result.total}</span>
-            <Button size="sm" variant="outline" disabled={offset + result.partners.length >= result.total} onClick={() => change('offset', String(offset + PAGE_SIZE))}>Next</Button>
-          </div>
+            <Button size="sm" variant="outline" disabled={offset + result.partners.length >= result.total} onClick={() => turnTo(offset + PAGE_SIZE)}>Next</Button>
+          </div>}
         </>}
     </Card>
   </section>;

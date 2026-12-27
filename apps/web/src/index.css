@@ -4266,17 +4266,6 @@ html {
   text-align: right;
 }
 
-.partners-group + .partners-group {
-  margin-top: 1.5rem;
-}
-
-.partners-group > h3 {
-  margin: 0 0 0.75rem;
-  color: var(--site-branch);
-  font-family: var(--site-display);
-  font-size: 1.3rem;
-}
-
 .partners-list {
   display: grid;
   gap: 1rem;
@@ -4287,12 +4276,6 @@ html {
 
 .partners-list__item {
   overflow-wrap: anywhere;
-}
-
-.partners-list__item h4 {
-  margin: 0;
-  color: var(--site-branch);
-  font-size: 1.1rem;
 }
 
 .partners-list__meta {

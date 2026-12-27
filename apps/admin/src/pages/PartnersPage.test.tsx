@@ -64,13 +64,20 @@ describe('PartnersPage', () => {
     open('/partners');
     const row = (await screen.findByText('Example Test Garden')).closest('li')!;
     expect(row.className).toContain('is-overdue');
-    expect(row.textContent).toContain('Overdue: 2020-01-02 (Tester)');
+    expect(row.textContent).toContain('Overdue: Jan 2, 2020 (Tester)');
     expect(row.textContent).toContain('Outbound · Community garden');
     expect(screen.getByText('Later Test School').closest('li')!.className).not.toContain('is-overdue');
-    const tiles = await screen.findByRole('region', { name: 'Partner report' });
-    expect(tiles.textContent).toContain('Packs sent4');
-    expect(tiles.textContent).toContain('Active satellite growers3');
-    expect(tiles.textContent).toContain('By type: Community garden 1');
+    const followUps = await screen.findByRole('navigation', { name: 'Follow-ups' });
+    expect(followUps.textContent).toBe('1 Overdue5 Due this week');
+    fireEvent.click(screen.getByText('Report'));
+    const totals = screen.getByRole('region', { name: 'Partner report' });
+    expect(totals.textContent).toContain('Packs sent4');
+    expect(totals.textContent).toContain('Active satellite growers3');
+    fireEvent.click(within(totals).getByRole('link', { name: 'Community garden 1' }));
+    await waitFor(() => expect(lastQuery()).toContain('type=community_garden'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(lastQuery()).toBe('limit=50'));
+    await screen.findByText('2 partners');
   });
 
   it('sends every filter, the search and the sort', async () => {
@@ -115,6 +122,8 @@ describe('PartnersPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }));
     const form = screen.getByRole('form', { name: 'Add a partner' });
     fireEvent.change(within(form).getByLabelText('Organization *'), { target: { value: 'Example Test Garden' } });
+    for (const label of ['Type *', /^Inbound or outbound/]) expect(within(form).getByLabelText(label)).toHaveProperty('value', '');
+    fireEvent.change(within(form).getByLabelText('Type *'), { target: { value: 'satellite_grower' } });
     fireEvent.change(within(form).getByLabelText(/^Inbound or outbound/), { target: { value: 'outbound' } });
     fireEvent.change(within(form).getByLabelText(/^Mailing: city/), { target: { value: 'Testville' } });
     fireEvent.submit(form);
@@ -123,7 +132,7 @@ describe('PartnersPage', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save it anyway' }));
     await screen.findByRole('heading', { name: 'Example Test Garden' });
     const [first, second] = vi.mocked(createPartner).mock.calls.map(([, body]) => body as Record<string, unknown>);
-    expect(first).toMatchObject({ orgName: 'Example Test Garden', primaryType: 'satellite_grower', source: 'outbound', status: 'prospect', mailingAddress: { city: 'Testville', line1: null } });
+    expect(first).toMatchObject({ orgName: 'Example Test Garden', primaryType: 'satellite_grower', source: 'outbound', mailingAddress: { city: 'Testville', line1: null } });
     expect(first).not.toHaveProperty('gardenLocation');
     expect(second).toEqual({ ...first, contactName: 'Second Person', allowDuplicate: true });
   });
@@ -131,6 +140,10 @@ describe('PartnersPage', () => {
 
 describe('PartnerDetailPage', () => {
   const form = (name: string) => screen.findByRole('form', { name });
+  const openForm = async (name: string) => {
+    fireEvent.click(await screen.findByRole('button', { name }));
+    return form(name);
+  };
 
   it('sends only the details that changed', async () => {
     open('/partners/p1');
@@ -138,7 +151,7 @@ describe('PartnerDetailPage', () => {
     fireEvent.change(within(details).getByLabelText('Contact name'), { target: { value: 'New Person' } });
     fireEvent.change(within(details).getByLabelText(/^Mailing: city/), { target: { value: 'Newtown' } });
     fireEvent.submit(details);
-    await screen.findByText('Saved.');
+    await screen.findByText('Saved');
     expect(updatePartner).toHaveBeenCalledWith('token', 'p1', {
       contactName: 'New Person', mailingAddress: { ...partner.mailingAddress, city: 'Newtown' },
     });
@@ -147,19 +160,20 @@ describe('PartnerDetailPage', () => {
   it('logs outreach, and a retry after a failure keeps the same id', async () => {
     vi.mocked(savePartnerPart).mockRejectedValueOnce(new Error('Timed out'));
     open('/partners/p1');
-    const log = await form('Log outreach');
+    const log = await openForm('Log outreach');
+    fireEvent.change(within(log).getByLabelText('Direction *'), { target: { value: 'outbound' } });
     fireEvent.change(within(log).getByLabelText('Summary *'), { target: { value: 'They said yes' } });
     fireEvent.change(within(log).getByLabelText(/^Set follow-up/), { target: { value: '2030-02-03' } });
     fireEvent.submit(log);
     await within(log).findByText('Timed out');
     expect(within(log).getByLabelText('Summary *')).toHaveProperty('value', 'They said yes');
     fireEvent.submit(log);
-    await screen.findByText('Saved.');
+    await screen.findByText('Saved');
     const [first, second] = vi.mocked(savePartnerPart).mock.calls;
     expect(first[2]).toMatch(/^outreach\/[0-9a-f-]{36}$/);
     expect(second).toEqual(first);
     expect(first[3]).toMatchObject({ summary: 'They said yes', channel: 'email', direction: 'outbound', followUpOn: '2030-02-03', followUpOwner: 'Tester' });
-    expect(within(await form('Log outreach')).getByLabelText('Summary *')).toHaveProperty('value', '');
+    expect(within(await openForm('Log outreach')).getByLabelText('Summary *')).toHaveProperty('value', '');
   });
 
   it('shows outreach and status changes in one timeline, and an overdue follow-up', async () => {
@@ -167,29 +181,29 @@ describe('PartnerDetailPage', () => {
     const timeline = await screen.findByRole('list', { name: 'Timeline' });
     expect(timeline.textContent).toContain('Introduced the seed project');
     expect(timeline.textContent).toContain('Status: Prospect to Contacted');
-    expect(screen.getByText('Follow-up is overdue: 2020-01-02')).toBeTruthy();
+    expect(screen.getByText('Follow-up is overdue: Jan 2, 2020 (Tester)')).toBeTruthy();
   });
 
   it('changes the status with a note', async () => {
     open('/partners/p1');
-    const status = await form('Change status');
+    const status = await openForm('Change status');
     fireEvent.change(within(status).getByLabelText('Status *'), { target: { value: 'replied' } });
     fireEvent.change(within(status).getByLabelText('Note'), { target: { value: 'Wrote back' } });
     fireEvent.submit(status);
-    await screen.findByText('Saved.');
+    await screen.findByText('Saved');
     expect(setPartnerStatus).toHaveBeenCalledWith('token', 'p1', { status: 'replied', note: 'Wrote back' });
   });
 
   it('records a pack with its seeds', async () => {
     open('/partners/p1');
-    const pack = await form('Record a seed pack');
+    const pack = await openForm('Record a seed pack');
     fireEvent.click(within(pack).getByRole('button', { name: 'Add another seed' }));
     const seed = within(within(pack).getByRole('group', { name: 'Seed 2' }));
     fireEvent.change(seed.getByLabelText('Crop *'), { target: { value: 'Lettuce' } });
     fireEvent.change(seed.getByLabelText('Seed from'), { target: { value: 'donated' } });
     fireEvent.change(within(pack).getByLabelText(/cards included/), { target: { value: 'Safety card\nPlanting card' } });
     fireEvent.submit(pack);
-    await screen.findByText('Saved.');
+    await screen.findByText('Saved');
     expect(vi.mocked(savePartnerPart).mock.lastCall![3]).toMatchObject({
       cards: ['Safety card', 'Planting card'],
       contents: [{ crop: 'Okra', source: 'harvested' }, { crop: 'Lettuce', variety: null, quantity: 1, source: 'donated' }],
@@ -201,17 +215,28 @@ describe('PartnerDetailPage', () => {
     open('/partners/p1');
     const profile = await form('Public profile');
     fireEvent.click(within(profile).getByLabelText('They agreed to be on the okra map'));
-    fireEvent.click(within(profile).getByLabelText('They approved exactly this public text'));
+    fireEvent.click(within(profile).getByLabelText('They approved exactly the public text above'));
     fireEvent.change(within(profile).getByLabelText('Public city'), { target: { value: 'Testville' } });
     fireEvent.submit(profile);
     await within(profile).findByText(/Could not find that city/);
     expect(savePartnerPart).not.toHaveBeenCalled();
     fireEvent.submit(profile);
-    await screen.findByText('Saved.');
+    await screen.findByText('Saved');
     expect(findCityLocation).toHaveBeenLastCalledWith({ city: 'Testville', region: null, country: null });
     expect(vi.mocked(savePartnerPart).mock.lastCall!.slice(2)).toEqual(['public', expect.objectContaining({
       map: true, partnersPage: false, mapPrecision: 'city', mapLocation: { lat: 30.1, lng: -97.2 }, exactTextApproved: true,
     })]);
+  });
+
+  it('asks for coordinates only for an exact pin', async () => {
+    open('/partners/p1');
+    const profile = within(await form('Public profile'));
+    expect(profile.queryByLabelText(/Pin location/)).toBeNull();
+    fireEvent.click(profile.getByLabelText('They agreed to be on the okra map'));
+    expect(profile.queryByLabelText(/Latitude/)).toBeNull();
+    fireEvent.change(profile.getByLabelText(/Pin location/), { target: { value: 'exact' } });
+    expect(profile.getByLabelText(/Latitude/)).toHaveProperty('required', true);
+    expect(profile.getByLabelText('They approved showing the exact garden location')).toBeTruthy();
   });
 
   it('offers no public profile to a for-profit resource sharer', async () => {

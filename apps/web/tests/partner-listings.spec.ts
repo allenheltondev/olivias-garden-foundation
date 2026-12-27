@@ -12,20 +12,22 @@ const apiOnly = (page: Page, url: RegExp, json: unknown) => page.route(url, (rou
   route.request().resourceType() === 'document' ? route.continue() : route.fulfill({ json }));
 
 test.describe('partner listings', () => {
-  test('groups partners by type and thanks seed donors separately', async ({ page }) => {
-    await apiOnly(page, /\/partners$/, { items: [partner, donor] });
+  test('lists partners by type and thanks seed donors separately', async ({ page }) => {
+    const second = { ...partner, id: '0a0b0c0d-0000-4000-8000-000000000004', name: 'Second Pantry' };
+    await apiOnly(page, /\/partners$/, { items: [sanctuary, partner, donor, second] });
     await gotoAndWait(page, '/partners');
 
     const main = page.locator('main');
     await expect(page.getByRole('heading', { level: 2, name: 'Our partners' })).toBeVisible();
-    const pantries = page.getByRole('region', { name: 'Food pantries' });
-    await expect(pantries).toContainText('Example Pantry');
-    await expect(pantries).toContainText('Sampleton, TX');
-    await expect(pantries).toContainText(partner.blurb);
-    await expect(pantries.getByRole('link', { name: /Example Pantry/ })).toHaveAttribute('href', partner.websiteUrl);
-    await expect(pantries).not.toContainText('Example Seed Co');
+    const cards = page.locator('.partners-list').first().locator('.partners-list__item');
+    await expect(cards.getByRole('heading', { level: 3 })).toHaveText(['Example Pantry', 'Second Pantry', 'Example Sanctuary']);
+    const pantry = cards.first();
+    await expect(pantry).toContainText('Food pantry');
+    await expect(pantry).toContainText('Sampleton, TX');
+    await expect(pantry).toContainText(partner.blurb);
+    await expect(pantry.getByRole('link', { name: /Example Pantry/ })).toHaveAttribute('href', partner.websiteUrl);
     await expect(page.getByRole('heading', { level: 2, name: 'With thanks for donated seed' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Seed donors' })).toContainText('Example Seed Co');
+    await expect(page.locator('.partners-list').last()).toContainText('Example Seed Co');
     await expect(main).not.toContainText("We don't have any partners yet.");
   });
 

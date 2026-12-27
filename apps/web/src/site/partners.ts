@@ -26,14 +26,14 @@ export interface PublicPartnerPin extends PublicPartner {
   lng: number;
 }
 
-export const PARTNER_TYPES: Record<PublicPartnerType, { label: string; plural: string }> = {
-  satellite_grower: { label: 'Satellite grower', plural: 'Satellite growers' },
-  community_garden: { label: 'Community garden', plural: 'Community gardens' },
-  school: { label: 'School', plural: 'Schools' },
-  food_pantry: { label: 'Food pantry', plural: 'Food pantries' },
-  animal_sanctuary: { label: 'Animal sanctuary', plural: 'Animal sanctuaries' },
-  nonprofit: { label: 'Nonprofit', plural: 'Nonprofits' },
-  seed_donor: { label: 'Seed donor', plural: 'Seed donors' },
+export const PARTNER_TYPES: Record<PublicPartnerType, { label: string }> = {
+  satellite_grower: { label: 'Satellite grower' },
+  community_garden: { label: 'Community garden' },
+  school: { label: 'School' },
+  food_pantry: { label: 'Food pantry' },
+  animal_sanctuary: { label: 'Animal sanctuary' },
+  nonprofit: { label: 'Nonprofit' },
+  seed_donor: { label: 'Seed donor' },
 };
 
 export function partnerPlace({ city, region, country }: PublicPartner): string {

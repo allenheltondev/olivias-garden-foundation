@@ -194,56 +194,50 @@ function PartnerInquiryForm() {
   );
 }
 
-function PartnerGroup({ type, partners }: { type: PublicPartnerType; partners: PublicPartner[] }) {
-  const { label, plural } = PARTNER_TYPES[type];
-  const headingId = `partners-${type}`;
+function PartnerList({ partners }: { partners: PublicPartner[] }) {
   return (
-    <section className="partners-group" aria-labelledby={headingId}>
-      <h3 id={headingId}>{plural}</h3>
-      <ul className="partners-list">
-        {partners.map((partner) => {
-          const place = partnerPlace(partner);
-          const link = partnerLink(partner.websiteUrl);
-          return (
-            <li key={partner.id} className="partners-audience partners-list__item">
-              <h4>{partner.name}</h4>
-              <p className="partners-list__meta">
-                <span className="partners-list__type">{label}</span>
-                {place ? <span>{place}</span> : null}
+    <ul className="partners-list">
+      {partners.map((partner) => {
+        const place = partnerPlace(partner);
+        const link = partnerLink(partner.websiteUrl);
+        return (
+          <li key={partner.id} className="partners-audience partners-list__item">
+            <h3>{partner.name}</h3>
+            <p className="partners-list__meta">
+              <span className="partners-list__type">{PARTNER_TYPES[partner.type].label}</span>
+              {place ? <span>{place}</span> : null}
+            </p>
+            {partner.blurb ? <p>{partner.blurb}</p> : null}
+            {link ? (
+              <p>
+                <a href={link} target="_blank" rel="noopener noreferrer">
+                  Visit {partner.name}&rsquo;s website
+                </a>
               </p>
-              {partner.blurb ? <p>{partner.blurb}</p> : null}
-              {link ? (
-                <p>
-                  <a href={link} target="_blank" rel="noopener noreferrer">
-                    Visit {partner.name}&rsquo;s website
-                  </a>
-                </p>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** Seed donors are thanked on their own: giving seed is not the same as partnering. */
 function CurrentPartners({ partners }: { partners: PublicPartner[] }) {
-  const types = (Object.keys(PARTNER_TYPES) as PublicPartnerType[]).filter((type) => type !== 'seed_donor');
-  const groups = types
-    .map((type) => ({ type, members: partners.filter((partner) => partner.type === type) }))
-    .filter(({ members }) => members.length > 0);
+  // One grid with each type together. The card says the type, so a type with
+  // one partner does not leave a heading over a half-empty row.
+  const members = (Object.keys(PARTNER_TYPES) as PublicPartnerType[]).filter((type) => type !== 'seed_donor')
+    .flatMap((type) => partners.filter((partner) => partner.type === type));
   const donors = partners.filter((partner) => partner.type === 'seed_donor');
   return (
     <>
-      {groups.length > 0 ? (
+      {members.length > 0 ? (
         <Section title="Our partners" intro="Organizations growing alongside us.">
-          {groups.map(({ type, members }) => <PartnerGroup key={type} type={type} partners={members} />)}
+          <PartnerList partners={members} />
         </Section>
       ) : null}
       {donors.length > 0 ? (
         <Section title="With thanks for donated seed" intro="These organizations gave seed for us to share.">
-          <PartnerGroup type="seed_donor" partners={donors} />
+          <PartnerList partners={donors} />
         </Section>
       ) : null}
     </>
