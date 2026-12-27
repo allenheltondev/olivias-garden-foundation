@@ -4,6 +4,8 @@ import {
   addSeedRequestMapPin,
   cancelSeedRequest,
   getSeedWaitlist,
+  getSeedFulfillmentSettings,
+  updateSeedFulfillmentSettings,
   listSeedRequestQueue,
   markSeedRequestHandled,
   releaseSeedWaitlist,
@@ -116,6 +118,23 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  async function changeWaitlist(enabled: boolean) {
+    setBusyId('waitlist');
+    setError(null);
+    try {
+      const { settings } = await getSeedFulfillmentSettings(session.accessToken);
+      const result = await updateSeedFulfillmentSettings(session.accessToken, {
+        expected_version: settings.version,
+        waitlist_enabled: enabled,
+      });
+      setWaitlistEnabled(result.settings.waitlistEnabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to change the waitlist.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const [waitlistEnabled, setWaitlistEnabled] = useState<boolean | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -486,8 +505,11 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
       {status === 'waitlisted' && waitlistEnabled !== null ? (
         <FormFeedback tone="info" className="admin-load-error">
           {waitlistEnabled
-            ? 'The waitlist is on: new mailed requests join it. Turn it off on the Finance page.'
-            : 'The waitlist is off: new requests go straight to the open queue.'}
+            ? 'The waitlist is on: new mailed requests join it.'
+            : 'The waitlist is off: new requests go straight to the open queue.'}{' '}
+          <Button disabled={busyId !== null} onClick={() => void changeWaitlist(!waitlistEnabled)}>
+            Turn waitlist {waitlistEnabled ? 'off' : 'on'}
+          </Button>
         </FormFeedback>
       ) : null}
 

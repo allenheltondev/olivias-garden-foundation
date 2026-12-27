@@ -16,6 +16,7 @@ import {
 } from './auth/cognito';
 import type { AuthSession } from './auth/session';
 import { SiteFooter, SiteHeader } from './site/chrome';
+import { WaitlistContext, usePublicWaitlist } from './okra/waitlist';
 import { SiteAnnouncement } from './site/components/SiteAnnouncement';
 import { webApiBase } from './site/routes';
 import { useRouteSeo } from './site/seo';
@@ -339,10 +340,12 @@ function App() {
     });
   };
 
+  const waitlistEnabled = usePublicWaitlist(pathname);
   const routeFallback = <div className="page-section"><p className="page-text">Loading page...</p></div>;
 
   return (
-    <div className="og-app-shell">
+    <WaitlistContext.Provider value={waitlistEnabled}>
+      <div className="og-app-shell">
       <SiteHeader
         pathname={pathname}
         onNavigate={navigate}
@@ -529,7 +532,8 @@ function App() {
         </Routes>
       </main>
       <SiteFooter currentPage={page} onNavigate={navigate} />
-    </div>
+      </div>
+    </WaitlistContext.Provider>
   );
 }
 

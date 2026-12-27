@@ -1,3 +1,4 @@
+import { useWaitlist, waitlistNotice } from './waitlist';
 import { useCallback, useState } from 'react';
 import type { AuthSession } from '../auth/session';
 import 'leaflet/dist/leaflet.css';
@@ -77,6 +78,7 @@ export function OkraExperience({
   const handleStatsLoaded = useCallback((data: StatsData) => setStats(data), []);
   const handleSidebarPinClick = useCallback((pin: PinData) => setFocusPin(pin), []);
   const openSubmission = useCallback(() => setIsModalOpen(true), []);
+  const waitlist = useWaitlist();
   const requestSeeds = useCallback(() => setIsSeedModalOpen(true), []);
 
   const recentPins = pins.slice(0, 5);
@@ -92,14 +94,15 @@ export function OkraExperience({
             These seeds came from Olivia&apos;s garden. Now they&apos;re growing everywhere.
           </h1>
           <p className="ok-hero__lede">
-            Okra was Olivia&apos;s favorite thing to grow. We&apos;ve kept her plants going — and we mail
-            free seeds to anyone who wants to grow them.
+            Okra was Olivia&apos;s favorite thing to grow. We&apos;ve kept her plants going — and share free seeds
+            by mail in the US and Canada only. Local pickup is unavailable.
           </p>
           <p className="ok-hero__lede">
             Grow them, take a photo, and add your garden to the map. Every pin is a piece of her
             garden, somewhere new in the world.
           </p>
 
+          {waitlist && <p className="ok-hero__lede">{waitlistNotice}</p>}
           <div className="ok-hero__actions">
             <button type="button" className="ok-btn ok-btn--primary ok-btn--lg" onClick={requestSeeds}>
               Request free seeds
@@ -152,8 +155,7 @@ export function OkraExperience({
             <div className="ok-how__step-num" aria-hidden="true">01</div>
             <h3 className="ok-how__card-title">Request seeds</h3>
             <p className="ok-how__card-body">
-              Fill out a short form and we mail you okra seeds from Olivia&apos;s line, completely
-              free.
+              Request a free packet by mail within the US or Canada.
             </p>
           </li>
           <li className="ok-how__card">
@@ -186,8 +188,7 @@ export function OkraExperience({
           </h2>
           <p className="ok-story__body">
             Olivia was a true Texas cowgirl who loved being outside and spending time in the garden.
-            Okra was her favorite. Keeping her line of plants going — and mailing seeds to anyone who
-            asks — is how we keep her garden alive past our own fence line.
+            Okra was her favorite. Keeping her line of plants going — and sharing seeds with other growers — is how we keep her garden alive past our own fence line.
           </p>
           <button
             type="button"
@@ -317,7 +318,7 @@ export function OkraExperience({
           Ready to grow some okra?
         </h2>
         <p className="ok-final__body">
-          We&apos;ll mail you a packet of seeds from Olivia&apos;s line. No account, no catch.
+          Free by mail in the US and Canada only. No account needed.
         </p>
         <div className="ok-final__actions">
           <button type="button" className="ok-btn ok-btn--primary ok-btn--lg" onClick={requestSeeds}>

@@ -406,6 +406,43 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin, scopes 
   );
 
   r.register(
+    'set_seed_waitlist_enabled',
+    {
+      title: 'Set the seed request waitlist',
+      description: 'Choose whether new mailed requests join the waitlist. Existing requests are unchanged. A null total means the count was unavailable after the settings were confirmed.',
+      inputSchema: z.object({ enabled: z.boolean() }),
+      annotations: WRITE
+    },
+    guarded(async ({ enabled }) => {
+      const path = '/settings/seed-fulfillment';
+      const { settings } = await backends.request('okra', { path });
+      const result = await backends.request('okra', {
+        path,
+        method: 'PUT',
+        body: { expected_version: settings.version, waitlist_enabled: enabled }
+      });
+      // The write is confirmed. A slow or failed count must not prompt a retry.
+      let total = null;
+      try {
+        const queue = await backends.request('okra', {
+          path: '/requests/waitlist',
+          abortSignal: AbortSignal.timeout(3000)
+        });
+        if (Number.isSafeInteger(queue?.total) && queue.total >= 0) total = queue.total;
+      } catch (error) {
+        logger?.warn?.(JSON.stringify({ level: 'WARN', msg: 'Seed waitlist count unavailable after settings update', error: error?.name }));
+      }
+      return {
+        previousWaitlistEnabled: settings.waitlistEnabled,
+        waitlistEnabled: result.settings.waitlistEnabled,
+        changed: result.changed,
+        total
+      };
+    }, logger),
+    okra
+  );
+
+  r.register(
     'release_seed_waitlist',
     {
       title: 'Release waitlisted seed requests',

@@ -206,6 +206,28 @@ describe('marking done records the cost snapshot', () => {
 });
 
 describe('the waitlist', () => {
+  it('toggles intake without changing costs, budget, thresholds or existing queues', async () => {
+    seed(1, { requestStatus: 'open' });
+    waitlisted(2);
+    const path = '/settings/seed-fulfillment';
+    await call('PUT', path, { body: {
+      expected_version: 0, postage_cents: 95, packaging_cents: 10,
+      monthly_budget_cents: 50000, alert_thresholds_percent: [65, 85],
+    } });
+    let version = 1;
+    for (const enabled of [true, true, false]) {
+      const { body } = await call('PUT', path, { body: { expected_version: version, waitlist_enabled: enabled } });
+      if (body.changed) version++;
+      expect(body.settings).toMatchObject({
+        waitlistEnabled: enabled, changedFields: ['waitlistEnabled'], changedByEmail: 'admin@example.com',
+        costPerPacketCents: 105, monthlyBudgetCents: 50000, alertThresholdsPercent: [65, 85],
+      });
+      expect(table.current.store.get(id(1)).requestStatus).toBe('open');
+      expect(table.current.store.get(id(2)).requestStatus).toBe('waitlisted');
+    }
+    expect(version).toBe(3);
+  });
+
   it('lists waitlisted requests oldest first with positions; donations do not change the order', async () => {
     waitlisted(3);
     waitlisted(1, { donationRef: 'sr_paid_big_gift' });

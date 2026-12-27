@@ -66,6 +66,13 @@ const seedRequestIdempotencyConfig = new IdempotencyConfig({
 // (cached 201s) skip both quota consumption and the actual side effects.
 const processSeedRequestIdempotent = makeIdempotent(
   async (event, payload, contributor, correlationId) => {
+    // Check inside the wrapper so replays of previously accepted pickups
+    // still get their original receipt. New requests must have a mail address.
+    if (payload.fulfillmentMethod === 'in_person') {
+      throw Object.assign(new Error('Local pickup is unavailable. Please request seeds by mail within the US or Canada.'), {
+        code: 'SEED_PICKUP_UNAVAILABLE'
+      });
+    }
     const sourceIp = event?.requestContext?.identity?.sourceIp ?? 'unknown';
     await enforceSeedRequestRateLimit(sourceIp);
     const submissionContext = buildSubmissionContext(event, payload.source, await getIpHashKey());
@@ -428,6 +435,9 @@ app.post('/requests', async ({ req, event }) => {
       body: result
     };
   } catch (error) {
+    if (error?.code === 'SEED_PICKUP_UNAVAILABLE') {
+      return { statusCode: 422, body: { error: 'RequestValidationError', message: error.message } };
+    }
     if (error?.code === 'SEED_REQUEST_RATE_LIMITED') {
       return {
         statusCode: 429,
@@ -624,12 +634,11 @@ app.get('/sponsorship/impact', async ({ event }) => {
   }
   try {
     const settings = await getCurrentSettings();
-    return new Response(JSON.stringify(buildSponsorshipImpact(settings, custom)), {
+    return new Response(JSON.stringify({ ...buildSponsorshipImpact(settings, custom), waitlistEnabled: settings.waitlistEnabled }), {
       status: 200,
       headers: {
         'content-type': 'application/json',
-        // Short, so a cost change reaches the page within minutes.
-        'cache-control': 'public, max-age=60, stale-while-revalidate=60',
+        'cache-control': 'no-store',
         ...corsHeaders
       }
     });

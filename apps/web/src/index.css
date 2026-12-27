@@ -4946,8 +4946,8 @@ html {
 
 /* Site-wide announcement set in the admin app, shown under the header. */
 .og-site-announcement {
-  background: var(--og-color-moss);
-  color: var(--og-color-paper);
+  background: #edf2e8;
+  color: #27452d;
 }
 
 .og-site-announcement__inner {
@@ -4956,14 +4956,14 @@ html {
   gap: 0.75rem;
   max-width: 72rem;
   margin: 0 auto;
-  padding: 0.7rem 1rem;
+  padding: 0.45rem 1rem;
 }
 
 .og-site-announcement__message {
   flex: 1;
   margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.45;
+  font-size: 0.875rem;
+  line-height: 1.35;
 }
 
 .og-site-announcement__link {
@@ -4976,7 +4976,7 @@ html {
 
 .og-site-announcement__link:focus-visible,
 .og-site-announcement__dismiss:focus-visible {
-  outline: 2px solid var(--og-color-paper);
+  outline: 2px solid currentColor;
   outline-offset: 2px;
 }
 
@@ -4987,7 +4987,7 @@ html {
   justify-content: center;
   width: 2.75rem;
   height: 2.75rem;
-  margin: -0.55rem -0.5rem -0.55rem 0;
+  margin: -0.4rem -0.5rem -0.4rem 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -5002,4 +5002,15 @@ html {
 .og-site-announcement__dismiss svg {
   width: 1.15rem;
   height: 1.15rem;
+}
+
+@media (max-width: 480px) {
+  .og-site-announcement__inner {
+    gap: 0.25rem;
+    padding-inline: 0.75rem;
+  }
+
+  .og-site-announcement__message {
+    font-size: 0.8125rem;
+  }
 }

@@ -55,7 +55,7 @@ paths:
   /requests:
     post:
       operationId: createSeedRequest
-      summary: Create a free okra seed request (US/CA mail or in-person exchange)
+      summary: Create a free okra seed request (US/CA mail only)
       tags:
         - requests
       parameters:
@@ -75,6 +75,7 @@ paths:
                 - name
                 - email
                 - fulfillmentMethod
+                - shippingAddress
               properties:
                 name:
                   type: string
@@ -84,8 +85,8 @@ paths:
                   format: email
                 fulfillmentMethod:
                   type: string
-                  enum: [mail, in_person]
-                  description: "\"mail\" requires shippingAddress (US or CA only); \"in_person\" uses optional visitDetails."
+                  enum: [mail]
+                  description: New pickup requests return 422. Mailing is limited to the US and Canada.
                 shippingAddress:
                   type: object
                   required:
@@ -108,13 +109,6 @@ paths:
                     country:
                       type: string
                       enum: [US, CA]
-                visitDetails:
-                  type: object
-                  properties:
-                    approximateDate:
-                      type: string
-                    notes:
-                      type: string
                 message:
                   type: string
                   maxLength: 2000
@@ -456,13 +450,14 @@ paths:
             Cache-Control:
               schema:
                 type: string
-                example: "public, max-age=60, stale-while-revalidate=60"
+                example: "no-store"
           content:
             application/json:
               schema:
                 type: object
-                required: [basis, available, costPerPacketCents, feeAssumption, presets, note]
+                required: [basis, waitlistEnabled, available, costPerPacketCents, feeAssumption, presets, note]
                 properties:
+                  waitlistEnabled: { type: boolean, description: Whether new mailed requests join the waitlist }
                   basis: { type: string, enum: [estimate] }
                   available: { type: boolean }
                   costPerPacketCents: { type: integer, nullable: true }

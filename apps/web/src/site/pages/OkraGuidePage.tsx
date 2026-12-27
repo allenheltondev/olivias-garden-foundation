@@ -1,3 +1,4 @@
+import { useWaitlist, waitlistNotice } from '../../okra/waitlist';
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { AuthSession } from '../../auth/session';
@@ -243,6 +244,7 @@ export function OkraGuidePage({
 }) {
   const { slug } = useParams();
   const summary = findOkraGuide(slug);
+  const showWaitlist = useWaitlist() && slug === 'free-okra-seeds';
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [seedModalOpen, setSeedModalOpen] = useState(false);
@@ -370,6 +372,12 @@ export function OkraGuidePage({
           <section id="faq" className="okra-guide__section" aria-labelledby="faq-heading">
             <h2 id="faq-heading" className="okra-guide__heading">Common questions</h2>
             <div className="faq-section__items">
+              {showWaitlist && (
+                <article className="faq-item">
+                  <h3 className="faq-item__question">When will my seeds ship?</h3>
+                  <p className="faq-item__answer">{waitlistNotice} We don’t have a shipping date for waitlisted requests yet.</p>
+                </article>
+              )}
               {guide.faq.map((item) => (
                 <article key={item.question} className="faq-item">
                   <h3 className="faq-item__question">{item.question}</h3>
@@ -409,7 +417,7 @@ export function OkraGuidePage({
       <PageHero
         title={summary.title}
         titleClassName="okra-guide__title"
-        body={summary.summary}
+        body={showWaitlist ? `${summary.summary} ${waitlistNotice}` : summary.summary}
         actions={seedInHero ? (
           <button type="button" className="ok-btn ok-btn--primary ok-btn--lg" onClick={openSeedRequest}>
             Request free seeds
