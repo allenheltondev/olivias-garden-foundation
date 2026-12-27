@@ -147,12 +147,14 @@ describe('POST /requests with the waitlist (#455)', () => {
     expect(mockCreateSeedRequest.mock.calls[0][3]).toMatchObject({ waitlistSettingsVersion: 4 });
   });
 
-  it('never waitlists in-person requests, which cost nothing to mail', async () => {
+  it('rejects pickup while the mail waitlist is on', async () => {
     mockGetCurrentSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, version: 4, waitlistEnabled: true });
     const payload = { name: 'Pat', email: 'pat@example.com', fulfillmentMethod: 'in_person' };
     const res = await handler(makeRestApiEvent('/requests', 'POST', JSON.stringify(payload), { 'Idempotency-Key': 'k-wl-2' }));
-    expect(res.statusCode).toBe(201);
-    expect(JSON.parse(res.body).requestStatus).toBe('open');
+    expect(res.statusCode).toBe(422);
+    expect(JSON.parse(res.body).message).toContain('Local pickup is unavailable');
+    expect(mockEnforceRateLimit).not.toHaveBeenCalled();
+    expect(mockCreateSeedRequest).not.toHaveBeenCalled();
   });
 
   it('does not waitlist because a budget is set or exceeded: only the switch does', async () => {
@@ -374,7 +376,7 @@ describe('POST /requests', () => {
     expect(mockCreateSeedRequest).toHaveBeenCalledOnce();
   });
 
-  it('accepts an in-person request without a shipping address', async () => {
+  it('rejects pickup with visit details even when the mail waitlist is off', async () => {
     const payload = {
       name: 'Visiting Friend',
       email: 'friend@example.com',
@@ -388,8 +390,10 @@ describe('POST /requests', () => {
       })
     );
 
-    expect(res.statusCode).toBe(201);
-    expect(mockCreateSeedRequest).toHaveBeenCalledOnce();
+    expect(res.statusCode).toBe(422);
+    expect(JSON.parse(res.body).message).toContain('Local pickup is unavailable');
+    expect(mockEnforceRateLimit).not.toHaveBeenCalled();
+    expect(mockCreateSeedRequest).not.toHaveBeenCalled();
   });
 
   it('passes the authenticated contributor when a valid bearer token is provided', async () => {

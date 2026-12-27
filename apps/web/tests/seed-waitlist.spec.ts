@@ -49,18 +49,20 @@ for (const enabled of [true, false]) {
     await expect(dialog.getByPlaceholder('ON', { exact: true })).toBeVisible();
     await expect(dialog.getByPlaceholder('K1A 0B1')).toBeVisible();
     await expect(dialog.locator(':required').nth(4)).toHaveValue('CA');
-    await dialog.getByRole('radio', { name: 'In-person exchange' }).click();
-    await expect(dialog.getByRole('button', { name: 'Send my request' })).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveCount(0);
+    await expect(dialog.getByText(/Local pickup is unavailable/)).toBeVisible();
     await expect(dialog.locator('textarea')).toHaveCount(1);
-    await expect(dialog.getByText(/2027 waitlist/)).toHaveCount(0);
-    await dialog.getByRole('radio', { name: /Mail to me/ }).click();
     for (const [label, value] of Object.entries({
       Name: 'Test Grower', Email: 'grower@example.com', 'Street address': '1 Main St',
       City: 'Ottawa', Province: 'ON', 'Postal code': '12345',
     })) await dialog.getByLabel(label, { exact: true }).fill(value);
     await expect(submit).toBeDisabled();
     await dialog.getByLabel('Postal code').fill('K1A 0B1');
+    const request = page.waitForRequest('**/requests');
     await submit.click();
+    const payload = (await request).postDataJSON();
+    expect(payload.fulfillmentMethod).toBe('mail');
+    expect(payload).not.toHaveProperty('visitDetails');
     await expect(dialog.getByRole('status')).toContainText(enabled ? '2027 waitlist' : 'Your request is open');
     await expectNoHorizontalOverflow(page);
   });

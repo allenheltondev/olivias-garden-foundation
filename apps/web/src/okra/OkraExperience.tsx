@@ -95,7 +95,7 @@ export function OkraExperience({
           </h1>
           <p className="ok-hero__lede">
             Okra was Olivia&apos;s favorite thing to grow. We&apos;ve kept her plants going — and share free seeds
-            by mail in the US and Canada only, or by pickup near McKinney, Texas.
+            by mail in the US and Canada only. Local pickup is unavailable.
           </p>
           <p className="ok-hero__lede">
             Grow them, take a photo, and add your garden to the map. Every pin is a piece of her
@@ -155,8 +155,7 @@ export function OkraExperience({
             <div className="ok-how__step-num" aria-hidden="true">01</div>
             <h3 className="ok-how__card-title">Request seeds</h3>
             <p className="ok-how__card-body">
-              Choose US or Canadian mail, or pickup near McKinney, Texas. Either way, your seeds are
-              free.
+              Request a free packet by mail within the US or Canada.
             </p>
           </li>
           <li className="ok-how__card">
@@ -319,7 +318,7 @@ export function OkraExperience({
           Ready to grow some okra?
         </h2>
         <p className="ok-final__body">
-          Free by mail in the US and Canada or for pickup near McKinney, Texas. No account needed.
+          Free by mail in the US and Canada only. No account needed.
         </p>
         <div className="ok-final__actions">
           <button type="button" className="ok-btn ok-btn--primary ok-btn--lg" onClick={requestSeeds}>
