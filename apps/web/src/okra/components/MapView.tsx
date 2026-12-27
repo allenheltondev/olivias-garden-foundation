@@ -5,7 +5,7 @@ import { type StatsData } from './StatsBar';
 import { PinLayer, type PinData } from './PinLayer';
 import { PinPopup } from './PinPopup';
 import { BottomSheet } from './BottomSheet';
-import { PARTNER_TYPES, fetchPartnerPins, type PublicPartnerPin, type PublicPartnerType } from '../../site/partners';
+import { fetchPartnerPins, type PublicPartnerPin } from '../../site/partners';
 import { PartnerBadge } from './PartnerBadge';
 import { okraMapUrl } from '../api';
 import './MapView.css';
@@ -116,12 +116,6 @@ export function MapView({
     () => (pins === null ? null : [...pins, ...seedPins, ...partnerPins]),
     [pins, seedPins, partnerPins],
   );
-
-  // In the order the types are listed, so the key does not reshuffle.
-  const partnerTypes = useMemo(() => {
-    const present = new Set(partnerPins.map((pin) => pin.partner?.type));
-    return (Object.keys(PARTNER_TYPES) as PublicPartnerType[]).filter((type) => present.has(type));
-  }, [partnerPins]);
 
   const mapRef = useRef<L.Map | null>(null);
   const isMobile = useIsMobile();
@@ -235,7 +229,7 @@ export function MapView({
   const showEmpty = !pinsLoading && !pinError && allPins !== null && allPins.length === 0;
   const showLoading = pinsLoading && !pinError;
   const showPins = !pinsLoading && !pinError && allPins !== null && allPins.length > 0;
-  const showLegend = showPins && (seedPins.length > 0 || partnerTypes.length > 0);
+  const showLegend = showPins && (seedPins.length > 0 || partnerPins.length > 0);
 
   return (
     <div className="map-view">
@@ -262,12 +256,12 @@ export function MapView({
                 Seeds sent
               </li>
             ) : null}
-            {partnerTypes.map((type) => (
-              <li key={type}>
-                <PartnerBadge type={type} className="map-view__legend-badge" />
-                {PARTNER_TYPES[type].plural}
+            {partnerPins.length > 0 ? (
+              <li>
+                <PartnerBadge className="map-view__legend-badge" />
+                Partners
               </li>
-            ))}
+            ) : null}
           </ul>
         ) : null}
 

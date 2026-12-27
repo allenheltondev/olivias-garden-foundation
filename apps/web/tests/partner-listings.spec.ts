@@ -43,18 +43,18 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 900 }], ['mob
   test.describe(`okra map partner pins (${size})`, () => {
     test.use({ viewport });
 
-    test('shows an icon for each type, a key, and only the approved details', async ({ page }) => {
+    test('shows one partner icon, and the type and approved details once opened', async ({ page }) => {
       await apiOnly(page, /\/okra(\?.*)?$/, { total_count: 0, data: [] });
       await apiOnly(page, /\/okra\/seed-shipments(\?.*)?$/, { total_count: 0, data: [] });
       await apiOnly(page, /\/partners\/map$/, { items: [{ ...partner, lat: 32.1, lng: -96.5 }, { ...sanctuary, lat: 38, lng: -80 }] });
       await gotoAndWait(page, '/okra');
 
       const key = page.getByRole('list', { name: 'Map key' });
-      await expect(key.getByRole('listitem')).toHaveText(['Okra gardens', 'Food pantries', 'Animal sanctuaries']);
+      await expect(key.getByRole('listitem')).toHaveText(['Okra gardens', 'Partners']);
       const pantry = page.getByRole('button', { name: 'Example Pantry, food pantry' });
       const animals = page.getByRole('button', { name: 'Example Sanctuary, animal sanctuary' });
       await expect(pantry).toBeVisible();
-      expect(await pantry.innerHTML()).not.toEqual(await animals.innerHTML());
+      expect(await pantry.innerHTML()).toEqual(await animals.innerHTML());
 
       await pantry.press('Enter');
       const dialog = page.getByRole('dialog', { name: 'Example Pantry' });

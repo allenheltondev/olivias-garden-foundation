@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet.markercluster';
-import { PARTNER_TYPES, type PublicPartner, type PublicPartnerType } from '../../site/partners';
+import { PARTNER_TYPES, type PublicPartner } from '../../site/partners';
 import { partnerPinSvg } from './partnerIcons';
 import './PinLayer.css';
 
@@ -79,23 +79,13 @@ const activeSeedIcon = L.divIcon({
   popupAnchor: [0, -44],
 });
 
-const partnerIcons = new Map<string, L.DivIcon>();
-
-function partnerIcon(type: PublicPartnerType, active: boolean): L.DivIcon {
-  const key = `${type}:${active}`;
-  let icon = partnerIcons.get(key);
-  if (!icon) {
-    icon = L.divIcon({
-      html: partnerPinSvg(type, active),
-      className: `pin-icon pin-icon--partner pin-icon--${type}${active ? ' pin-icon--active' : ''}`,
-      iconSize: [32, 40],
-      iconAnchor: [16, 40],
-      popupAnchor: [0, -40],
-    });
-    partnerIcons.set(key, icon);
-  }
-  return icon;
-}
+const [partnerIcon, activePartnerIcon] = [false, true].map((active) => L.divIcon({
+  html: partnerPinSvg(active),
+  className: `pin-icon pin-icon--partner${active ? ' pin-icon--active' : ''}`,
+  iconSize: [32, 40],
+  iconAnchor: [16, 40],
+  popupAnchor: [0, -40],
+}));
 
 /** Names the pin for its tooltip and for screen readers. */
 function pinTitle(pin: PinData): string {
@@ -104,7 +94,7 @@ function pinTitle(pin: PinData): string {
 }
 
 function iconFor(pin: PinData, active: boolean): L.DivIcon {
-  if (pin.partner) return partnerIcon(pin.partner.type, active);
+  if (pin.partner) return active ? activePartnerIcon : partnerIcon;
   if (isSeedPin(pin)) return active ? activeSeedIcon : seedIcon;
   return active ? activeIcon : defaultIcon;
 }
