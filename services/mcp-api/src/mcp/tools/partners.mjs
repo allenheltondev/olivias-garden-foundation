@@ -4,7 +4,6 @@
  * and audits; these shape the arguments and find a city for a map pin.
  */
 
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { READ, WRITE, ToolError, defined, guarded, uuid } from '../shared.mjs';
 
@@ -92,8 +91,8 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
       type: type.optional().describe('Primary type or tag.'),
       status: z.enum(STATUSES).optional(),
       source: z.enum(SOURCES).optional(),
-      follow_up: z.enum(['overdue', 'due', 'week', 'scheduled', 'none']).optional()
-        .describe('overdue: before today. due: today or earlier. week: within 7 days or earlier. scheduled: has a date. none: has no date.'),
+      follow_up: z.enum(['overdue', 'due', 'this_week', 'week', 'scheduled', 'none']).optional()
+        .describe('overdue: before today. due: today or earlier. this_week: today through 7 days from now, as the report counts it. week: within 7 days or earlier, so overdue too. scheduled: has a date. none: has no date.'),
       search: z.string().max(200).optional().describe('Name, contact, email, website or city.'),
       sort: z.enum(['follow_up', 'name', 'updated']).default('follow_up'),
       ...paging
@@ -109,7 +108,7 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
     { partner_id }, READ, ({ partner_id: id }) => request(`/${id}`));
 
   tool('get_partner_report', 'Partner report',
-    'Counts by status and type, packs sent, signs posted, listings verified both ways, satellite growers and follow-ups overdue or due this week.',
+    'Counts by status and type (a partner counts under its primary type and each tag), packs sent, signs posted, listings verified both ways, satellite growers and follow-ups overdue or due this week.',
     {}, READ, () => request('/report'));
 
   tool('create_partner', 'Add a partner',
@@ -117,7 +116,7 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
     'check it with get_partner, then either update that one or repeat with allow_duplicate. ' +
     'Donors who only give money belong in the donation records, not here.',
     {
-      id: z.guid().optional().describe('Optional fresh UUID. Reuse it when retrying the same create so it is saved only once.'),
+      id: z.guid().describe('Fresh UUID per partner. Reuse it only to retry the same create, so it is saved once.'),
       ...recordShape,
       status: z.enum(STATUSES).default('prospect'),
       follow_up_on: optionalDay('Next follow-up'),
@@ -143,7 +142,7 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
     'Record an email, call or visit, optionally with the next follow-up date. Does not send anything or change the status.',
     {
       partner_id,
-      id: z.guid().optional().describe('Optional fresh UUID. Reuse it to retry this entry, or to correct it.'),
+      id: z.guid().describe('Fresh UUID per entry. Reuse it only to retry this entry, or to correct it.'),
       occurred_on: day('When it happened'),
       channel: z.enum(['email', 'call', 'in_person']),
       direction: z.enum(['inbound', 'outbound']).describe('inbound: they contacted us.'),
@@ -154,7 +153,7 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
     }, RETRY_WRITE,
     ({ partner_id: partner, id, occurred_on: occurredOn, channel, direction, summary, next_step: nextStep,
       follow_up_on: followUpOn, follow_up_owner: followUpOwner }) =>
-      put(`/${partner}/outreach/${id ?? randomUUID()}`,
+      put(`/${partner}/outreach/${id}`,
         defined({ occurredOn, channel, direction, summary, nextStep, followUpOn, followUpOwner })));
 
   tool('set_partner_followup', 'Set a partner follow-up', 'Set the next follow-up date and who does it, or clear it with null.',
@@ -166,7 +165,7 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
     'Record seeds sent to a partner. Does not change the status: use set_partner_status with pack_sent too.',
     {
       partner_id,
-      id: z.guid().optional().describe('Optional fresh UUID. Reuse it to retry, or to correct this pack (send every field again).'),
+      id: z.guid().describe('Fresh UUID per pack. Reuse it only to retry, or to correct this pack (send every field again).'),
       sent_on: day('When it was sent'),
       contents: z.array(z.strictObject({
         crop: z.string().trim().min(1).max(100),
@@ -180,7 +179,7 @@ export function registerPartnerTools(r, { backends, logger, locateSeedPin }) {
       tracking: words(100, 'Tracking number.')
     }, RETRY_WRITE,
     ({ partner_id: partner, id, sent_on: sentOn, extra_packets: extraPackets, ...rest }) =>
-      put(`/${partner}/packs/${id ?? randomUUID()}`, defined({ ...rest, sentOn, extraPackets })));
+      put(`/${partner}/packs/${id}`, defined({ ...rest, sentOn, extraPackets })));
 
   tool('record_partner_sign', 'Record a partner\'s sign', 'Set when a garden sign was offered, sent or confirmed posted. Changes only the given fields.',
     {

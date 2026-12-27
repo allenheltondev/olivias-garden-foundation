@@ -321,8 +321,13 @@ marks the city, rounded to about a kilometer, unless the partner approved their
 exact location. Public pages are cached for five minutes, so a change can take
 that long to show.
 
-**Retries.** Creating a partner and logging outreach or a pack take a UUID from
-the caller: retry with the same one and nothing is saved twice.
+**Retries.** Creating a partner and logging outreach or a pack need a fresh UUID
+from the caller. Retry with the same one and nothing is saved twice.
+
+**Counts.** In the report, a partner counts under its primary type and each tag,
+as the `type` filter matches, so the types can add up to more than the total.
+`follow_up: this_week` lists what the report counts as due this week; `week` adds
+what is overdue.
 
 The admin app's **Partners** page uses the same endpoints, under
 `/admin/partners`: `GET` and `POST` there, `GET /report`, `GET /export` (CSV),

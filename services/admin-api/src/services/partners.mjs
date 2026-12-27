@@ -333,6 +333,8 @@ function whereFor(filters, today) {
   if (filters.source) clauses.push(`p.source=${bind(filters.source)}`);
   if (filters.followUp === 'overdue') clauses.push(`p.follow_up_on < ${bind(today)}`);
   if (filters.followUp === 'due') clauses.push(`p.follow_up_on <= ${bind(today)}`);
+  // The same bounds as the report's followUpsDueThisWeek, which links here.
+  if (filters.followUp === 'this_week') clauses.push(`p.follow_up_on between ${bind(today)} and ${bind(addDays(today, 7))}`);
   if (filters.followUp === 'week') clauses.push(`p.follow_up_on <= ${bind(addDays(today, 7))}`);
   if (filters.followUp === 'scheduled') clauses.push('p.follow_up_on is not null');
   if (filters.followUp === 'none') clauses.push('p.follow_up_on is null');
@@ -385,7 +387,9 @@ export async function getPartnerReport(event, run = query, now = new Date()) {
     ...packs,
     ...satellite,
     byStatus: await tally('select status as key, count(*)::int as count from partners group by 1', STATUSES),
-    byType: await tally('select primary_type as key, count(*)::int as count from partners group by 1', PARTNER_TYPES),
+    // Primary type or tag, as the list's type filter matches, so these can add up to more than the total.
+    byType: await tally(`select key, count(distinct id)::int as count
+      from partners, unnest(array_append(tags, primary_type)) as key group by 1`, PARTNER_TYPES),
     commitmentsByStatus: await tally('select status as key, count(*)::int as count from partner_satellite_commitments group by 1',
       ['asked', 'agreed', 'declined', 'active', 'completed'])
   };

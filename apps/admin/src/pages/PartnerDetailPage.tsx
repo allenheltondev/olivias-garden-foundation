@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Card, FormFeedback, PageHeading } from '@olivias/ui';
 import { ApiError } from '../api';
@@ -298,15 +298,20 @@ function PublicProfileForm({ partner, token, today, save }: PanelProps) {
   </>;
 }
 
+/** Keyed by partner, so a save still running for one can never show up on another. */
 export function PartnerDetailPage({ session }: { session: AdminSession }) {
-  const token = session.accessToken;
   const { id = '' } = useParams();
+  return <PartnerDetail key={id} id={id} token={session.accessToken} />;
+}
+
+function PartnerDetail({ id, token }: { id: string; token: string }) {
   const [partner, setPartner] = useState<Partner>();
   const [loadError, setLoadError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [saved, setSaved] = useState('');
   const [duplicates, setDuplicates] = useState<PartnerResult['duplicates']>([]);
   const today = accountingRange(1).last;
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let active = true;
@@ -326,7 +331,11 @@ export function PartnerDetailPage({ session }: { session: AdminSession }) {
 
   const save: Save = async (part, work) => {
     setSaved('');
-    const result = await work();
+    // Every save returns the whole partner, so run them one at a time: an
+    // older answer can then never replace a newer one.
+    const running = lastSave.current.then(work);
+    lastSave.current = running.catch(() => {});
+    const result = await running;
     setPartner(result.partner);
     if (result.duplicates) setDuplicates(result.duplicates);
     setSaved(part);

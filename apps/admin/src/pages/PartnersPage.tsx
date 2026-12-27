@@ -37,7 +37,7 @@ const CREATE_FIELDS: Field[] = [
 function Attention({ report }: { report: PartnerReport }) {
   const items: Array<[string, number, string]> = [
     ['Overdue', report.followUpsOverdue, 'overdue'],
-    ['Due this week', report.followUpsDueThisWeek, 'week'],
+    ['Due this week', report.followUpsDueThisWeek, 'this_week'],
   ];
   return <nav aria-label="Follow-ups" className="admin-partners__attention">
     {items.map(([label, count, filter]) => <Link key={filter} to={`/partners?followUp=${filter}`}
@@ -68,7 +68,7 @@ function Report({ report }: { report: PartnerReport }) {
         {totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
       <div className="admin-partners__counts"><h2>By status</h2>{counts('status', PARTNER_STATUSES, report.byStatus)}</div>
-      <div className="admin-partners__counts"><h2>By type</h2>{counts('type', PARTNER_TYPES, report.byType)}</div>
+      <div className="admin-partners__counts"><h2>By type <span className="admin-partners__note">(a partner counts under each of its types)</span></h2>{counts('type', PARTNER_TYPES, report.byType)}</div>
     </div>
   </details>;
 }
@@ -79,6 +79,11 @@ function NewPartner({ token, onCancel }: { token: string; onCancel: () => void }
   const [id] = useState(() => crypto.randomUUID());
   const [duplicate, setDuplicate] = useState('');
   const allowDuplicate = useRef(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   return <Card>
     <PartnerForm focus label="Add a partner" fields={CREATE_FIELDS} values={{ status: 'prospect' }} submit="Add partner" onCancel={onCancel}
@@ -88,7 +93,8 @@ function NewPartner({ token, onCancel }: { token: string; onCancel: () => void }
         setDuplicate('');
         try {
           const { partner } = await createPartner(token, body);
-          navigate(`/partners/${partner.id}`);
+          // Not if they have already gone somewhere else.
+          if (open.current) navigate(`/partners/${partner.id}`);
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 409 && err.message.startsWith('Possible duplicate'))) throw err;
           setDuplicate(err.message.split(' Nothing was saved')[0].replace(/, id [0-9a-f-]{36}/g, ''));

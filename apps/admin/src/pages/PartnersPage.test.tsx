@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import type { AdminSession } from '../auth/session';
@@ -43,10 +43,16 @@ const report = {
   followUpsDueThisWeek: 5, byStatus: { contacted: 1 }, byType: { community_garden: 1 },
 } as PartnersApi.PartnerReport;
 
-const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><Routes>
+const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><Navigator /><Routes>
   <Route path="/partners" element={<PartnersPage session={session} />} />
   <Route path="/partners/:id" element={<PartnerDetailPage session={session} />} />
 </Routes></MemoryRouter>);
+/** Browser history and links outside the page, without waiting for it. */
+let go: ReturnType<typeof useNavigate>;
+function Navigator() {
+  go = useNavigate();
+  return null;
+}
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const lastQuery = () => vi.mocked(listPartners).mock.lastCall![1].toString();
 
@@ -60,6 +66,19 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe('PartnersPage', () => {
+  it('does not pull someone back when a slow add finishes after they left', async () => {
+    let finish!: (value: PartnersApi.PartnerResult) => void;
+    vi.mocked(createPartner).mockReturnValue(new Promise((done) => { finish = done; }));
+    open('/partners');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Add a partner' }));
+    await waitFor(() => expect(createPartner).toHaveBeenCalled());
+    act(() => { void go('/partners/p2'); });
+    await screen.findByRole('heading', { name: 'Example Test Garden' });
+    await act(async () => finish({ partner }));
+    expect(getPartner).not.toHaveBeenCalledWith('token', 'p1');
+  });
+
   it('highlights only overdue follow-ups and shows the report', async () => {
     open('/partners');
     const row = (await screen.findByText('Example Test Garden')).closest('li')!;
@@ -69,6 +88,7 @@ describe('PartnersPage', () => {
     expect(screen.getByText('Later Test School').closest('li')!.className).not.toContain('is-overdue');
     const followUps = await screen.findByRole('navigation', { name: 'Follow-ups' });
     expect(followUps.textContent).toBe('1 Overdue5 Due this week');
+    expect(within(followUps).getByRole('link', { name: '5 Due this week' }).getAttribute('href')).toBe('/partners?followUp=this_week');
     fireEvent.click(screen.getByText('Report'));
     const totals = screen.getByRole('region', { name: 'Partner report' });
     expect(totals.textContent).toContain('Packs sent4');
@@ -137,6 +157,13 @@ describe('PartnersPage', () => {
     expect(second).toEqual({ ...first, contactName: 'Second Person', allowDuplicate: true });
   });
 });
+
+/** A promise to settle by hand. */
+function later<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 describe('PartnerDetailPage', () => {
   const form = (name: string) => screen.findByRole('form', { name });
@@ -244,6 +271,46 @@ describe('PartnerDetailPage', () => {
     open('/partners/p1');
     await screen.findByText(/never shown as partners/);
     expect(screen.queryByRole('form', { name: 'Public profile' })).toBeNull();
+  });
+
+  it('never shows a slow save for one partner on another', async () => {
+    const slow = later<PartnersApi.PartnerResult>();
+    vi.mocked(setPartnerStatus).mockReturnValue(slow.promise);
+    vi.mocked(getPartner).mockImplementation(async (_token, id) => ({ partner: { ...partner, id, orgName: id === 'p1' ? 'Partner A' : 'Partner B' } }));
+    open('/partners/p1');
+    fireEvent.submit(await openForm('Change status'));
+    await waitFor(() => expect(setPartnerStatus).toHaveBeenCalled());
+    act(() => { void go('/partners/p2'); });
+    await screen.findByRole('heading', { name: 'Partner B' });
+    await act(async () => slow.resolve({ partner: { ...partner, orgName: 'Partner A' } }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Partner B');
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('runs saves in order, so an older answer cannot replace a newer one', async () => {
+    const slow = later<PartnersApi.PartnerResult>();
+    vi.mocked(setPartnerStatus).mockReturnValue(slow.promise);
+    const replied = { ...partner, status: 'replied' as const };
+    vi.mocked(updatePartner).mockResolvedValue({ partner: { ...replied, contactName: 'New Person' } });
+    open('/partners/p1');
+    fireEvent.submit(await openForm('Change status'));
+    const details = await form('Details');
+    fireEvent.change(within(details).getByLabelText('Contact name'), { target: { value: 'New Person' } });
+    fireEvent.submit(details);
+    await act(async () => {});
+    expect(updatePartner).not.toHaveBeenCalled();
+    await act(async () => slow.resolve({ partner: replied }));
+    await screen.findByText('New Person');
+    expect(updatePartner).toHaveBeenCalledTimes(1);
+  });
+
+  it('still saves after an earlier save fails', async () => {
+    vi.mocked(setPartnerStatus).mockRejectedValue(new Error('Timed out'));
+    open('/partners/p1');
+    fireEvent.submit(await openForm('Change status'));
+    await screen.findByText('Timed out');
+    fireEvent.submit(await form('Garden sign'));
+    await screen.findByText('Saved');
   });
 
   it('says when a partner does not exist', async () => {

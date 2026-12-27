@@ -25,7 +25,8 @@ export const PARTNER_SOURCES = { inbound: 'Inbound', outbound: 'Outbound', refer
 export const FOLLOW_UPS = {
   overdue: 'Overdue',
   due: 'Due today or overdue',
-  week: 'Due within 7 days',
+  this_week: 'Due this week',
+  week: 'Overdue or due this week',
   scheduled: 'Has a date',
   none: 'No date',
 } as const;

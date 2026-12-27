@@ -6,7 +6,7 @@ export const PARTNER_TYPES = ['satellite_grower', 'community_garden', 'school', 
 export const STATUSES = ['prospect', 'contacted', 'replied', 'pack_sent', 'listed', 'active_satellite',
   'declined', 'paused', 'inactive'];
 export const SOURCES = ['inbound', 'outbound', 'referral'];
-export const FOLLOW_UP_FILTERS = ['overdue', 'due', 'week', 'scheduled', 'none'];
+export const FOLLOW_UP_FILTERS = ['overdue', 'due', 'this_week', 'week', 'scheduled', 'none'];
 export const SORTS = ['follow_up', 'name', 'updated'];
 const OUTREACH_CHANNELS = ['email', 'call', 'in_person'];
 const SEED_SOURCES = ['harvested', 'donated'];

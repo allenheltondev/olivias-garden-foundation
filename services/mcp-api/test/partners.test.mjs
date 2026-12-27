@@ -29,7 +29,7 @@ const WRITES = {
     'POST', '',
     { id: CHILD, orgName: 'Example Garden', primaryType: 'community_garden', source: 'referral', contactEmail: 'pat@garden.example',
       mailingAddress: { city: 'Sampleton', region: 'TX', postalCode: '75001' }, status: 'prospect', allowDuplicate: false },
-    { org_name: 'X', primary_type: 'bakery', source: 'inbound' }],
+    { id: CHILD, org_name: 'X', primary_type: 'bakery', source: 'inbound' }],
   update_partner: [{ partner_id: ID, notes: null, website_url: 'https://garden.example' }, 'PUT', `/${ID}`,
     { notes: null, websiteUrl: 'https://garden.example' }, { partner_id: ID, contact_email: 'nope' }],
   set_partner_status: [{ partner_id: ID, status: 'replied', note: 'Wrote back' }, 'POST', `/${ID}/status`,
@@ -38,14 +38,14 @@ const WRITES = {
     { partner_id: ID, id: CHILD, occurred_on: '2026-06-01', channel: 'email', direction: 'outbound', summary: 'Hello', follow_up_on: '2026-07-01' },
     'PUT', `/${ID}/outreach/${CHILD}`,
     { occurredOn: '2026-06-01', channel: 'email', direction: 'outbound', summary: 'Hello', followUpOn: '2026-07-01' },
-    { partner_id: ID, occurred_on: 'June 1', channel: 'email', direction: 'outbound', summary: 'Hello' }],
+    { partner_id: ID, id: CHILD, occurred_on: 'June 1', channel: 'email', direction: 'outbound', summary: 'Hello' }],
   set_partner_followup: [{ partner_id: ID, follow_up_on: '2026-07-01', follow_up_owner: 'Sam' }, 'PUT', `/${ID}/follow-up`,
     { followUpOn: '2026-07-01', followUpOwner: 'Sam' }, { partner_id: ID }],
   record_partner_pack: [
     { partner_id: ID, id: CHILD, sent_on: '2026-06-01', contents: [{ crop: 'Okra', quantity: 5, source: 'harvested' }], cards: ['Planting card'] },
     'PUT', `/${ID}/packs/${CHILD}`,
     { sentOn: '2026-06-01', contents: [{ crop: 'Okra', quantity: 5, source: 'harvested' }], cards: ['Planting card'] },
-    { partner_id: ID, sent_on: '2026-06-01', contents: [] }],
+    { partner_id: ID, id: CHILD, sent_on: '2026-06-01', contents: [] }],
   record_partner_sign: [{ partner_id: ID, posted_on: '2026-06-01' }, 'PUT', `/${ID}/sign`, { postedOn: '2026-06-01' },
     { partner_id: ID, photo_url: 'nope' }],
   record_partner_listing: [{ partner_id: ID, their_url: 'https://garden.example/friends', their_verified_on: '2026-06-01' }, 'PUT', `/${ID}/listing`,
@@ -137,12 +137,25 @@ describe('partner tools', () => {
     });
   }
 
-  it('makes an id for an outreach entry or pack that has none', async () => {
-    const { id, ...args } = WRITES.log_partner_outreach[0];
-    await call(await mint('partners:write'), 'log_partner_outreach', args);
-    assert.match(calls[0].event.path, /\/outreach\/[0-9a-f-]{36}$/);
-    assert.ok(!calls[0].event.path.endsWith(id));
-  });
+  for (const name of ['create_partner', 'log_partner_outreach', 'record_partner_pack']) {
+    it(`${name} is safe to repeat: nothing is saved without an id, and a retry reuses it`, async () => {
+      const writer = await mint('partners:write');
+      const { tools } = (await rpc(writer, 'tools/list')).result;
+      assert.equal(tools.find((tool) => tool.name === name).annotations.idempotentHint, true);
+
+      const { id, ...args } = WRITES[name][0];
+      const repeated = name === 'create_partner' ? { ...args, allow_duplicate: true } : args;
+      assert.ok(refused(await call(writer, name, repeated)));
+      assert.ok(refused(await call(writer, name, repeated)));
+      assert.equal(calls.length, 0);
+
+      await call(writer, name, { ...repeated, id });
+      await call(writer, name, { ...repeated, id });
+      const [first, second] = calls.map(({ event }) => [event.httpMethod, event.path, event.body]);
+      assert.deepEqual(second, first);
+      assert.ok(first.join(' ').includes(id));
+    });
+  }
 
   it('passes on a duplicate warning', async () => {
     answer = { statusCode: 409, body: JSON.stringify({ error: `Possible duplicate of Example Garden (same name, id ${ID}).` }) };

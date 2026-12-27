@@ -93,6 +93,13 @@ async function check(db) {
   assert.deepEqual(await names({ source: 'outbound', sort: 'name' }), ['Example Garden', 'Sample Seed_Co']);
   assert.deepEqual(await names({ followUp: 'overdue' }), ['Example Garden']);
   assert.deepEqual(await names({ followUp: 'week' }), ['Example Garden', 'Sample Seed_Co']);
+  assert.deepEqual(await names({ followUp: 'this_week' }), ['Sample Seed_Co']);
+  // Each report count opens a list of exactly that many.
+  const counts = await ok('GET', '/report');
+  assert.equal((await names({ followUp: 'this_week' })).length, counts.followUpsDueThisWeek);
+  assert.equal((await names({ followUp: 'overdue' })).length, counts.followUpsOverdue);
+  for (const [type, count] of Object.entries(counts.byType)) assert.equal((await names({ type })).length, count, type);
+  for (const [status, count] of Object.entries(counts.byStatus)) assert.equal((await names({ status })).length, count, status);
   assert.deepEqual(await names({ search: 'sampleton' }), ['Example Garden']);
   assert.deepEqual(await names({ search: 'd_c' }), ['Sample Seed_Co']);
   const page = await ok('GET', '', undefined, { query: { limit: '1', offset: '1' } });
