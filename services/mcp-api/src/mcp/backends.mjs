@@ -133,7 +133,7 @@ export class LambdaBackends {
     return Boolean(this.functions[service]);
   }
 
-  async request(service, { method = 'GET', path, query, body, idempotencyKey } = {}) {
+  async request(service, { method = 'GET', path, query, body, idempotencyKey, abortSignal } = {}) {
     const functionName = this.functions[service];
     const meta = SERVICES[service];
     if (!functionName) throw new ToolError(`The ${meta.label} is not connected in this environment.`);
@@ -151,7 +151,7 @@ export class LambdaBackends {
       FunctionName: functionName,
       InvocationType: 'RequestResponse',
       Payload: Buffer.from(JSON.stringify(event))
-    }));
+    }), { abortSignal });
     const raw = out.Payload ? Buffer.from(out.Payload).toString('utf8') : '';
     let result = null;
     try {

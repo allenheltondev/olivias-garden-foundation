@@ -157,9 +157,8 @@ export function SiteAnnouncement({
   const key = dismissalKey(announcement);
   if (dismissed === key) return null;
 
-  const linkUrl = announcement.linkUrl || '/okra/free-okra-seeds';
-  const linkLabel = announcement.linkLabel || 'Free okra seeds';
-  const link = resolveAnnouncementLink(linkUrl, window.location.origin);
+  const { linkUrl, linkLabel } = announcement;
+  const link = linkUrl && linkLabel?.trim() ? resolveAnnouncementLink(linkUrl, window.location.origin) : null;
 
   const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!link?.internal) return;

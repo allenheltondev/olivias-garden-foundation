@@ -366,6 +366,26 @@ describe('the endpoint', () => {
     assert.equal(settings.version, 6);
   });
 
+  it('returns the confirmed waitlist change if the subsequent count lookup fails', async () => {
+    responder = (_service, event) => {
+      if (event.path === '/requests/waitlist') return { statusCode: 504, body: '{"message":"Timed out"}' };
+      const updated = event.httpMethod === 'PUT';
+      return { statusCode: 200, body: JSON.stringify({
+        changed: updated, settings: { version: updated ? 5 : 4, waitlistEnabled: updated }
+      }) };
+    };
+    const result = await call(await mint(['queues:write']), 'set_seed_waitlist_enabled', { enabled: true });
+    assert.ok(!result.isError);
+    assert.deepEqual(result.structuredContent, {
+      previousWaitlistEnabled: false, waitlistEnabled: true, changed: true, total: null
+    });
+    assert.deepEqual(fake.calls.map(({ event }) => [event.httpMethod, event.path]), [
+      ['GET', '/settings/seed-fulfillment'],
+      ['PUT', '/settings/seed-fulfillment'],
+      ['GET', '/requests/waitlist']
+    ]);
+  });
+
   it('releases the next N waitlisted seed requests by naming the last one, so a retry is a no-op', async () => {
     const ids = ['0a0b0c0d-0000-4000-8000-000000000001', '0a0b0c0d-0000-4000-8000-000000000002', '0a0b0c0d-0000-4000-8000-000000000003'];
     responder = (_service, event) => event.httpMethod === 'GET'
