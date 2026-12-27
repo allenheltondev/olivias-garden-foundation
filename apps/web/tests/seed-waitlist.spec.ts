@@ -34,10 +34,13 @@ for (const enabled of [true, false]) {
     const submit = dialog.getByRole('button', { name: enabled ? 'Join the 2027 waitlist' : 'Send my request' });
     if (enabled) {
       await expect(dialog.getByRole('note')).toBeInViewport();
+      await expect(dialog.getByRole('note')).toContainText('We’ve run out of seeds for new requests');
+      await expect(dialog.getByRole('note')).toContainText('grow more okra and save seeds for next year');
       await expect(dialog.getByRole('note')).toContainText('January batch');
       await expect(dialog.getByRole('status')).toContainText('2027 waitlist');
     } else {
       await expect(dialog).not.toContainText('waitlist');
+      await expect(dialog).not.toContainText('run out of seeds');
     }
     await expect(submit).toBeDisabled();
     await expect(dialog.locator(':required')).toHaveCount(7);
@@ -63,6 +66,7 @@ for (const enabled of [true, false]) {
     const payload = (await request).postDataJSON();
     expect(payload.fulfillmentMethod).toBe('mail');
     expect(payload).not.toHaveProperty('visitDetails');
+    await expect(dialog.getByText(/grow more okra and save seeds for next year/)).toHaveCount(enabled ? 1 : 0);
     await expect(dialog.getByRole('status')).toContainText(enabled ? '2027 waitlist' : 'Your request is open');
     await expectNoHorizontalOverflow(page);
   });

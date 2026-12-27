@@ -1,4 +1,4 @@
-import { useWaitlist, waitlistNotice } from '../waitlist';
+import { seedSupplyUpdate, useWaitlist, waitlistNotice } from '../waitlist';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthSession } from '../../auth/session';
 import { trackEvent } from '../../observability/analytics';
@@ -295,7 +295,7 @@ export function SeedRequestModal({
                 </h3>
                 {requestStatus === 'waitlisted' ? (
                   <p>
-                    You’re on the 2027 waitlist. We’re fulfilling existing requests in the January batch.
+                    You’re on the 2027 waitlist. {seedSupplyUpdate}
                     We don’t have a shipping date for your packet yet. We’ll email you when it’s on the way.
                     Donations don’t change your place in line.
                   </p>
