@@ -5004,11 +5004,6 @@ html {
   height: 1.15rem;
 }
 
-.og-site-announcement__message summary {
-  cursor: pointer;
-  text-decoration: underline;
-}
-
 @media (max-width: 480px) {
   .og-site-announcement__inner {
     gap: 0.25rem;

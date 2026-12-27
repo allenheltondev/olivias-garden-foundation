@@ -131,6 +131,7 @@ export function SeedRequestModal({
     return missing;
   }, [form]);
 
+  const joiningWaitlist = enabled && form.fulfillmentMethod === 'mail';
   const canSubmit = missingFields.length === 0 && !isSubmitting;
 
   const handleClose = useCallback(() => {
@@ -360,6 +361,13 @@ export function SeedRequestModal({
             </div>
           ) : (
             <>
+              {joiningWaitlist && (
+                <div className="seed-request__waitlist" role="note" aria-live="polite">
+                  <strong>2027 waitlist for mailed seeds</strong>
+                  <p>{waitlistNotice}</p>
+                  <p>Local pickup near McKinney, Texas, is still available without joining the waitlist.</p>
+                </div>
+              )}
               <section className="submission-modal__section">
                 <h3 className="submission-modal__section-heading">Your details</h3>
                 <p className="seed-request__hint">* Required · No account needed</p>
@@ -578,7 +586,7 @@ export function SeedRequestModal({
                 ) : null}
                 {form.fulfillmentMethod === 'mail' && (
                   <p className="seed-request__hint" role="status">
-                    {enabled ? waitlistNotice : enabled === false
+                    {enabled ? 'You’re joining the 2027 waitlist. We don’t have a shipping date yet.' : enabled === false
                       ? 'We’ll email you when your seeds are on the way.'
                       : 'We’ll confirm your request status after you submit.'}
                   </p>
@@ -589,7 +597,7 @@ export function SeedRequestModal({
                   onClick={handleSubmit}
                   disabled={!canSubmit}
                 >
-                  {isSubmitting ? 'Sending…' : 'Send my request'}
+                  {isSubmitting ? 'Sending…' : joiningWaitlist ? 'Join the 2027 waitlist' : 'Send my request'}
                 </button>
               </section>
             </>

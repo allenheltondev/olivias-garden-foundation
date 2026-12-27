@@ -63,7 +63,7 @@ test.describe('analytics key events', () => {
     await dialog.getByLabel('State', { exact: true }).fill('TX');
     await dialog.getByLabel('ZIP code', { exact: true }).fill('75069');
     await dialog.getByLabel('Country').selectOption('US');
-    await dialog.getByRole('button', { name: 'Send my request' }).click();
+    await dialog.getByRole('button', { name: /^(Send my request|Join the 2027 waitlist)$/ }).click();
 
     await expect(dialog.getByRole('status')).toContainText('Request received');
     const events = await gaEvents(page, 'seed_request_submitted');
@@ -89,7 +89,7 @@ test.describe('analytics key events', () => {
       await dialog.getByLabel('State', { exact: true }).fill('TX');
       await dialog.getByLabel('ZIP code', { exact: true }).fill('75069');
       await dialog.getByLabel('Country').selectOption('US');
-      await dialog.getByRole('button', { name: 'Send my request' }).click();
+      await dialog.getByRole('button', { name: /^(Send my request|Join the 2027 waitlist)$/ }).click();
       await expect(dialog.getByRole('status')).toContainText('Request received');
       return dialog;
     }

@@ -1,4 +1,3 @@
-import { useWaitlist, waitlistNotice } from '../../okra/waitlist';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { webApiBase } from '../routes';
 
@@ -92,8 +91,7 @@ export function resolveAnnouncementLink(url: string, origin: string): { href: st
 
 /**
  * The site-wide announcement set in the admin app (Impact page), shown under
- * the header on every page. The fulfillment notice can stand alone even
- * when the announcement is off or unavailable.
+ * the header on every page. Seed intake notices belong to the request flow.
  */
 export function SiteAnnouncement({
   pathname,
@@ -105,7 +103,6 @@ export function SiteAnnouncement({
   const [announcement, setAnnouncement] = useState<SiteAnnouncementContent | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(() => readSession(DISMISSED_KEY));
 
-  const enabled = useWaitlist();
   useEffect(() => {
     let disposed = false;
     let latest = 0;
@@ -156,15 +153,12 @@ export function SiteAnnouncement({
     };
   }, [pathname]);
 
-  // A manually posted seed waitlist notice can outlive the switch.
-  const seedAlert = announcement && /seed requests|mailed requests/i.test(announcement.message)
-    && /2027 waitlist/i.test(announcement.message);
-  const current = seedAlert && enabled === false ? null : announcement;
-  const key = JSON.stringify([enabled === true, current && dismissalKey(current)]);
-  if ((!current && !enabled) || dismissed === key) return null;
+  if (!announcement) return null;
+  const key = dismissalKey(announcement);
+  if (dismissed === key) return null;
 
-  const linkUrl = current?.linkUrl || '/okra/free-okra-seeds';
-  const linkLabel = current?.linkLabel || 'Free okra seeds';
+  const linkUrl = announcement.linkUrl || '/okra/free-okra-seeds';
+  const linkLabel = announcement.linkLabel || 'Free okra seeds';
   const link = resolveAnnouncementLink(linkUrl, window.location.origin);
 
   const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -183,8 +177,7 @@ export function SiteAnnouncement({
     <section className="og-site-announcement" aria-label="Announcement">
       <div className="og-site-announcement__inner">
         <div className="og-site-announcement__message">
-          {enabled && <>{waitlistNotice}{' '}</>}
-          {(!enabled || !seedAlert) && current?.message}
+          {announcement.message}
           {link ? (
             <>
               {' '}
@@ -192,12 +185,6 @@ export function SiteAnnouncement({
                 {linkLabel}
               </a>
             </>
-          ) : null}
-          {enabled && seedAlert && current ? (
-            <details>
-              <summary>Foundation update</summary>
-              {current.message}
-            </details>
           ) : null}
         </div>
         <button

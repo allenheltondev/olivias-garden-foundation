@@ -80,7 +80,7 @@ test.describe('okra authenticated workflows (staging)', () => {
     await dialog.getByLabel('ZIP code', { exact: true }).fill('75069');
     await dialog.getByLabel('Country').selectOption('US');
     await dialog.getByLabel('Message').fill(requestMessage);
-    await dialog.getByRole('button', { name: 'Send my request' }).click();
+    await dialog.getByRole('button', { name: /^(Send my request|Join the 2027 waitlist)$/ }).click();
 
     await expect(dialog.getByRole('status')).toContainText(
       /Your request is open|2027 waitlist/,

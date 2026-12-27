@@ -15,7 +15,7 @@ test.describe('okra seed request flow (staging)', () => {
     const dialog = page.getByRole('dialog', { name: 'Request free okra seeds' });
     await expect(dialog).toBeVisible();
 
-    const submitButton = dialog.getByRole('button', { name: 'Send my request' });
+    const submitButton = dialog.getByRole('button', { name: /^(Send my request|Join the 2027 waitlist)$/ });
     await expect(submitButton).toBeDisabled();
 
     await dialog.getByLabel('Name', { exact: true }).fill(`Playwright Seed Request ${runId}`);

@@ -7,7 +7,7 @@ for (const enabled of [true, false]) {
   test(`mobile mailed requests with waitlist ${enabled ? 'on' : 'off'}`, async ({ page }) => {
     await page.route('**/sponsorship/impact', route => route.fulfill({ json: { waitlistEnabled: enabled } }));
     await page.route('**/site-announcement', route => route.fulfill({
-      json: { announcement: { message: 'New mailed requests join the 2027 waitlist for seeds.' } },
+      json: { announcement: enabled ? null : { message: 'Garden hours have changed.' } },
     }));
     await page.route('**/requests', route => route.fulfill({
       status: 201, json: { requestStatus: enabled ? 'waitlisted' : 'open' },
@@ -16,12 +16,8 @@ for (const enabled of [true, false]) {
       await page.goto(path);
       await expect(page.locator('main h1').first()).toBeVisible();
       const banner = page.getByRole('region', { name: 'Announcement' });
-      if (enabled) {
-        await expect(banner).toContainText('2027 waitlist');
-        expect((await banner.boundingBox())!.height).toBeLessThan(150);
-      } else {
-        await expect(banner).toHaveCount(0);
-      }
+      if (enabled) await expect(banner).toHaveCount(0);
+      else await expect(banner).toHaveText(/Garden hours have changed/);
       if (path === '/') {
         await page.getByRole('button', { name: /open navigation menu/i }).click();
         await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Free okra seeds' })).toBeVisible();
@@ -35,7 +31,14 @@ for (const enabled of [true, false]) {
 
     await page.getByRole('button', { name: 'Request free seeds' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Request free okra seeds' });
-    const submit = dialog.getByRole('button', { name: 'Send my request' });
+    const submit = dialog.getByRole('button', { name: enabled ? 'Join the 2027 waitlist' : 'Send my request' });
+    if (enabled) {
+      await expect(dialog.getByRole('note')).toBeInViewport();
+      await expect(dialog.getByRole('note')).toContainText('January batch');
+      await expect(dialog.getByRole('status')).toContainText('2027 waitlist');
+    } else {
+      await expect(dialog).not.toContainText('waitlist');
+    }
     await expect(submit).toBeDisabled();
     await expect(dialog.locator(':required')).toHaveCount(7);
     await expect(dialog.getByText(/January batch/)).toHaveCount(enabled ? 1 : 0);
@@ -47,6 +50,7 @@ for (const enabled of [true, false]) {
     await expect(dialog.getByPlaceholder('K1A 0B1')).toBeVisible();
     await expect(dialog.locator(':required').nth(4)).toHaveValue('CA');
     await dialog.getByRole('radio', { name: 'In-person exchange' }).click();
+    await expect(dialog.getByRole('button', { name: 'Send my request' })).toBeVisible();
     await expect(dialog.locator('textarea')).toHaveCount(1);
     await expect(dialog.getByText(/2027 waitlist/)).toHaveCount(0);
     await dialog.getByRole('radio', { name: /Mail to me/ }).click();
