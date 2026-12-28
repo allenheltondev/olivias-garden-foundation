@@ -51,6 +51,13 @@ When working on an issue:
 - Merge only through PR flow.
 - Never merge a PR into `main` without explicit approval for that specific PR.
 
+## Foundation design
+
+Use the [ogf-design skill](.claude/skills/ogf-design/SKILL.md) when creating,
+revising or reviewing OGF one-pagers, print materials, social graphics,
+illustrations, icons or website layouts. Read the skill directly if automatic
+discovery is unavailable.
+
 ## Frontend standards (TypeScript/PWA)
 
 - Default to mobile-first UX and low-friction flows.

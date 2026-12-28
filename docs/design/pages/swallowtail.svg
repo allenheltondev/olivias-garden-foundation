@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 104" fill="#231b16" stroke="#231b16" stroke-linejoin="round">
+<title>Tiger swallowtail</title>
+<g id="wing">
+<path d="M59 46 Q36 8 5 5 Q1 28 13 46 L27 56 Q17 67 31 74 L25 95 Q28 101 37 78 Q41 84 46 78 Q56 81 59 61Z"/>
+<path fill="#d8a741" d="M55 45 Q32 15 11 12 L25 34 10 21 15 34 30 45 16 40 Q24 55 54 53Z M54 56 Q40 57 31 54 Q23 66 41 71 Q53 74 54 56Z"/>
+<path d="M20 14 38 38 29 19 M37 25 47 43 42 29"/>
+<path fill="none" d="M55 52 13 28 M55 51 36 24 M55 58 31 63 M55 57 43 70"/>
+<g fill="#fffdf8" stroke="none"><circle cx="9" cy="35" r="2"/><circle cx="13" cy="43" r="2"/><circle cx="19" cy="49" r="2"/><circle cx="30" cy="69" r="2"/><circle cx="39" cy="75" r="2"/></g>
+<circle cx="49" cy="74" r="3" fill="#d8a741"/>
+<path d="M60 43 Q59 30 51 26" fill="none" stroke-width="1.6"/>
+</g>
+<use href="#wing" transform="translate(120) scale(-1 1)"/>
+<ellipse cx="60" cy="55" rx="3" ry="19"/><circle cx="60" cy="38" r="3"/>
+</svg>
