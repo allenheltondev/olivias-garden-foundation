@@ -1,0 +1,78 @@
+# Olivia’s Garden Foundation design guide
+
+> Include the official OGF logo on standalone materials such as one-pagers, flyers and social graphics. Icons, decorative illustrations and UI elements need no logo. Use the original [logo.svg](./logo.svg) from apps/web/public/images/icons/logo.svg. Keep each independently shared slide, crop, thumbnail and print piece branded.
+
+## One-pagers
+
+Build for one reader and one useful outcome. These are suggested production defaults. Follow the brief for audience, format, approved copy and distribution.
+
+### Plan the page
+- Write the promise in one sentence. For a family with a patio and a small budget, “One pot is enough” gives them a place to start. Cut background history before cutting instructions.
+- Start with US Letter portrait (8.5 × 11 in), 0.6 in margins and one column. Give the top quarter to the logo, title and promise. Use the middle for three short sections and the foot for one next step and a readable URL. Aim for 150–230 words.
+- Place the original OGF SVG about 0.55 in wide at upper left with the full foundation name. Keep at least a quarter of the mark’s width clear on all sides. Place it once on the finished sheet. Icons and individual illustrations need no logo.
+
+### Draw the eye
+- Set the title in Georgia Bold 30–34 pt, Moss #426B3F. Keep it to two lines. Use Georgia Bold 16–18 pt in Soil #4F3825 for section headings. Fall back to Times New Roman, then serif.
+- Set instructions in Trebuchet MS 12 pt with 16–17 pt line spacing, Ink #231B16. Fall back to Segoe UI, then sans-serif. Use bold for timing or decisions. Keep captions at least 10 pt. Check font substitutions and line wraps before export.
+- Use Paper #FFFDF8 or plain white for inexpensive printing. Reserve Cream #F7F2E7 for a small inset, Sage #6F8F5F for leaves or dividers and Sunflower #D8A741 for wing markings or one fine rule. Avoid full-page ink coverage. Keep instructions legible in grayscale.
+
+### Background variations
+- For each new one-pager, randomly choose one background accent from marigolds, a chicken, dahlias, a monarch butterfly, okra, a zucchini plant with a flower, a cantaloupe plant or a watermelon plant. Place it in an open margin or footer at about 8–12% of page width. Keep it clear of text, checkboxes and the logo. Use the monarch in place of the swallowtail when selected. Keep the same choice through revisions and export.
+- Use [marigolds](marigolds.svg) for ruffled gold blooms, [a chicken](chicken.svg) for a farmyard detail, [dahlias](dahlias.svg) for layered terracotta petals or [a monarch](monarch.svg) for orange wings with dark veins and white spots.
+- For crops, choose [okra](okra.svg), [zucchini with a golden blossom](zucchini.svg), [cantaloupe with a netted rind](cantaloupe.svg) or [watermelon with green stripes](watermelon.svg). Keep the foliage visible. Decorative motifs need no logo.
+
+### Use the garden motifs
+- For the okra option, anchor the resource area with a pair of tapered, ribbed green okra pods and distinct stem caps. A pale yellow okra flower with a deep center can replace the pods. Use okra as a visual signature even when the topic covers several crops.
+- Unless using the monarch, place one swallowtail beside the title, angled toward the text. Show broad forewings, scalloped hindwings with two slender tails, dark veins and gold markings. Keep it smaller than the headline block. Give both motifs breathing room and keep them outside the reading column.
+- Start with the supplied SVGs. For new artwork, request isolated transparent illustrations with fine olive outlines, gentle gouache texture and natural proportions. Generate art separately, without letters, checkboxes or logos. Typeset the words and place the real logo afterward. Drop a motif if the page feels crowded.
+
+### Build a useful checklist
+- Group steps by decision or time. Begin each line with an action and include a visible sign of success or a fix. Use empty 12 pt squares, align wrapped lines with the text and leave room for a pencil mark.
+- On phones use a reflowing HTML companion with 16 px copy, tappable labels and 44 px targets. Keep links descriptive. Put the primary destination in readable print even if a QR code is added.
+- Export a single-page PDF with selectable text, embedded fonts and working links. Retain editable source. Proof at actual size in grayscale, check the final line and logo for clipping, test destinations and read the mobile version at 320 px. Shorten copy before shrinking type.
+
+### Worked example — Texas kitchen garden
+- The design draft moves from choosing a sunny spot to picking a seasonal crop to checking seedlings. Include both containers and beds, low-cost supplies, regional frost and heat guidance, multiple crops and troubleshooting for the first few weeks.
+- Lead to Good Roots and keep okra guides secondary. Avoid seed offers, implied endorsements, sales, donation asks and requests for participant information. Obtain Allen’s approval of exact copy before sharing this example. Share the approved foundation-hosted version.
+
+- Use [Good Roots](https://www.oliviasgarden.org/good-roots), [growing basics](https://www.oliviasgarden.org/okra/how-to-grow-okra), [planting dates](https://www.oliviasgarden.org/okra/when-to-plant-okra) and [container tips](https://www.oliviasgarden.org/okra/growing-okra-in-containers).
+
+[Review the checklist draft](./example.html) · [Okra](./okra.svg) · [Swallowtail](./swallowtail.svg)
+
+## Logo
+- Use the green #4D7A13 SVG at its original proportions on cream or paper. Never trace, tint, stretch, rotate, crop or generate a substitute. Keep the name as live text beside the mark when space permits.
+- For standalone materials, reserve a quiet corner. Composite the actual SVG and typeset copy after generation. On a photo, place the logo on an opaque paper panel. If the file is missing, stop before export and obtain the original.
+- Suggested starting point for a 1200 × 630 card is a 72 px wide mark with 36 px of clear space on every side. Scale proportionally and inspect at feed size. Move it inward for platform overlays and trim.
+
+## Color
+- Moss #426B3F — Primary actions and links
+- Sage #6F8F5F — Illustration and accents
+- Sunflower #D8A741 — Small highlights
+- Soil #4F3825 — Headings and borders
+- Ink #231B16 — Body text
+- Cream #F7F2E7 — Page background
+- Paper #FFFDF8 — Cards and labels
+
+## Typography
+- Set headings in Georgia with Times New Roman and serif fallbacks. Use bold, sentence case and normal tracking. Keep interior titles compact and omit labels above them.
+- Use Trebuchet MS, Segoe UI, sans-serif for copy and controls. Start at 16 px with 1.5 line height. Use plain verbs and concrete invitations. Write “Share your harvest” instead of “Make an impact”.
+
+## Website
+- Reuse packages/ui/src/theme.css and styles.css plus apps/web/src/index.css. Use a warm cream canvas, subtle gold and sage gradients, 24 px rounded paper cards, light soil borders and soft shadows.
+- Give one key action a moss pill with paper text. Use a paper pill with soil text and a thin border for secondary actions. Allow 44 px touch targets and visible keyboard focus.
+- Stack content on phones, keep the main action early and label unavailable activities. Use real headings and links. Check 4.5:1 contrast for regular text and 3:1 for large text. Avoid gold or sage for small text on cream.
+
+## Assets
+- Photography — Use approved garden photos in natural light. Frame hands, seeds and real harvests. Protect faces and meaningful details when cropping. Verify consent before using identifiable people. Never present generated scenes as records of real participants.
+- Illustration — Use clear silhouettes, fine olive lines, lightly textured gouache and restrained ochre or terracotta. Keep one focal subject and leave room for text and branding in the finished layout. Pair small garden icons with visible labels.
+- Social cards — Follow docs/design/social-share-cards.md. Export 1200 × 630 PNG under 1 MB with cream, a green serif headline and the original logo. Add the foundation name. Describe the actual artwork in social image alt text.
+- Feed and story — Suggested sizes are 1080 × 1080 and 1080 × 1920. Recompose each crop. Keep text and logo away from interface overlays. Check phone previews.
+- Print — Confirm trim, bleed and color profile with the printer. Keep the vector logo inside the safe area. Use 300 ppi photos at final size and proof the PDF at actual scale.
+- Web images — Supply responsive AVIF or WebP sizes and explicit dimensions. Write meaningful alt text or empty alt for decorative images. Keep page copy selectable.
+
+## Final review
+Check the official logo on each independently published piece, spelling, rights, contrast, crop and file size. Verify all dates, claims and links. Keep editable source layers with the exported files.
+
+## References
+- [Visual guide](./index.html)
+- [Foundation repository](https://github.com/allenheltondev/olivias-garden-foundation)
