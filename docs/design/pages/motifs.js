@@ -14,7 +14,7 @@ function showMotif(key) {
   const url = 'example.html?motif=' + key
   const frame = document.querySelector('#pages iframe')
   if (frame) {
-    frame.src = url
+    frame.contentWindow.location.replace(url)
     document.querySelector('#draft').href = url
     document.querySelector('#choice').value = key
     document.querySelector('#art').href = key + '.svg'
