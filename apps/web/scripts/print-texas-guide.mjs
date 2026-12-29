@@ -112,7 +112,7 @@ function backdrop(second) {
   content+='<g aria-hidden="true">';
   if(second){
     raster('tomato-vine',407,-4,212,52);
-    raster('monarch-meadow',-9,736,216,65);
+    raster('monarch-meadow',-9,751,169,51);
   }
   for (const x of [0,360]) {
     for (const y of [0,466]) {
@@ -311,9 +311,9 @@ function grow() {
   });
   path('M44 674H568','none',gold);
   text(45,696,'Plan your garden online',16,700,soil,'start','gelasio');
-  text(45,713,'Get planting dates for your ZIP code and build your own checklist.',12);
+  text(45,718,'Get planting dates for your ZIP code and build your own checklist.',12);
   content+=`<a href="${link}">`;
-  text(45,732,'oliviasgarden.org/guides',19,600,moss);
+  text(45,743,'oliviasgarden.org/guides',19,600,moss);
   content+='</a>';
   qr();
   return page();
