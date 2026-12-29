@@ -126,41 +126,43 @@ function backdrop(second) {
 function plan() {
   backdrop(false);
   vector('public/images/icons/logo.svg',44,44,40,41);
-  text(95,69,'Olivia’s Garden Foundation',14,700,moss,'start','gelasio');
+  text(95,58,'Olivia’s Garden Foundation',14,700,moss,'start','gelasio');
 
-  text(44,116,'My first Texas garden',30,700,moss,'start','gelasio');
-  text(391,113,'Fill in the lines. That’s your plan.',12);
-  section(1,'When can I plant?',146);
-  text(247,145,'Find your zone.',12);
-  vector(art+'texas-frost-zones-print.svg',44,155,206,196);
+  text(95,91,'My first Texas garden',30,700,moss,'start','gelasio');
+  text(460,63,'Fill in the lines.',12);
+  text(460,79,'That’s your plan.',12);
+  path('M446 48V87','none',gold,1.2);
+  section(1,'When can I plant?',125);
+  text(247,124,'Find your zone.',12);
+  vector(art+'texas-frost-zones-print.svg',44,141,206,196);
   const columns = [274,321,390,461,533];
-  rect(259,158,309,33,moss,5);
+  rect(259,144,309,33,moss,5);
   ['Zone','Potatoes','Lettuce and|radishes','Tomatoes|and zucchini','Okra, basil|and melons'].forEach((title,i)=>{
     const lines=title.split('|');
-    lines.forEach((s,j)=>center(columns[i],lines.length===1?178:173+j*11,s,10,600,'white'));
+    lines.forEach((s,j)=>center(columns[i],lines.length===1?164:159+j*11,s,10,600,'white'));
   });
   table.forEach(({zone,windows},i)=>{
-    const y=202+i*20;
+    const y=188+i*20;
     if(i%2===0)rect(259,y-10,309,20,cream,3);
     const {color,ink:fg}=zones.find(z=>z.zone===zone);
     circle(columns[0],y,8,color);
     center(columns[0],y+3.5,zone,10,600,fg);
     Object.values(windows).forEach((range,j)=>center(columns[j+1],y+3.5,dates(range)));
   });
-  field(260,336,'My zone:',309,418);
-  text(429,336,'Frost in the forecast? Wait.',10,600,soil);
-  path('M44 355H568','none',gold);
-  section(2,'Where will it grow?',375);
-  text(44,394,'Check when it’s sunny. You want all three.',12);
-  field(338,388,'My spot:',386,567);
+  field(260,322,'My zone:',309,418);
+  text(429,322,'Frost in the forecast? Wait.',10,600,soil);
+  path('M44 345H568','none',gold);
+  section(2,'Where will it grow?',368);
+  text(44,387,'Check when it’s sunny. You want all three.',12);
+  field(338,381,'My spot:',386,567);
   ['morning','noon','afternoon'].forEach((time,i)=>{
     const x=130+i*176;
-    vector(art+'sun-'+time+'.svg',x-68.4,396,136.8,95.76);
-    check(x-[28,21,32][i],490,time[0].toUpperCase()+time.slice(1));
+    vector(art+'sun-'+time+'.svg',x-68.4,389,136.8,95.76);
+    check(x-[28,21,32][i],483,time[0].toUpperCase()+time.slice(1));
   });
-  path('M44 509H568','none',gold);
-  section(3,'What will I grow?',529);
-  text(223,528,'Pick 3 or 4. Start with Workhorse.',12);
+  path('M44 505H568','none',gold);
+  section(3,'What will I grow?',528);
+  text(223,527,'Pick 3 or 4. Start with Workhorse.',12);
   const layers = [
     ['Joy',142,'#a3527e',.25,['melon'],30],
     ['Flavor',150,gold,.35,['basil'],53],
