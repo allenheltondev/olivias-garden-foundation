@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" fill="none" stroke="#4f573b" stroke-width="0.88" stroke-linecap="round" stroke-linejoin="round">
+<title>Garden in the noon</title>
+<g id="sky">
+  <path d="M11 12Q96 6 189 12V91H11Z" fill="#fdf9f0" stroke="none"/>
+</g>
+<g id="sun" transform="translate(100 29) rotate(0) scale(1)">
+<circle r="13" fill="#d8a741"/>
+  <path d="M0-15v-5M12-12l4-4M17 0h5M12 12l4 4M0 15v5M-12 12l-4 4M-17 0h-5M-12-12l-4-4" fill="none" stroke="#d8a741" stroke-width="2.3"/>
+</g>
+<g id="fence">
+  <path d="M11 65L14 62H45L47 65 49 63 81 62 83 65 85 62H117L119 65 121 63H152L154 65 156 62 186 63 189 66V95H11Z" fill="#e8decb"/>
+  <path d="M47 65v29M83 65v29M119 65v29M154 65v29" fill="none" stroke="#4f573b"/>
+  <path d="M15 68h26M52 67h24M89 67h23M124 68h23M160 67h22" fill="none" stroke="#f7f2e7" stroke-width="2"/>
+  <path d="M11 78H189V85H11Z" fill="#e8decb"/>
+  <path d="M13 79h174" fill="none" stroke="#f7f2e7" stroke-width="1.5"/>
+</g>
+<g id="ground">
+  <path d="M11 93H189V130Q99 134 11 130Z" fill="#a4ba78" stroke="none"/>
+  <path d="M11 93H189" fill="none" stroke="#4f573b"/>
+</g>
+<g id="shadow" opacity=".25">
+  <path d="M78 122C78 116 122 116 122 122S78 128 78 122" fill="#4f3825" stroke="none"/>
+</g>
+<g id="bucket">
+  <path d="M81 86H119L115 121Q100 125 85 121Z" fill="#f7f2e7"/>
+  <path d="M109 88H118L114 121Q110 122 104 122Q110 107 109 88" fill="#e8decb" stroke="none"/>
+  <path d="M80 84Q100 80 120 84V90Q100 93 80 90Z" fill="#f7f2e7"/>
+  <path d="M81 84Q99 80 119 84Q99 88 81 84Z" fill="#6b4a33"/>
+  <path d="M83 94Q100 97 117 94M85 96Q72 104 84 116" fill="none" stroke="#4f573b"/>
+  <path d="M88 98l2 17" fill="none" stroke="#fffdf8" stroke-width="2"/>
+</g>
+<g id="plant">
+  <path d="M100 85Q98 69 103 53M100 77l-8-7M101 70l9-5" fill="none" stroke="#426b3f" stroke-width="1.8"/>
+<g transform="translate(94 72) rotate(-59) scale(0.78)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+<g transform="translate(107 67) rotate(56) scale(0.78)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+<g transform="translate(102 62) rotate(10) scale(0.58)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+<g transform="translate(101 65) rotate(-39) scale(0.54)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+<g transform="translate(100 79) rotate(66) scale(0.62)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+</g>
+</svg>

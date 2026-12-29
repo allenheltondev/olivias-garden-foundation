@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none" stroke="#4f573b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+<title>Ridged okra pod and a cut slice</title>
+<g id="pod">
+  <path d="M8 67Q20 51 28 37Q38 23 51 15L64 29Q57 40 43 49Q28 59 8 67Z" fill="#6f8f5f"/>
+  <path d="M9 66Q44 46 59 25L64 29Q54 47 9 66Z" fill="#426b3f" stroke="none"/>
+  <path d="M10 65Q33 31 53 20M13 64Q42 43 58 24M22 60Q49 45 62 29" stroke="#a4ba78" stroke-width="1.8"/>
+  <path d="M11 65Q38 39 55 22M18 61Q44 44 60 26"/>
+</g>
+<g id="stem">
+  <path d="M56 16L65 6L72 12L63 23Z" fill="#6f8f5f"/>
+  <path d="M60 15L66 9" stroke="#a4ba78" stroke-width="2"/>
+  <path d="M46 18L53 12L61 13L67 20L67 27L61 34L59 28L53 26L52 21Z" fill="#a4ba78"/>
+  <path d="M53 26L61 15M59 28L65 21M52 21L56 14" stroke="#6f8f5f"/>
+</g>
+<g id="slice">
+  <path d="M44 54L53 53L59 46L65 53L74 54L74 60L69 65L69 73L59 70L50 73L49 65L44 60Z" fill="#426b3f"/>
+  <path d="M44 54L53 52L59 45L65 52L74 54L68 60L69 69L59 65L50 69L51 60Z" fill="#a4ba78"/>
+  <path d="M48 55L55 54L59 49L63 54L70 55L65 59L66 65L59 62L53 65L54 59Z" fill="#f7f2e7" stroke="none"/>
+  <path d="M59 53V54M53 56L54 56.5M56 61L56.5 60M62 60L63 61M65 56L64 56.5" stroke="#6f8f5f" stroke-width="2.4"/>
+</g>
+</svg>

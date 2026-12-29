@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none" stroke="#4f573b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+<title>Netted cantaloupe</title>
+<g id="stem-leaf">
+  <path d="M38 21Q42 13 36 8L39 6Q46 13 42 21Z" fill="#6f8f5f"/>
+  <path d="M42 16Q49 3 62 10Q54 21 42 16Z" fill="#6f8f5f"/>
+  <path d="M43 16l12-5" fill="none" stroke="#426b3f"/>
+</g>
+<g id="rind">
+  <path d="M40 18C56 16 70 29 69 46C70 64 57 74 40 73C23 75 10 62 11 45C10 29 24 17 40 18Z" fill="#d9bd85"/>
+  <path d="M15 59Q38 74 56 54Q66 42 59 26C78 43 65 72 42 72Q23 74 15 59" fill="#a07f52" stroke="none"/>
+  <path d="M36 19C9 29 15 63 34 71M39 20C27 31 27 60 38 72M42 20C53 34 51 62 42 71M45 19C68 31 64 61 47 72" fill="none" stroke="#a07f52" stroke-width="1.5"/>
+</g>
+<g id="netting">
+  <path d="M13 41l6-6 6 3 5-9 8 3 6-7 9 5 6-1M20 35l1-6 8-2 3-5M30 29l-1-2M38 32l3 9 9-2 3-9M44 25l-5-4M14 52l7-4 2-9M21 48l8 5 6-7-10-8M35 46l6-5M29 53l-1 8 9 2 4-8-6-9M17 58l11 3 2 6M41 55l9-3 1-12 8-3 6 2M59 37l-1-7M50 52l7 7 9-5M57 59l-3 8M50 52l7-6 2-9M57 46l9 3M37 63l4 7 7-6-7-9M48 64l9-5" fill="none" stroke="#f3e6c8" stroke-width="1.45"/>
+  <path d="M20 33q4-7 11-9" fill="none" stroke="#f3e6c8" stroke-width="2.6"/>
+</g>
+</svg>

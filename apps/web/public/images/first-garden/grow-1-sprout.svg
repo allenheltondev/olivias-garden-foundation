@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" stroke="#4f573b" stroke-width="0.91" stroke-linecap="round" stroke-linejoin="round">
+<title>Bean plant 1-sprout</title>
+<g id="soil">
+  <path d="M0 96H120V113H0Z" fill="#6b4a33" stroke="none"/>
+  <path d="M0 96H120" fill="none" stroke="#4f573b"/>
+  <path d="M9 102l4 1M34 107l3-1M81 103l4 1M106 108l2-1" fill="none" stroke="#8a6b4f" stroke-width="2"/>
+</g>
+<g id="damp">
+  <path d="M37 96H82Q80 102 74 101T59 105Q49 103 46 103T37 96" fill="#4f3825" stroke="none"/>
+</g>
+<g id="sprouts">
+  <path d="M50 96V89" fill="none" stroke="#426b3f" stroke-width="1.6"/>
+<g transform="translate(50 89) rotate(-15) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g><g transform="translate(50 89) rotate(65) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g>  <path d="M60 96V89" fill="none" stroke="#426b3f" stroke-width="1.6"/>
+<g transform="translate(60 89) rotate(-15) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g><g transform="translate(60 89) rotate(65) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g>  <path d="M70 96V89" fill="none" stroke="#426b3f" stroke-width="1.6"/>
+<g transform="translate(70 89) rotate(-15) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g><g transform="translate(70 89) rotate(65) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g></g>
+</svg>

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" stroke="#4f573b" stroke-width="0.91" stroke-linecap="round" stroke-linejoin="round">
+<title>Bean plant 2-thin</title>
+<g id="soil">
+  <path d="M0 96H120V113H0Z" fill="#6b4a33" stroke="none"/>
+  <path d="M0 96H120" fill="none" stroke="#4f573b"/>
+  <path d="M9 102l4 1M34 107l3-1M81 103l4 1M106 108l2-1" fill="none" stroke="#8a6b4f" stroke-width="2"/>
+</g>
+<g id="cut-sprout">
+  <path d="M50 96v-3M46 94l-10-2" fill="none" stroke="#426b3f" stroke-width="1.8"/>
+<g transform="translate(37 92) rotate(-54) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g><g transform="translate(37 92) rotate(-8) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g></g>
+<g id="middle">
+  <path d="M60 96V82" fill="none" stroke="#426b3f" stroke-width="2"/>
+<g transform="translate(60 85) rotate(-50) scale(0.62)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+<g transform="translate(60 84) rotate(37) scale(0.64)">  <path d="M0 0C-9-7-8-16 0-25C8-17 10-7 0 0Z" fill="#6f8f5f"/>
+  <path d="M0-1Q4-12 0-24C8-14 8-7 0-1" fill="#426b3f" stroke="none"/>
+  <path d="M0-2Q-2-10 0-19" fill="none" stroke="#a4ba78" stroke-width="1.25"/>
+</g>
+</g>
+<g id="right">
+  <path d="M70 96V84" fill="none" stroke="#426b3f" stroke-width="1.6"/>
+<g transform="translate(70 84) rotate(-15) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g><g transform="translate(70 84) rotate(65) scale(1)">  <path d="M0 0C-6 0-7-8-3-8Q2-8 0 0Z" fill="#6f8f5f"/>
+  <path d="M-3-6L-1-3" fill="none" stroke="#a4ba78"/>
+</g></g>
+<g id="scissors">
+  <path d="M64 87Q73 86 89 89L102 89L100 94L84 92Z" fill="#e8decb"/>
+  <path d="M64 97Q72 91 86 88L97 75L100 79L89 92Z" fill="#f7f2e7"/>
+  <path d="M93 77C89 70 101 60 106 68C112 76 98 85 93 77ZM96 75C99 80 107 72 103 70C101 68 95 72 96 75ZM96 91C96 82 113 83 113 92C113 101 96 100 96 91ZM100 91C100 96 109 96 109 92Q105 86 100 91Z" fill="#b56b28" fill-rule="evenodd"/>
+<circle cx="86" cy="90" r="1.7" fill="#4f573b"/></g>
+</svg>
