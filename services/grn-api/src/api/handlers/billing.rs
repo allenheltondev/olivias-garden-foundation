@@ -248,6 +248,8 @@ async fn apply_subscription_update(
     if let Some(subscription_id) = stripe_subscription_id {
         let (tier, sub_status) = map_subscription_status(status);
         let current_period_end_unix = extract_current_period_end_unix(object);
+        // Without the casts Postgres cannot type $5 and rejects the statement,
+        // which would leave a cancelled grower on Pro.
         let updated = client
             .execute(
                 "
@@ -255,7 +257,7 @@ async fn apply_subscription_update(
                    set tier = $2,
                        subscription_status = $3,
                        pro_expires_at = case
-                           when $2 = 'pro' and $5 is not null then to_timestamp($5)
+                           when $2 = 'pro' and $5::bigint is not null then to_timestamp($5::bigint)
                            when $2 = 'pro' then pro_expires_at
                            else null
                        end,
@@ -429,6 +431,7 @@ fn db_error(error: &tokio_postgres::Error) -> lambda_http::Error {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::middleware::entitlements;
     use serde_json::json;
 
     #[test]
@@ -552,6 +555,63 @@ mod tests {
         let body = "{\"id\":\"evt_1\"}";
         let err = verify_signature_with_secret(secret, "t=1700000000", body).unwrap_err();
         assert!(err.to_string().contains("missing v1 digest"));
+    }
+
+    /// Runs the webhook's own statements, since only Postgres can tell whether
+    /// it accepts them, and reads the tier back the way `/me/entitlements` does.
+    ///
+    /// CI points `DATABASE_URL` at a migrated Postgres. Without one there is
+    /// nothing to check. The rows live in a transaction that is rolled back.
+    #[tokio::test]
+    async fn webhook_events_move_the_stored_tier_both_ways() {
+        if env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let client = db::connect().await.unwrap();
+        let user_id = Uuid::new_v4();
+        let subscription_id = format!("sub_{user_id}");
+
+        client.batch_execute("begin").await.unwrap();
+        client
+            .execute("insert into users (id) values ($1)", &[&user_id])
+            .await
+            .unwrap();
+        assert_eq!(entitled_tier(&client, user_id).await, "free");
+
+        let checkout = json!({
+            "subscription": subscription_id,
+            "metadata": { "user_id": user_id.to_string() }
+        });
+        apply_checkout_session_completed(&client, &checkout, 1)
+            .await
+            .unwrap();
+        assert_eq!(entitled_tier(&client, user_id).await, "pro");
+
+        let renewal = json!({
+            "id": subscription_id,
+            "status": "active",
+            "current_period_end": 1_767_225_600
+        });
+        apply_subscription_update(&client, &renewal, 2)
+            .await
+            .unwrap();
+        assert_eq!(entitled_tier(&client, user_id).await, "pro");
+
+        let cancellation = json!({ "id": subscription_id, "status": "canceled" });
+        apply_subscription_update(&client, &cancellation, 3)
+            .await
+            .unwrap();
+        assert_eq!(entitled_tier(&client, user_id).await, "free");
+
+        client.batch_execute("rollback").await.unwrap();
+    }
+
+    async fn entitled_tier(client: &tokio_postgres::Client, user_id: Uuid) -> String {
+        entitlements::get_entitlements_snapshot(client, user_id)
+            .await
+            .unwrap()
+            .tier
     }
 
     #[test]
