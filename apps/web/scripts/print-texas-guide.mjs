@@ -305,7 +305,8 @@ function grow() {
     lines.forEach((s,j)=>center(x,647+j*11,s,10,600));
   });
   path('M44 674H568','none',gold);
-  text(45,706,'Get your exact dates:',16,700,soil,'start','gelasio');
+  text(45,696,'Plan your garden online',16,700,soil,'start','gelasio');
+  text(45,713,'Get planting dates for your ZIP code and build your own checklist.',12);
   content+=`<a href="${link}">`;
   text(45,732,'oliviasgarden.org/guides',19,600,moss);
   content+='</a>';
