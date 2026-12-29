@@ -58,3 +58,7 @@
   .planting-chart img { max-width: 600px; margin: auto; }
   .planting-chart table { table-layout: fixed; }
 }
+.regional-tips { columns: 2; column-gap: 2.5rem; padding-left: 1.5rem; }
+.regional-tips li { break-inside: avoid; padding-bottom: .7rem; }
+.planting-chart th { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .regional-tips { columns: 1; } }

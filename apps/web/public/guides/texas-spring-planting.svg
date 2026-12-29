@@ -1,45 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 622 568" width="622" height="568">
-  <title>Texas spring planting dates for bush snap beans</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 600" width="650" height="600">
+  <title>Texas • Approximate spring sowing starts for bush snap beans</title>
   <defs>
     <path id="texas" d="M200 65 H307 V151 L322 163 332 161 342 174 359 175 365 182 377 178 392 188 404 184 417 191 426 184 443 189 466 178 478 182 485 178 506 190 524 192 526 249 545 282 541 310 545 323 539 350 518 359 505 369 490 362 493 374 466 390 452 394 455 401 429 422 421 430 405 430 418 440 Q404 476 427 516 L416 525 399 516 380 511 367 503 349 501 339 481 338 456 317 436 292 396 286 380 258 357 235 352 216 359 194 390 168 378 143 361 136 331 115 305 80 279 69 261 H200 Z"/>
     <clipPath id="border"><use href="#texas"/></clipPath>
   </defs>
-  <rect width="622" height="568" fill="#fffdf8" rx="16"/>
+  <rect width="650" height="600" fill="#fffdf8" rx="16"/>
   <g font-family="Trebuchet MS, sans-serif" fill="#4f3825">
-    <text x="311" y="37" text-anchor="middle" font-size="27" font-weight="bold">Texas • Spring bush beans</text>
+    <text x="325" y="37" text-anchor="middle" font-size="27" font-weight="bold">Texas • When to start bush beans</text>
     <g clip-path="url(#border)" stroke="#fffdf8" stroke-width="3">
-      <rect y="50" width="600" height="500" fill="#92b9a3"/>
-      <path fill="#789ab8" d="M190 50 H315 V124 Q293 150 263 154 T219 203 L199 249 H186Z"/>
-      <path fill="#cfda88" d="M235 370 Q265 323 320 343 T396 288 Q395 280 359 278 T365 215 Q380 183 450 204 T506 288 Q511 342 554 365 L531 399 305 453Z"/>
-      <path fill="#efba54" d="M273 384 Q350 404 403 385 T525 379 L439 540 H305Z"/>
-      <path fill="#dc8560" d="M338 491 Q381 451 429 443 L453 540 H340Z"/>
+      <rect width="650" height="600" fill="#9cc5a8"/>
+      <path fill="#85aacc" d="M180 50 H318 V157 H180Z"/>
+      <path fill="#daa57e" d="M50 250 H200 Q205 310 256 366 L195 410 H50Z"/>
+      <path fill="#c8d881" d="M309 140 L314 239 391 268 449 248 468 170Z"/>
+      <path fill="#62a899" d="M460 165 Q432 230 427 265 L455 322 557 302 V170Z"/>
+      <path fill="#f4cd75" d="M314 239 L390 265 430 252 460 326 410 382 349 399 283 358Z"/>
+      <path fill="#cb99b1" d="M417 315 L559 297 542 415 424 460 392 418Z"/>
+      <path fill="#e99074" d="M264 350 Q316 377 405 370 L422 477 441 545 H277Z"/>
     </g>
-    <use href="#texas" stroke="#344934" fill="none" stroke-width="2.6" stroke-linejoin="round"/>
-    <path d="M175 102 H228" stroke="#344934" stroke-width="2" fill="none"/>
-      <circle cx="228" cy="102" r="13" fill="#263f30"/>
-      <text x="228" y="108" text-anchor="middle" font-size="16" font-weight="bold" fill="white">1</text>
-      <text x="15" y="94" font-size="20" font-weight="bold">Panhandle</text>
-      <text x="15" y="122" font-size="22" fill="#231b16">Apr 15–May 15</text>
-    <path d="M164 211 H244" stroke="#344934" stroke-width="2" fill="none"/>
-      <circle cx="244" cy="211" r="13" fill="#263f30"/>
-      <text x="244" y="217" text-anchor="middle" font-size="16" font-weight="bold" fill="white">2</text>
-      <text x="16" y="203" font-size="20" font-weight="bold">West &amp; Plains</text>
-      <text x="16" y="231" font-size="22" fill="#231b16">Apr 1–May 5</text>
-    <path d="M424 109 V181 H436 V238" stroke="#344934" stroke-width="2" fill="none"/>
-      <circle cx="436" cy="238" r="13" fill="#263f30"/>
-      <text x="436" y="244" text-anchor="middle" font-size="16" font-weight="bold" fill="white">3</text>
-      <text x="359" y="66" font-size="20" font-weight="bold">North, Central &amp; East</text>
-      <text x="359" y="94" font-size="22" fill="#231b16">Mar 5–May 1</text>
-    <path d="M446 431 H424 L382 413" stroke="#344934" stroke-width="2" fill="none"/>
-      <circle cx="382" cy="413" r="13" fill="#263f30"/>
-      <text x="382" y="419" text-anchor="middle" font-size="16" font-weight="bold" fill="white">4</text>
-      <text x="450" y="426" font-size="20" font-weight="bold">South &amp; Coast</text>
-      <text x="450" y="454" font-size="22" fill="#231b16">Feb 10–Apr 15</text>
-    <path d="M255 496 H392" stroke="#344934" stroke-width="2" fill="none"/>
-      <circle cx="392" cy="496" r="13" fill="#263f30"/>
-      <text x="392" y="502" text-anchor="middle" font-size="16" font-weight="bold" fill="white">5</text>
-      <text x="70" y="488" font-size="20" font-weight="bold">Lower Rio Grande Valley</text>
-      <text x="70" y="516" font-size="22" fill="#231b16">Feb 1–Mar 15</text>
-    <text x="311" y="551" text-anchor="middle" font-size="17">Approximate windows • Check local frost risk first</text>
+    <use href="#texas" stroke="#344934" stroke-width="2.5" stroke-linejoin="round" fill="none"/>
+    <path d="M146 100 H250 V124" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="250" cy="124" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="250" y="131" text-anchor="middle" font-size="20" font-weight="bold" fill="white">1</text>
+      <text x="15" y="94" font-size="24" font-weight="bold">Amarillo</text>
+      <text x="15" y="121" font-size="23" fill="#231b16">Mid-Apr</text>
+    <path d="M75 314 V270 H84" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="84" cy="270" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="84" y="277" text-anchor="middle" font-size="20" font-weight="bold" fill="white">2</text>
+      <text x="14" y="334" font-size="24" font-weight="bold">El Paso</text>
+      <text x="14" y="361" font-size="23" fill="#231b16">Apr 10</text>
+    <path d="M143 189 H249" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="249" cy="189" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="249" y="196" text-anchor="middle" font-size="20" font-weight="bold" fill="white">3</text>
+      <text x="15" y="183" font-size="24" font-weight="bold">Lubbock</text>
+      <text x="15" y="210" font-size="23" fill="#231b16">April</text>
+    <path d="M390 121 V205 L421 226" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="421" cy="226" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="421" y="233" text-anchor="middle" font-size="20" font-weight="bold" fill="white">4</text>
+      <text x="333" y="85" font-size="24" font-weight="bold">Rockwall</text>
+      <text x="333" y="112" font-size="23" fill="#231b16">Mid-Mar</text>
+    <path d="M554 142 V219 L458 256" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="458" cy="256" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="458" y="263" text-anchor="middle" font-size="20" font-weight="bold" fill="white">5</text>
+      <text x="502" y="106" font-size="24" font-weight="bold">Athens</text>
+      <text x="502" y="133" font-size="23" fill="#231b16">Mar 10</text>
+    <path d="M245 450 L262 382 382 339" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="382" cy="339" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="382" y="346" text-anchor="middle" font-size="20" font-weight="bold" fill="white">6</text>
+      <text x="125" y="446" font-size="24" font-weight="bold">Austin</text>
+      <text x="125" y="473" font-size="23" fill="#231b16">Early Mar</text>
+    <path d="M553 395 L474 348" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="474" cy="348" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="474" y="355" text-anchor="middle" font-size="20" font-weight="bold" fill="white">7</text>
+      <text x="502" y="417" font-size="24" font-weight="bold">Houston</text>
+      <text x="502" y="444" font-size="23" fill="#231b16">Early Mar</text>
+    <path d="M333 514 L386 505" stroke="#263f30" stroke-width="2" fill="none"/>
+      <circle cx="386" cy="505" r="16" fill="#263f30" stroke="white" stroke-width="2"/>
+      <text x="386" y="512" text-anchor="middle" font-size="20" font-weight="bold" fill="white">8</text>
+      <text x="202" y="512" font-size="24" font-weight="bold">McAllen</text>
+      <text x="202" y="539" font-size="23" fill="#231b16">Early Mar</text>
+    <text x="325" y="579" text-anchor="middle" font-size="20">Approximate starts • Wait until frost danger passes</text>
   </g>
 </svg>

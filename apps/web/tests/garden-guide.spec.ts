@@ -7,12 +7,16 @@ test('find, use and download the Texas checklist on a phone', async ({ page }) =
   await page.getByRole('link', { name: guide.title }).click();
   const article = page.locator('article.garden-guide');
   await expect(article.getByRole('heading', { level: 1 })).toHaveText(guide.title);
-  await expect(article.getByRole('link', { name: /Good Roots Network/ })).toHaveAttribute('href', '/good-roots');
+  const plannerLinks = article.getByRole('link', { name: /Good Roots Network/ });
+  await expect(plannerLinks).toHaveCount(2);
+  for (const link of await plannerLinks.all()) await expect(link).toHaveAttribute('href', '/good-roots');
   for (const step of guide.sections.flatMap(section => section.steps)) {
     await expect(article.getByLabel(step)).toBeVisible();
   }
-  for (const [region, beans, radishes] of guide.map.regions) {
+  for (const { region, city, beans, radishes, source, tip } of guide.map.regions) {
     const row = article.getByRole('row').filter({ hasText: region });
+    await expect(row.getByRole('link', { name: city })).toHaveAttribute('href', source);
+    await expect(article).toContainText(tip);
     await expect(row).toContainText(beans);
     await expect(row).toContainText(radishes);
   }

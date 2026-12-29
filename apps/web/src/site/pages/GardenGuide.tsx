@@ -32,18 +32,23 @@ export function GardenGuide({ index = false }: { index?: boolean }) {
         <h2>{guide.map.title}</h2>
         <p>{guide.map.note}</p>
         <div className="planting-chart">
-          <img src={guide.map.image} width="622" height="568" alt="Five Texas regions for spring bush bean sowing. Dates for each region follow in the table." />
+          <img src={guide.map.image} width="650" height="600" alt="Eight Texas regions for spring bush bean sowing. Dates for each region follow in the table." />
           <table>
-            <caption>Spring sowing dates</caption>
+            <caption>Approximate sowing starts</caption>
             <thead><tr><th>Region</th><th>Bush beans</th><th>Radishes</th></tr></thead>
             <tbody>
-              {guide.map.regions.map(([region, beans, radishes], i) => (
-                <tr key={region}><th scope="row">{i + 1}. {region}</th><td>{beans}</td><td>{radishes}</td></tr>
+              {guide.map.regions.map(({ region, city, beans, radishes, source }, i) => (
+                <tr key={region}><th scope="row">{i + 1}. {region}<br /><a href={source}>{city}</a></th><td>{beans}</td><td>{radishes}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
-        <a href={guide.map.source}>Texas A&amp;M spring planting guide (PDF)</a>
+        <p>{guide.map.key}</p>
+        <h3>What to watch for in your area</h3>
+        <ol className="regional-tips">
+          {guide.map.regions.map(({ city, tip }) => <li key={city}><strong>{city}</strong> — {tip}</li>)}
+        </ol>
+        <a href="/good-roots">Plan your next planting with Good Roots Network</a>
       </div>
       <a href={guide.county}>Find your Texas A&amp;M AgriLife county office</a>
       {guide.sections.map(({ title, steps, image, alt, caption }) => (

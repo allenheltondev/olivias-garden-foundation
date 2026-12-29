@@ -81,36 +81,75 @@
   ],
   "county": "https://agrilifeextension.tamu.edu/counties/",
   "map": {
-    "title": "When can I sow seeds outdoors in Texas?",
-    "note": "Find your region on the bean map, then compare radishes below. These are spring planting windows. Near a boundary, check your county calendar. Wait for frost danger to pass before sowing beans.",
-    "source": "https://bcmgtx.org/wp-content/uploads/2022/07/Spring-Planting-Guide-for-Vegetable-Crops-Archives-Aggie-Horticulture.pdf",
+    "title": "When can I start sowing in Texas?",
+    "note": "Find your nearest city for an approximate start date. Check your county calendar and wait until frost danger passes for beans.",
     "image": "/guides/texas-spring-planting.svg",
     "regions": [
-      [
-        "Panhandle",
-        "Apr 15–May 15",
-        "Mar 1–Apr 1"
-      ],
-      [
-        "West & Plains",
-        "Apr 1–May 5",
-        "Feb 15–May 20"
-      ],
-      [
-        "North, Central & East",
-        "Mar 5–May 1",
-        "Feb 1–May 1"
-      ],
-      [
-        "South & Coast",
-        "Feb 10–Apr 15",
-        "Jan 15–Apr 15"
-      ],
-      [
-        "Lower Rio Grande Valley",
-        "Feb 1–Mar 15",
-        "Jan 1–Apr 1"
-      ]
-    ]
+      {
+        "region": "Panhandle",
+        "city": "Amarillo",
+        "beans": "Mid-Apr",
+        "radishes": "Early Mar",
+        "tip": "Watch for late freezes before sowing beans.",
+        "source": "https://bcmgtx.org/wp-content/uploads/2022/07/Spring-Planting-Guide-for-Vegetable-Crops-Archives-Aggie-Horticulture.pdf"
+      },
+      {
+        "region": "Far West",
+        "city": "El Paso",
+        "beans": "Apr 10",
+        "radishes": "Early Mar",
+        "tip": "Check moisture at seed depth after dry winds.",
+        "source": "https://txmg.org/elpaso/files/2025/02/2020-Vegetable-Planting-Calendar-EP-Gardens.pdf"
+      },
+      {
+        "region": "West Texas",
+        "city": "Lubbock",
+        "beans": "April",
+        "radishes": "Early Feb",
+        "tip": "Wait out cold snaps on the High Plains.",
+        "source": "https://agrilifeextension.tamu.edu/wp-content/uploads/2025/04/Vegetable-Planting-Calendar-1_Compress.pdf"
+      },
+      {
+        "region": "North Texas",
+        "city": "Rockwall",
+        "beans": "Mid-Mar",
+        "radishes": "Early Feb",
+        "tip": "Let sticky clay crumble before digging.",
+        "source": "https://txmg.org/rockwall/files/MG-Vegetable-Planting-Guide_2024.pdf"
+      },
+      {
+        "region": "East Texas",
+        "city": "Athens",
+        "beans": "Mar 10",
+        "radishes": "Mar 1",
+        "tip": "Water the soil so leaves stay dry in humid air.",
+        "source": "https://txmg.org/hendersonmg/files/2021/02/EAST_TX_VEG_PLANTING_GUIDE_20.pdf"
+      },
+      {
+        "region": "Central Texas",
+        "city": "Austin",
+        "beans": "Early Mar",
+        "radishes": "Mid-Jan",
+        "tip": "Sow radishes before heat makes roots woody.",
+        "source": "https://agrilifeextension.tamu.edu/wp-content/uploads/2025/01/VegetableGardenPlantingGuide-Jan2025-English.pdf"
+      },
+      {
+        "region": "Gulf Coast",
+        "city": "Houston",
+        "beans": "Early Mar",
+        "radishes": "Early Feb",
+        "tip": "Clear drainage holes after heavy rain.",
+        "source": "https://txmg.org/hcmga/files/2024/03/MarAprFinalEdit.pdf#page=28"
+      },
+      {
+        "region": "South & RGV",
+        "city": "McAllen",
+        "beans": "Early Mar",
+        "radishes": "September",
+        "tip": "In the Rio Grande Valley, sow radishes in fall.",
+        "source": "https://hidalgo.agrilife.org/files/2020/09/Vegetable-Planting-Guide-for-Rio-Grande-Valley.pdf"
+      }
+    ],
+    "key": "City links open PDFs. Amarillo uses a regional estimate. McAllen radishes grow September to mid-February."
   }
 }

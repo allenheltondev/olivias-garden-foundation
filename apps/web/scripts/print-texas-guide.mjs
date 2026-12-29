@@ -58,13 +58,14 @@ try {
       <header><img src="${await svg('public/images/icons/logo.svg')}" width="54" alt="">Olivia’s Garden<br>Foundation<small>Texas kitchen garden · 3/3</small></header>
       <h1>${guide.map.title}</h1>
       <p>${guide.map.note}</p>
-      <img style="display:block;margin:auto;width:495px" src="${await svg('public' + guide.map.image)}" alt="Spring planting regions for bush beans">
-      <table style="width:100%;text-align:left;line-height:1.5">
-        <tr><th>Region</th><th>Bush beans</th><th>Radishes</th></tr>
-        ${guide.map.regions.map(([region, beans, radishes], i) =>
-          `<tr><td>${i+1}. ${region}</td><td>${beans}</td><td>${radishes}</td></tr>`).join('')}
+      <img style="display:block;margin:auto;width:383px" src="${await svg('public' + guide.map.image)}" alt="Spring planting regions for bush beans">
+      <table style="width:100%;text-align:left;font-size:10.5pt;line-height:1.17;border-spacing:5px 3px">
+        <tr><th>Region / city</th><th>Bush beans</th><th>Radishes</th><th>Local tip</th></tr>
+        ${guide.map.regions.map(({ region, city, beans, radishes, source, tip }, i) =>
+          `<tr><td style="width:23%">${i+1}. ${region}<br><a href="${source}">${city}</a></td>
+            <td style="width:16%">${beans}</td><td style="width:16%">${radishes}</td><td>${tip}</td></tr>`).join('')}
       </table>
-      <footer><a href="${guide.map.source}">Texas A&amp;M spring planting guide</a> · <a href="${guide.county}">Find your county office</a></footer>
+      <p style="font-size:10pt">${guide.map.key} <a href="${guide.county}">Find your county office</a></p>
     </main></html>`);
   await page.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
   await page.pdf({ path: 'public' + guide.path + '.pdf', preferCSSPageSize: true, printBackground: true });
