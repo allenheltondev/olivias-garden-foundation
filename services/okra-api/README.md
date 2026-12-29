@@ -75,6 +75,9 @@ GOOGLE_ADDRESS_VALIDATION_KEY_PARAMETER_NAME="/ogf/okra/$ENV/google-address-vali
   npm run seed-requests:check-addresses -- --table "$TABLE" --usps --limit 25
 ```
 
+Add `--unsure` to check only the requests Amazon Location didn't verify: flagged ones and
+ones never checked. Add `--dry-run` to see how many that is first.
+
 A confirmed deliverable USPS address is stored in `matchedComponents` and is what gets mailed:
 tier `ready` when it matches the submission, `corrected` when USPS changed it (PO Boxes
 included). A missing house number on either side, a unit USPS doesn't confirm or match, a
