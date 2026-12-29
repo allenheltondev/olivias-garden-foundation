@@ -10,6 +10,7 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 }));
 
 vi.mock('../services/api', () => ({
+  cancelSubscription: vi.fn(),
   updateMe: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
@@ -66,6 +67,15 @@ describe('SettingsPage', () => {
     expect(
       screen.getByRole('button', { name: 'Edit location and sharing' })
     ).toBeInTheDocument();
+  });
+
+  it('offers cancelling on a paid plan only', () => {
+    const { unmount } = renderSettings(user);
+    expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeInTheDocument();
+    unmount();
+
+    renderSettings({ ...user, subscription: { tier: 'free', subscriptionStatus: 'none' } });
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
   });
 
   it('explains the gap instead of offering an editor when no grower profile exists', () => {

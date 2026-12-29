@@ -1,24 +1,21 @@
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { AuthenticatedRoot } from './AuthenticatedRoot';
 
-vi.mock('../hooks/useUser', () => ({
-  useUser: () => ({
-    user: {
-      id: 'grower-1',
-      email: 'ada@example.com',
-      displayName: 'Ada Lovelace',
-      userType: 'grower',
-      onboardingCompleted: true,
-      subscription: { tier: 'free' },
-    },
-    isLoading: false,
-    refreshUser: vi.fn(),
-  }),
-}));
+const signedInUser = {
+  id: 'grower-1',
+  email: 'ada@example.com',
+  displayName: 'Ada Lovelace',
+  userType: 'grower',
+  onboardingCompleted: true,
+  subscription: { tier: 'free' },
+};
+
+const useUser = vi.hoisted(() => vi.fn());
+vi.mock('../hooks/useUser', () => ({ useUser }));
 
 vi.mock('./AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -70,6 +67,27 @@ function renderRoot(initialEntries: string[], initialIndex = initialEntries.leng
     </MemoryRouter>
   );
 }
+
+beforeEach(() => {
+  useUser.mockReturnValue({ user: signedInUser, isLoading: false, refreshUser: vi.fn() });
+});
+
+describe('AuthenticatedRoot loading', () => {
+  it('waits for the first profile before showing a page', () => {
+    useUser.mockReturnValue({ user: null, isLoading: true, refreshUser: vi.fn() });
+    renderRoot(['/settings']);
+
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Settings page' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the page in place while the profile refreshes', async () => {
+    useUser.mockReturnValue({ user: signedInUser, isLoading: true, refreshUser: vi.fn() });
+    renderRoot(['/settings']);
+
+    expect(await screen.findByRole('heading', { name: 'Settings page' })).toBeInTheDocument();
+  });
+});
 
 describe('AuthenticatedRoot routes', () => {
   it.each([

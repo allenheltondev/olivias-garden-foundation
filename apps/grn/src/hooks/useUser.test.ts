@@ -146,6 +146,23 @@ describe('useUser', () => {
     });
   });
 
+  it('should keep the current user when a refresh fails', async () => {
+    vi.mocked(api.getMe).mockResolvedValueOnce(mockUserProfile);
+
+    const { result } = renderHook(() => useUser());
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    const apiError = new api.ApiError('Failed to fetch user', 500, 'correlation-id');
+    vi.mocked(api.getMe).mockRejectedValueOnce(apiError);
+    await act(() => result.current.refreshUser());
+
+    expect(result.current.user).toEqual(mockUserProfile);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toBe(apiError);
+  });
+
   it('should clear errors when clearError is called', async () => {
     const apiError = new api.ApiError('Failed to fetch user', 500, 'correlation-id');
     vi.mocked(api.getMe).mockRejectedValue(apiError);

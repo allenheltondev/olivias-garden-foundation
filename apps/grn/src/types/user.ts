@@ -35,6 +35,8 @@ export interface SubscriptionMetadata {
   tier: UserTier;
   subscriptionStatus?: string | null;
   proExpiresAt?: string | null;
+  /** The plan ends at `proExpiresAt` instead of renewing. */
+  cancelAtPeriodEnd?: boolean;
 }
 
 /**

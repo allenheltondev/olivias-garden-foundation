@@ -1,17 +1,12 @@
 import { Link } from 'react-router-dom';
 import { Card, Panel, SectionHeading } from '@olivias/ui';
+import { MembershipCard } from '../components/Settings/MembershipCard';
 import { ProfileForm } from '../components/Settings/ProfileForm';
 import type { UserProfile } from '../types/user';
 
-const membershipLabels = {
-  free: 'Free',
-  supporter: 'Supporter',
-  pro: 'Pro',
-} as const;
-
 export interface SettingsPageProps {
   user: UserProfile | null;
-  /** Reloads the signed-in user after a profile edit. */
+  /** Reloads the signed-in user after a profile edit or a plan change. */
   refreshUser?: () => Promise<void> | void;
 }
 
@@ -47,15 +42,7 @@ export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
             )}
           </Card>
 
-          <Card id="membership" padding="6" className="grn-settings-card">
-            <h2>Membership</h2>
-            <dl className="grn-settings-details">
-              <dt>Plan</dt>
-              <dd>{membershipLabels[user.subscription.tier]}</dd>
-              <dt>Status</dt>
-              <dd>{user.subscription.subscriptionStatus || 'Active'}</dd>
-            </dl>
-          </Card>
+          <MembershipCard subscription={user.subscription} refreshUser={refreshUser} />
         </div>
       ) : (
         <Panel className="grn-page-error">

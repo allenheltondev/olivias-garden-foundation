@@ -1,3 +1,9 @@
+.grn-dashboard .grn-today-notice a {
+  flex: none;
+  color: var(--og-color-moss);
+  font-weight: 650;
+}
+
 /* One focal action, followed by quieter supporting rows. */
 .grn-dashboard .grn-today-focus {
   grid-template-columns: minmax(0, 1fr);

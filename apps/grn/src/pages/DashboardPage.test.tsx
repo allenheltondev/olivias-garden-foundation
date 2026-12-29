@@ -292,6 +292,75 @@ describe('DashboardPage', () => {
     });
   });
 
+  describe('trial countdown', () => {
+    const HOUR_MS = 60 * 60 * 1000;
+
+    /** A trial ending this many hours from now, or already over when negative. */
+    function trialEndingIn(hours: number, overrides: Partial<UserProfile['subscription']> = {}) {
+      return {
+        ...profile,
+        subscription: {
+          tier: 'pro',
+          subscriptionStatus: 'trialing',
+          proExpiresAt: new Date(Date.now() + hours * HOUR_MS).toISOString(),
+          ...overrides,
+        },
+      } as UserProfile;
+    }
+
+    const findBanner = async () =>
+      (await screen.findByRole('link', { name: 'Manage subscription' })).parentElement;
+
+    it('counts down quietly while more than three days are left', async () => {
+      renderPage(trialEndingIn(5 * 24 - 1));
+
+      const banner = await findBanner();
+      expect(banner).toHaveTextContent('5 days left in your Pro trial.');
+      expect(banner).toHaveAttribute('role', 'status');
+      expect(banner).not.toHaveClass('grn-today-notice--warning');
+    });
+
+    it.each([
+      [3 * 24 - 1, '3 days left in your Pro trial.'],
+      [2, '1 day left in your Pro trial.'],
+      [-1, 'Your Pro trial has ended.'],
+    ])('warns in the last three days (%s hours left)', async (hours, copy) => {
+      renderPage(trialEndingIn(hours));
+
+      const banner = await findBanner();
+      expect(banner).toHaveTextContent(copy);
+      expect(banner).toHaveAttribute('role', 'alert');
+      expect(banner).toHaveClass('grn-today-notice--warning');
+    });
+
+    it('says a cancelled trial will not renew', async () => {
+      renderPage(trialEndingIn(5 * 24 - 1, { cancelAtPeriodEnd: true }));
+
+      expect(await findBanner()).toHaveTextContent('and will not renew.');
+    });
+
+    it('links to the membership card in Settings', async () => {
+      renderPage(trialEndingIn(24));
+
+      expect(await screen.findByRole('link', { name: 'Manage subscription' })).toHaveAttribute(
+        'href',
+        '/settings#membership'
+      );
+    });
+
+    it.each([
+      ['a free account', { tier: 'free', subscriptionStatus: 'none', proExpiresAt: null }],
+      ['an active plan', { subscriptionStatus: 'active' }],
+      ['a trial with no end date', { proExpiresAt: null }],
+    ] as const)('shows nothing for %s', async (_label, subscription) => {
+      renderPage(trialEndingIn(24, subscription));
+
+      expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+      expect(screen.queryByText(/Pro trial/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Manage subscription' })).not.toBeInTheDocument();
+    });
+  });
+
   it('shows a focused loader while the initial action sources are pending', () => {
     mockListMyCrops.mockReturnValue(new Promise(() => undefined));
     mockListReminders.mockReturnValue(new Promise(() => undefined));

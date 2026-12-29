@@ -1,0 +1,41 @@
+.grn-membership > .og-card-body > .og-form-feedback,
+.grn-membership > .og-card-body > .og-button,
+.grn-membership__confirm {
+  margin-top: 1rem;
+}
+
+.grn-membership__confirm {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid rgba(168, 104, 31, 0.3);
+  border-radius: 0.8rem;
+  background: rgba(225, 181, 83, 0.14);
+}
+
+.grn-membership__confirm h3 {
+  margin: 0;
+  color: var(--og-color-soil);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: normal;
+}
+
+.grn-membership__confirm p {
+  margin: 0;
+  max-width: 56ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.grn-membership__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+/* Opening the confirmation focuses it. On a phone, that has to scroll both
+   buttons clear of the bottom navigation bar. */
+.grn-membership__actions .og-button {
+  scroll-margin-bottom: 9rem;
+}

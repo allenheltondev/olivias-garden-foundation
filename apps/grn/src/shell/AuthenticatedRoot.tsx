@@ -78,7 +78,9 @@ export function AuthenticatedRoot() {
   return (
     <AppShell user={user}>
       <Suspense fallback={<MainLoader />}>
-        {isLoading ? (
+        {/* Only the first load has nothing to show. Replacing the page during a
+            refresh would discard what the grower just did on it. */}
+        {isLoading && !user ? (
           <MainLoader />
         ) : (
           <OnboardingGuard user={user} refreshUser={refreshUser}>

@@ -58,11 +58,9 @@ export function useUser() {
         correlationId: err.correlationId,
       });
 
-      setUserState({
-        user: null,
-        isLoading: false,
-        error: err,
-      });
+      // Keep the profile we had: without one, a grower who is already set up
+      // would be sent back to onboarding.
+      setUserState((prev) => ({ ...prev, isLoading: false, error: err }));
     }
   }, []);
 
