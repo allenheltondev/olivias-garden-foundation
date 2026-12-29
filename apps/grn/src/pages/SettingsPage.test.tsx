@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { cancelSubscription } from '../services/api';
 import type { UserProfile } from '../types/user';
 import { SettingsPage } from './SettingsPage';
 
@@ -10,17 +12,22 @@ vi.mock('../components/Settings/ApiKeysPanel', () => ({
 }));
 
 vi.mock('../services/api', () => ({
+  cancelSubscription: vi.fn().mockResolvedValue({
+    status: 'cancel_scheduled',
+    cancelAtPeriodEnd: true,
+    currentPeriodEnd: null,
+  }),
   updateMe: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
 }));
 
-function renderSettings(profile: UserProfile) {
+function renderSettings(profile: UserProfile, refreshUser = vi.fn()) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <SettingsPage user={profile} refreshUser={vi.fn()} />
+        <SettingsPage user={profile} refreshUser={refreshUser} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -66,6 +73,19 @@ describe('SettingsPage', () => {
     expect(
       screen.getByRole('button', { name: 'Edit location and sharing' })
     ).toBeInTheDocument();
+  });
+
+  it('lets a paying grower cancel, then reloads their membership', async () => {
+    const refreshUser = vi.fn();
+    renderSettings(user, refreshUser);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    expect(cancelSubscription).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+
+    expect(await screen.findByText(/Cancellation scheduled/)).toBeInTheDocument();
+    expect(cancelSubscription).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(refreshUser).toHaveBeenCalledTimes(1));
   });
 
   it('explains the gap instead of offering an editor when no grower profile exists', () => {

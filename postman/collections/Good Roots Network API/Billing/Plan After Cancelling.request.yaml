@@ -1,0 +1,31 @@
+$kind: http-request
+name: Plan After Cancelling
+description: |-
+  A cancelled plan stays until its period ends: the tier is unchanged and
+  `GET /me` says that it will not renew.
+method: GET
+url: '{{baseUrl}}/me'
+order: 1300
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const subscription = pm.response.json().subscription;
+
+      if (pm.variables.get("expectActiveSubscription") === "true") {
+          pm.test("The plan is still there and set to end", function () {
+              pm.expect(subscription.tier).to.not.eql("free");
+              pm.expect(subscription.cancelAtPeriodEnd).to.eql(true);
+          });
+      } else {
+          pm.test("A refused cancellation is not recorded", function () {
+              pm.expect(subscription.cancelAtPeriodEnd).to.eql(false);
+          });
+      }

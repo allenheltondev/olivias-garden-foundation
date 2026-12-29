@@ -23,6 +23,47 @@
       '500':
         $ref: '../schemas/_responses.yaml#/ErrorResponse'
 
+/billing/cancel-subscription:
+  post:
+    tags: [Billing, Idempotent]
+    summary: Cancel the caller's paid plan at the end of its current period
+    description: |
+      Stops the Stripe subscription from renewing. The plan and everything it
+      unlocks stay until `currentPeriodEnd`, and a trial ends without a charge.
+      Until then `GET /me` reports `subscription.cancelAtPeriodEnd: true`.
+
+      Safe to repeat: cancelling again returns the same result.
+    operationId: cancelSubscription
+    responses:
+      '200':
+        description: The plan will end with its current period
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/billing.yaml#/CancelSubscriptionResponse'
+      '401':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '409':
+        description: The caller is on the free plan or has no Stripe subscription
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/billing.yaml#/NoActiveSubscriptionResponse'
+      '500':
+        $ref: '../schemas/_responses.yaml#/ErrorResponse'
+      '502':
+        description: Stripe did not confirm the cancellation; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/_responses.yaml#/ErrorSchema'
+      '503':
+        description: Stripe is not configured in this environment
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/_responses.yaml#/ErrorSchema'
+
 /billing/webhook:
   post:
     tags: [Billing, Idempotent, Public]

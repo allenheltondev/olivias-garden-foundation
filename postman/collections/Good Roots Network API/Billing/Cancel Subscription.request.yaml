@@ -1,0 +1,47 @@
+$kind: http-request
+name: Cancel Subscription
+description: |-
+  Set the caller's paid plan to end with its current period.
+
+  The seeded CI users have a plan but no Stripe subscription, so by default this
+  expects 409. To check the 200, run with `expectActiveSubscription=true` and a
+  token whose user has a Stripe test-mode subscription. That subscription is
+  left set to cancel.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1100
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.collectionVariables.set(
+          "cancelSubscriptionSnapshot",
+          JSON.stringify({ code: pm.response.code, body: pm.response.text() })
+      );
+
+      if (pm.variables.get("expectActiveSubscription") === "true") {
+          pm.test("Status code is 200", function () {
+              pm.response.to.have.status(200);
+          });
+
+          pm.test("The plan is set to end with its current period", function () {
+              const body = pm.response.json();
+              pm.expect(body).to.have.all.keys("status", "cancelAtPeriodEnd", "currentPeriodEnd");
+              pm.expect(body.status).to.eql("cancel_scheduled");
+              pm.expect(body.cancelAtPeriodEnd).to.eql(true);
+              if (body.currentPeriodEnd !== null) {
+                  pm.expect(Date.parse(body.currentPeriodEnd)).to.be.a("number").and.not.NaN;
+              }
+          });
+      } else {
+          pm.test("Status code is 409", function () {
+              pm.response.to.have.status(409);
+          });
+
+          pm.test("There is no active subscription to cancel", function () {
+              pm.expect(pm.response.json()).to.eql({ error: "no_active_subscription" });
+          });
+      }

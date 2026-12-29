@@ -1,0 +1,20 @@
+$kind: http-request
+name: Cancel Subscription Again
+description: |-
+  Repeat the cancellation. A retry, or a second click, gets exactly the answer
+  the first request got.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1200
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code and body match the first cancellation", function () {
+          const first = JSON.parse(pm.collectionVariables.get("cancelSubscriptionSnapshot"));
+          pm.expect(pm.response.code).to.eql(first.code);
+          pm.expect(pm.response.json()).to.eql(JSON.parse(first.body));
+      });

@@ -292,6 +292,31 @@ describe('DashboardPage', () => {
     });
   });
 
+  it("counts down the signed-in grower's Pro trial", async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    renderPage({
+      ...profile,
+      subscription: {
+        tier: 'pro',
+        subscriptionStatus: 'trialing',
+        // Half a day short of ten, so the time the test takes cannot change the count.
+        proExpiresAt: new Date(Date.now() + 9.5 * DAY_MS).toISOString(),
+      },
+    });
+
+    expect(await screen.findByText(/^10 days left in your Pro trial/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Manage subscription' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings');
+  });
+
+  it('shows no trial countdown to a grower who is not in a trial', async () => {
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+    expect(screen.queryByText(/Pro trial/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Manage subscription' })).not.toBeInTheDocument();
+  });
+
   it('shows a focused loader while the initial action sources are pending', () => {
     mockListMyCrops.mockReturnValue(new Promise(() => undefined));
     mockListReminders.mockReturnValue(new Promise(() => undefined));

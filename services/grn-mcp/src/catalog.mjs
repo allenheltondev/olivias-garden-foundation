@@ -32,6 +32,8 @@ export const EXCLUDED = {
   adminListApiAccessRequests: 'admin only',
   adminApproveApiAccessRequest: 'admin only',
   adminDenyApiAccessRequest: 'admin only',
+  // Ends a paid plan, which the app only does behind its own confirmation step.
+  cancelSubscription: 'the grower confirms this in the app',
   // Not grower actions.
   handleStripeWebhook: 'called by Stripe only',
   trackProEvent: "the app's own usage analytics"

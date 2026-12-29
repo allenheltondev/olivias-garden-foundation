@@ -1,0 +1,24 @@
+$kind: http-request
+name: 'Free Plan - Cancel Subscription - Expect 409 Conflict'
+description: |-
+  A free-tier grower has no subscription to cancel, so the request is refused
+  with 409 and Stripe is never asked.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 4000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });
+
+      pm.test("There is no active subscription to cancel", function () {
+          pm.expect(pm.response.json()).to.eql({ error: "no_active_subscription" });
+      });

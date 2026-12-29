@@ -5,6 +5,7 @@ import { Button, Card, GardenIcon, Panel, SectionHeading } from '@olivias/ui';
 import { getDerivedFeed, listMyBeds, listMyCrops, listReminders } from '../services/api';
 import { listClaims } from '../services/claims';
 import type { UserProfile } from '../types/user';
+import { TrialBanner } from '../components/Billing/TrialBanner';
 import { PlantLoader } from '../components/branding/PlantLoader';
 import { createLogger } from '../utils/logging';
 import { recordTodayActionOpen } from '../utils/todayActionTracking';
@@ -149,6 +150,8 @@ export function DashboardPage({ user }: DashboardPageProps) {
           ? 'One plant is enough to begin. Let’s make this garden yours.'
           : 'Your next useful step, and a little perspective on the season ahead.'}
       />
+
+      <TrialBanner subscription={user?.subscription} />
 
       {!isOnline ? (
         <div className="grn-today-notice" role="status">

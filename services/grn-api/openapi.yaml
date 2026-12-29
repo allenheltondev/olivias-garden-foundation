@@ -18,7 +18,7 @@ tags:
   - name: API Keys
     description: Personal API keys for programmatic access; authenticate as the owning user
   - name: Billing
-    description: Stripe checkout and webhook lifecycle
+    description: Stripe checkout, cancellation, and webhook lifecycle
   - name: Crop Library
     description: Per-user grower crop library CRUD
   - name: Catalog
@@ -74,6 +74,8 @@ paths:
     $ref: 'openapi/paths/profile.yaml#/~1users~1{userId}'
   /billing/checkout-session:
     $ref: 'openapi/paths/billing.yaml#/~1billing~1checkout-session'
+  /billing/cancel-subscription:
+    $ref: 'openapi/paths/billing.yaml#/~1billing~1cancel-subscription'
   /billing/webhook:
     $ref: 'openapi/paths/billing.yaml#/~1billing~1webhook'
   /crops:

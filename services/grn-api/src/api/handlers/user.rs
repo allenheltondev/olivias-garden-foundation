@@ -352,7 +352,7 @@ async fn load_user_row(
 ) -> Result<Option<Row>, lambda_http::Error> {
     client
         .query_opt(
-            "select id, email::text as email, display_name, is_verified, user_type, onboarding_completed, tier, subscription_status, pro_expires_at, created_at from users where id = $1 and deleted_at is null",
+            "select id, email::text as email, display_name, is_verified, user_type, onboarding_completed, tier, subscription_status, pro_expires_at, subscription_cancel_at_period_end, created_at from users where id = $1 and deleted_at is null",
             &[&user_id],
         )
         .await
@@ -520,6 +520,7 @@ async fn to_me_response(
             pro_expires_at: user_row
                 .get::<_, Option<chrono::DateTime<chrono::Utc>>>("pro_expires_at")
                 .map(|v| v.to_rfc3339()),
+            cancel_at_period_end: user_row.get("subscription_cancel_at_period_end"),
         },
         gardener_tier,
         badge_cabinet,
