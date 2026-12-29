@@ -235,6 +235,9 @@ Resources:
             FunctionPayloadType: REQUEST
             FunctionArn: !GetAtt LambdaAuthorizerFunction.Arn
             Identity:
+              # Tier comes from users.tier on every request; a cached policy
+              # would delay an upgrade/downgrade by the cache TTL.
+              ReauthorizeEvery: 0
               Headers:
                 - Authorization
       MethodSettings:
