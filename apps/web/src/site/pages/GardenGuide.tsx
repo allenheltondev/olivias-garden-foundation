@@ -105,10 +105,14 @@ function Planner() {
   const matches = (zipAreas as Record<string, string[]>)[plan.zip] || [];
   const county = counties.find((c) => c.fips === plan.county);
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' });
-  const frost = plan.frost.slice(5) || county?.lastFrost || '';
-  const year = Number(today.slice(0, 4));
-  const frostYear = Number(plan.frost.slice(0, 4)) || year + Number(today > year + '-' + frost);
   const selected = crops.filter((c) => plan.ids.includes(c.id));
+  // Older saved plans include a year. Only the yard's month and day recur.
+  const frost = plan.frost.slice(-5) || county?.lastFrost || '';
+  const seasons = frost
+    ? (selected.length ? selected : crops).map((crop) => schedule(crop, frost, today).year)
+    : [];
+  const frostYear = Math.min(...seasons);
+  const frostDates = [...new Set(seasons)].sort().map((year) => date(year + '-' + frost));
   const harvest: Record<string, string> = guide.harvest;
   const supplies = [
     ...selected.map((c) => c.name + ' (' + c.buy + ')'),
@@ -143,7 +147,7 @@ function Planner() {
   }
   function timing(c: (typeof crops)[number]) {
     if (!frost) return 'Choose a county for dates.';
-    const { start, end } = schedule(c, plan.frost || frost, today);
+    const { start, end } = schedule(c, frost, today);
     return (today >= start ? 'Plant now, through ' : 'Plant starting ' + date(start) + ' to ') + date(end);
   }
   return (
@@ -223,12 +227,13 @@ function Planner() {
                 Know your yard runs colder? Change it.
                 <input
                   type="date"
-                  min={year + '-01-01'}
-                  max={year + 1 + '-12-31'}
+                  min={frostYear + '-01-01'}
+                  max={frostYear + '-12-31'}
                   value={frostYear + '-' + frost}
-                  onChange={(e) => update({ frost: e.target.value })}
+                  onChange={(e) => update({ frost: e.target.value.slice(-5) })}
                 />
               </label>
+              <small>The month and day apply to each planting season.</small>
             </div>
           )}
         </div>
@@ -433,7 +438,7 @@ function Planner() {
         {!selected.length && <p>Choose crops above to see when to harvest.</p>}
         <div className="stages">
           {selected.map((c) => {
-            const estimate = frost && schedule(c, plan.frost || frost, today).harvest;
+            const estimate = frost && schedule(c, frost, today).harvest;
             return (
               <div key={c.id}>
                 {cropIcon(c.id)}
@@ -455,7 +460,7 @@ function Planner() {
         <h2>My garden plan</h2>
         <p>
           {county
-            ? county.county + ' County · Last frost ' + date(frostYear + '-' + frost)
+            ? county.county + ' County · Last frost ' + frostDates.join(' and ')
             : 'Choose a county for planting dates.'}
         </p>
         <p>

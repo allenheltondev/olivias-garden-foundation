@@ -33,3 +33,18 @@ test('find, personalize and download the Texas checklist on a phone', async ({ p
   await article.getByRole('button', {name:'Start over'}).click();
   await expect(article.getByRole('combobox', { name: 'Texas county' })).toHaveValue('');
 });
+
+test('editing the frost date keeps the active Collin tomato season in the printed plan', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-04-01T12:00:00Z'));
+  await page.goto(guide.path);
+  await page.getByRole('combobox', { name: 'Texas county' }).selectOption('48085');
+  await page.locator('.tier button').filter({ hasText: 'Tomatoes' }).click();
+  const frost = page.getByLabel('Know your yard runs colder? Change it.');
+  const plan = page.locator('#my-plan');
+  await expect(frost).toHaveValue('2027-03-17');
+  await expect(plan).toContainText('Plant now, through April 14, 2027');
+  await frost.fill('2027-03-18');
+  await page.emulateMedia({ media: 'print' });
+  await expect(plan).toContainText('Last frost March 18, 2027');
+  await expect(plan).toContainText('Plant now, through April 15, 2027');
+});

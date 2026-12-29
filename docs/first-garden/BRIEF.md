@@ -179,7 +179,7 @@ At the end: **My garden plan**, a summary card with county, last frost, spot, ea
 
 - `start = lastFrost + 7 × startWeeksFromLastFrost`, `end = lastFrost + 7 × endWeeksFromLastFrost`, from `crops.json`. Negative weeks are before last frost.
 - Use calendar dates only, never local-midnight timestamps. Compute in UTC, format as "March 24 to April 14".
-- Season year: use this year's last frost until that crop's window has ended, then use next year's.
+- For each crop, start with this year's last frost and advance until the window ends on or after today. A winter crop can require two advances. Use the earliest applicable season in the frost field and apply month/day edits across seasons.
 - Status per crop: before the window "Plant starting March 24"; inside it "Plant now, through April 14"; after it, next year's dates.
 - First harvest: planting start plus `daysToHarvest[0]`, shown as "around June 2" (tomatoes, Collin County, 2027).
 - An edited last-frost date overrides the county date everywhere.

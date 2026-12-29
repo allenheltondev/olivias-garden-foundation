@@ -7,8 +7,7 @@ export function shift(date: string, days: number) {
 }
 
 export function schedule(crop: (typeof crops)[number], frost: string, today: string) {
-  const override = frost.length === 10;
-  let year = Math.max(Number(today.slice(0, 4)), override ? Number(frost.slice(0, 4)) : 0);
+  let year = Number(today.slice(0, 4));
   const windowFor = (y: number) => {
     const base = y + '-' + frost.slice(-5);
     return {
@@ -17,7 +16,8 @@ export function schedule(crop: (typeof crops)[number], frost: string, today: str
     };
   };
   let dates = windowFor(year);
-  if (today > dates.end) dates = windowFor(++year);
+  // A winter planting window can close before its frost year begins.
+  while (today > dates.end) dates = windowFor(++year);
   const harvest = crop.daysToHarvest && shift(dates.start, crop.daysToHarvest[0]);
   return { ...dates, harvest, year };
 }

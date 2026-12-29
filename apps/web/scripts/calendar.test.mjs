@@ -26,3 +26,12 @@ test('all mapped counties are supported', () => {
   for (const id of Object.values(zip).flat()) assert.ok(valid.has(id));
   assert.ok(zip['79901'].includes('48141'));
 });
+
+test('Cameron potatoes roll twice while lettuce is still in season', () => {
+  const frost = data.counties.find((c) => c.county === 'Cameron').lastFrost;
+  const window = (id) => schedule(crops.find((c) => c.id === id), frost, '2026-12-29');
+  const potato = window('potato');
+  const lettuce = window('lettuce');
+  assert.deepEqual([potato.start, potato.end], ['2027-12-07', '2027-12-21']);
+  assert.deepEqual([lettuce.start, lettuce.end], ['2026-12-07', '2027-02-01']);
+});
