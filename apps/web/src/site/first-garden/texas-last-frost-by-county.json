@@ -1,0 +1,1783 @@
+{
+ "note": "Estimated average (50% chance) last 32F freeze. Day of year in a non-leap year. Interpolated from 141 weather stations; see BRIEF.md.",
+ "counties": [
+  {
+   "fips": "48001",
+   "county": "Anderson",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48003",
+   "county": "Andrews",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48005",
+   "county": "Angelina",
+   "lastFrostDoy": 68,
+   "lastFrost": "03-09",
+   "zone": 4
+  },
+  {
+   "fips": "48007",
+   "county": "Aransas",
+   "lastFrostDoy": 38,
+   "lastFrost": "02-07",
+   "zone": 6
+  },
+  {
+   "fips": "48009",
+   "county": "Archer",
+   "lastFrostDoy": 87,
+   "lastFrost": "03-28",
+   "zone": 3
+  },
+  {
+   "fips": "48011",
+   "county": "Armstrong",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48013",
+   "county": "Atascosa",
+   "lastFrostDoy": 55,
+   "lastFrost": "02-24",
+   "zone": 5
+  },
+  {
+   "fips": "48015",
+   "county": "Austin",
+   "lastFrostDoy": 54,
+   "lastFrost": "02-23",
+   "zone": 5
+  },
+  {
+   "fips": "48017",
+   "county": "Bailey",
+   "lastFrostDoy": 105,
+   "lastFrost": "04-15",
+   "zone": 1
+  },
+  {
+   "fips": "48019",
+   "county": "Bandera",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48021",
+   "county": "Bastrop",
+   "lastFrostDoy": 59,
+   "lastFrost": "02-28",
+   "zone": 5
+  },
+  {
+   "fips": "48023",
+   "county": "Baylor",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48025",
+   "county": "Bee",
+   "lastFrostDoy": 46,
+   "lastFrost": "02-15",
+   "zone": 5
+  },
+  {
+   "fips": "48027",
+   "county": "Bell",
+   "lastFrostDoy": 71,
+   "lastFrost": "03-12",
+   "zone": 4
+  },
+  {
+   "fips": "48029",
+   "county": "Bexar",
+   "lastFrostDoy": 63,
+   "lastFrost": "03-04",
+   "zone": 4
+  },
+  {
+   "fips": "48031",
+   "county": "Blanco",
+   "lastFrostDoy": 68,
+   "lastFrost": "03-09",
+   "zone": 4
+  },
+  {
+   "fips": "48033",
+   "county": "Borden",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48035",
+   "county": "Bosque",
+   "lastFrostDoy": 77,
+   "lastFrost": "03-18",
+   "zone": 3
+  },
+  {
+   "fips": "48037",
+   "county": "Bowie",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48039",
+   "county": "Brazoria",
+   "lastFrostDoy": 37,
+   "lastFrost": "02-06",
+   "zone": 6
+  },
+  {
+   "fips": "48041",
+   "county": "Brazos",
+   "lastFrostDoy": 62,
+   "lastFrost": "03-03",
+   "zone": 4
+  },
+  {
+   "fips": "48043",
+   "county": "Brewster",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48045",
+   "county": "Briscoe",
+   "lastFrostDoy": 100,
+   "lastFrost": "04-10",
+   "zone": 2
+  },
+  {
+   "fips": "48047",
+   "county": "Brooks",
+   "lastFrostDoy": 37,
+   "lastFrost": "02-06",
+   "zone": 6
+  },
+  {
+   "fips": "48049",
+   "county": "Brown",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48051",
+   "county": "Burleson",
+   "lastFrostDoy": 61,
+   "lastFrost": "03-02",
+   "zone": 4
+  },
+  {
+   "fips": "48053",
+   "county": "Burnet",
+   "lastFrostDoy": 70,
+   "lastFrost": "03-11",
+   "zone": 4
+  },
+  {
+   "fips": "48055",
+   "county": "Caldwell",
+   "lastFrostDoy": 59,
+   "lastFrost": "02-28",
+   "zone": 5
+  },
+  {
+   "fips": "48057",
+   "county": "Calhoun",
+   "lastFrostDoy": 40,
+   "lastFrost": "02-09",
+   "zone": 5
+  },
+  {
+   "fips": "48059",
+   "county": "Callahan",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48061",
+   "county": "Cameron",
+   "lastFrostDoy": 18,
+   "lastFrost": "01-18",
+   "zone": 6
+  },
+  {
+   "fips": "48063",
+   "county": "Camp",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48065",
+   "county": "Carson",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48067",
+   "county": "Cass",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48069",
+   "county": "Castro",
+   "lastFrostDoy": 107,
+   "lastFrost": "04-17",
+   "zone": 1
+  },
+  {
+   "fips": "48071",
+   "county": "Chambers",
+   "lastFrostDoy": 43,
+   "lastFrost": "02-12",
+   "zone": 5
+  },
+  {
+   "fips": "48073",
+   "county": "Cherokee",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48075",
+   "county": "Childress",
+   "lastFrostDoy": 93,
+   "lastFrost": "04-03",
+   "zone": 2
+  },
+  {
+   "fips": "48077",
+   "county": "Clay",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48079",
+   "county": "Cochran",
+   "lastFrostDoy": 101,
+   "lastFrost": "04-11",
+   "zone": 1
+  },
+  {
+   "fips": "48081",
+   "county": "Coke",
+   "lastFrostDoy": 85,
+   "lastFrost": "03-26",
+   "zone": 3
+  },
+  {
+   "fips": "48083",
+   "county": "Coleman",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48085",
+   "county": "Collin",
+   "lastFrostDoy": 76,
+   "lastFrost": "03-17",
+   "zone": 3
+  },
+  {
+   "fips": "48087",
+   "county": "Collingsworth",
+   "lastFrostDoy": 96,
+   "lastFrost": "04-06",
+   "zone": 2
+  },
+  {
+   "fips": "48089",
+   "county": "Colorado",
+   "lastFrostDoy": 51,
+   "lastFrost": "02-20",
+   "zone": 5
+  },
+  {
+   "fips": "48091",
+   "county": "Comal",
+   "lastFrostDoy": 64,
+   "lastFrost": "03-05",
+   "zone": 4
+  },
+  {
+   "fips": "48093",
+   "county": "Comanche",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48095",
+   "county": "Concho",
+   "lastFrostDoy": 85,
+   "lastFrost": "03-26",
+   "zone": 3
+  },
+  {
+   "fips": "48097",
+   "county": "Cooke",
+   "lastFrostDoy": 80,
+   "lastFrost": "03-21",
+   "zone": 3
+  },
+  {
+   "fips": "48099",
+   "county": "Coryell",
+   "lastFrostDoy": 75,
+   "lastFrost": "03-16",
+   "zone": 3
+  },
+  {
+   "fips": "48101",
+   "county": "Cottle",
+   "lastFrostDoy": 92,
+   "lastFrost": "04-02",
+   "zone": 2
+  },
+  {
+   "fips": "48103",
+   "county": "Crane",
+   "lastFrostDoy": 81,
+   "lastFrost": "03-22",
+   "zone": 3
+  },
+  {
+   "fips": "48105",
+   "county": "Crockett",
+   "lastFrostDoy": 80,
+   "lastFrost": "03-21",
+   "zone": 3
+  },
+  {
+   "fips": "48107",
+   "county": "Crosby",
+   "lastFrostDoy": 95,
+   "lastFrost": "04-05",
+   "zone": 2
+  },
+  {
+   "fips": "48109",
+   "county": "Culberson",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48111",
+   "county": "Dallam",
+   "lastFrostDoy": 110,
+   "lastFrost": "04-20",
+   "zone": 1
+  },
+  {
+   "fips": "48113",
+   "county": "Dallas",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48115",
+   "county": "Dawson",
+   "lastFrostDoy": 91,
+   "lastFrost": "04-01",
+   "zone": 2
+  },
+  {
+   "fips": "48117",
+   "county": "Deaf Smith",
+   "lastFrostDoy": 108,
+   "lastFrost": "04-18",
+   "zone": 1
+  },
+  {
+   "fips": "48119",
+   "county": "Delta",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48121",
+   "county": "Denton",
+   "lastFrostDoy": 78,
+   "lastFrost": "03-19",
+   "zone": 3
+  },
+  {
+   "fips": "48123",
+   "county": "DeWitt",
+   "lastFrostDoy": 52,
+   "lastFrost": "02-21",
+   "zone": 5
+  },
+  {
+   "fips": "48125",
+   "county": "Dickens",
+   "lastFrostDoy": 94,
+   "lastFrost": "04-04",
+   "zone": 2
+  },
+  {
+   "fips": "48127",
+   "county": "Dimmit",
+   "lastFrostDoy": 51,
+   "lastFrost": "02-20",
+   "zone": 5
+  },
+  {
+   "fips": "48129",
+   "county": "Donley",
+   "lastFrostDoy": 100,
+   "lastFrost": "04-10",
+   "zone": 2
+  },
+  {
+   "fips": "48131",
+   "county": "Duval",
+   "lastFrostDoy": 41,
+   "lastFrost": "02-10",
+   "zone": 5
+  },
+  {
+   "fips": "48133",
+   "county": "Eastland",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48135",
+   "county": "Ector",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48137",
+   "county": "Edwards",
+   "lastFrostDoy": 77,
+   "lastFrost": "03-18",
+   "zone": 3
+  },
+  {
+   "fips": "48141",
+   "county": "El Paso",
+   "lastFrostDoy": 75,
+   "lastFrost": "03-16",
+   "zone": 3
+  },
+  {
+   "fips": "48139",
+   "county": "Ellis",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48143",
+   "county": "Erath",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48145",
+   "county": "Falls",
+   "lastFrostDoy": 69,
+   "lastFrost": "03-10",
+   "zone": 4
+  },
+  {
+   "fips": "48147",
+   "county": "Fannin",
+   "lastFrostDoy": 75,
+   "lastFrost": "03-16",
+   "zone": 3
+  },
+  {
+   "fips": "48149",
+   "county": "Fayette",
+   "lastFrostDoy": 57,
+   "lastFrost": "02-26",
+   "zone": 5
+  },
+  {
+   "fips": "48151",
+   "county": "Fisher",
+   "lastFrostDoy": 88,
+   "lastFrost": "03-29",
+   "zone": 3
+  },
+  {
+   "fips": "48153",
+   "county": "Floyd",
+   "lastFrostDoy": 99,
+   "lastFrost": "04-09",
+   "zone": 2
+  },
+  {
+   "fips": "48155",
+   "county": "Foard",
+   "lastFrostDoy": 91,
+   "lastFrost": "04-01",
+   "zone": 2
+  },
+  {
+   "fips": "48157",
+   "county": "Fort Bend",
+   "lastFrostDoy": 46,
+   "lastFrost": "02-15",
+   "zone": 5
+  },
+  {
+   "fips": "48159",
+   "county": "Franklin",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48161",
+   "county": "Freestone",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48163",
+   "county": "Frio",
+   "lastFrostDoy": 56,
+   "lastFrost": "02-25",
+   "zone": 5
+  },
+  {
+   "fips": "48165",
+   "county": "Gaines",
+   "lastFrostDoy": 92,
+   "lastFrost": "04-02",
+   "zone": 2
+  },
+  {
+   "fips": "48167",
+   "county": "Galveston",
+   "lastFrostDoy": 37,
+   "lastFrost": "02-06",
+   "zone": 6
+  },
+  {
+   "fips": "48169",
+   "county": "Garza",
+   "lastFrostDoy": 91,
+   "lastFrost": "04-01",
+   "zone": 2
+  },
+  {
+   "fips": "48171",
+   "county": "Gillespie",
+   "lastFrostDoy": 77,
+   "lastFrost": "03-18",
+   "zone": 3
+  },
+  {
+   "fips": "48173",
+   "county": "Glasscock",
+   "lastFrostDoy": 85,
+   "lastFrost": "03-26",
+   "zone": 3
+  },
+  {
+   "fips": "48175",
+   "county": "Goliad",
+   "lastFrostDoy": 48,
+   "lastFrost": "02-17",
+   "zone": 5
+  },
+  {
+   "fips": "48177",
+   "county": "Gonzales",
+   "lastFrostDoy": 57,
+   "lastFrost": "02-26",
+   "zone": 5
+  },
+  {
+   "fips": "48179",
+   "county": "Gray",
+   "lastFrostDoy": 102,
+   "lastFrost": "04-12",
+   "zone": 1
+  },
+  {
+   "fips": "48181",
+   "county": "Grayson",
+   "lastFrostDoy": 77,
+   "lastFrost": "03-18",
+   "zone": 3
+  },
+  {
+   "fips": "48183",
+   "county": "Gregg",
+   "lastFrostDoy": 71,
+   "lastFrost": "03-12",
+   "zone": 4
+  },
+  {
+   "fips": "48185",
+   "county": "Grimes",
+   "lastFrostDoy": 62,
+   "lastFrost": "03-03",
+   "zone": 4
+  },
+  {
+   "fips": "48187",
+   "county": "Guadalupe",
+   "lastFrostDoy": 60,
+   "lastFrost": "03-01",
+   "zone": 4
+  },
+  {
+   "fips": "48189",
+   "county": "Hale",
+   "lastFrostDoy": 101,
+   "lastFrost": "04-11",
+   "zone": 1
+  },
+  {
+   "fips": "48191",
+   "county": "Hall",
+   "lastFrostDoy": 95,
+   "lastFrost": "04-05",
+   "zone": 2
+  },
+  {
+   "fips": "48193",
+   "county": "Hamilton",
+   "lastFrostDoy": 80,
+   "lastFrost": "03-21",
+   "zone": 3
+  },
+  {
+   "fips": "48195",
+   "county": "Hansford",
+   "lastFrostDoy": 105,
+   "lastFrost": "04-15",
+   "zone": 1
+  },
+  {
+   "fips": "48197",
+   "county": "Hardeman",
+   "lastFrostDoy": 91,
+   "lastFrost": "04-01",
+   "zone": 2
+  },
+  {
+   "fips": "48199",
+   "county": "Hardin",
+   "lastFrostDoy": 53,
+   "lastFrost": "02-22",
+   "zone": 5
+  },
+  {
+   "fips": "48201",
+   "county": "Harris",
+   "lastFrostDoy": 46,
+   "lastFrost": "02-15",
+   "zone": 5
+  },
+  {
+   "fips": "48203",
+   "county": "Harrison",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48205",
+   "county": "Hartley",
+   "lastFrostDoy": 109,
+   "lastFrost": "04-19",
+   "zone": 1
+  },
+  {
+   "fips": "48207",
+   "county": "Haskell",
+   "lastFrostDoy": 88,
+   "lastFrost": "03-29",
+   "zone": 3
+  },
+  {
+   "fips": "48209",
+   "county": "Hays",
+   "lastFrostDoy": 61,
+   "lastFrost": "03-02",
+   "zone": 4
+  },
+  {
+   "fips": "48211",
+   "county": "Hemphill",
+   "lastFrostDoy": 103,
+   "lastFrost": "04-13",
+   "zone": 1
+  },
+  {
+   "fips": "48213",
+   "county": "Henderson",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48215",
+   "county": "Hidalgo",
+   "lastFrostDoy": 25,
+   "lastFrost": "01-25",
+   "zone": 6
+  },
+  {
+   "fips": "48217",
+   "county": "Hill",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48219",
+   "county": "Hockley",
+   "lastFrostDoy": 99,
+   "lastFrost": "04-09",
+   "zone": 2
+  },
+  {
+   "fips": "48221",
+   "county": "Hood",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48223",
+   "county": "Hopkins",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48225",
+   "county": "Houston",
+   "lastFrostDoy": 70,
+   "lastFrost": "03-11",
+   "zone": 4
+  },
+  {
+   "fips": "48227",
+   "county": "Howard",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48229",
+   "county": "Hudspeth",
+   "lastFrostDoy": 80,
+   "lastFrost": "03-21",
+   "zone": 3
+  },
+  {
+   "fips": "48231",
+   "county": "Hunt",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48233",
+   "county": "Hutchinson",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48235",
+   "county": "Irion",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48237",
+   "county": "Jack",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48239",
+   "county": "Jackson",
+   "lastFrostDoy": 43,
+   "lastFrost": "02-12",
+   "zone": 5
+  },
+  {
+   "fips": "48241",
+   "county": "Jasper",
+   "lastFrostDoy": 59,
+   "lastFrost": "02-28",
+   "zone": 5
+  },
+  {
+   "fips": "48243",
+   "county": "Jeff Davis",
+   "lastFrostDoy": 85,
+   "lastFrost": "03-26",
+   "zone": 3
+  },
+  {
+   "fips": "48245",
+   "county": "Jefferson",
+   "lastFrostDoy": 47,
+   "lastFrost": "02-16",
+   "zone": 5
+  },
+  {
+   "fips": "48247",
+   "county": "Jim Hogg",
+   "lastFrostDoy": 36,
+   "lastFrost": "02-05",
+   "zone": 6
+  },
+  {
+   "fips": "48249",
+   "county": "Jim Wells",
+   "lastFrostDoy": 39,
+   "lastFrost": "02-08",
+   "zone": 5
+  },
+  {
+   "fips": "48251",
+   "county": "Johnson",
+   "lastFrostDoy": 77,
+   "lastFrost": "03-18",
+   "zone": 3
+  },
+  {
+   "fips": "48253",
+   "county": "Jones",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48255",
+   "county": "Karnes",
+   "lastFrostDoy": 53,
+   "lastFrost": "02-22",
+   "zone": 5
+  },
+  {
+   "fips": "48257",
+   "county": "Kaufman",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48259",
+   "county": "Kendall",
+   "lastFrostDoy": 71,
+   "lastFrost": "03-12",
+   "zone": 4
+  },
+  {
+   "fips": "48261",
+   "county": "Kenedy",
+   "lastFrostDoy": 32,
+   "lastFrost": "02-01",
+   "zone": 6
+  },
+  {
+   "fips": "48263",
+   "county": "Kent",
+   "lastFrostDoy": 91,
+   "lastFrost": "04-01",
+   "zone": 2
+  },
+  {
+   "fips": "48265",
+   "county": "Kerr",
+   "lastFrostDoy": 79,
+   "lastFrost": "03-20",
+   "zone": 3
+  },
+  {
+   "fips": "48267",
+   "county": "Kimble",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48269",
+   "county": "King",
+   "lastFrostDoy": 92,
+   "lastFrost": "04-02",
+   "zone": 2
+  },
+  {
+   "fips": "48271",
+   "county": "Kinney",
+   "lastFrostDoy": 63,
+   "lastFrost": "03-04",
+   "zone": 4
+  },
+  {
+   "fips": "48273",
+   "county": "Kleberg",
+   "lastFrostDoy": 38,
+   "lastFrost": "02-07",
+   "zone": 6
+  },
+  {
+   "fips": "48275",
+   "county": "Knox",
+   "lastFrostDoy": 90,
+   "lastFrost": "03-31",
+   "zone": 3
+  },
+  {
+   "fips": "48283",
+   "county": "La Salle",
+   "lastFrostDoy": 49,
+   "lastFrost": "02-18",
+   "zone": 5
+  },
+  {
+   "fips": "48277",
+   "county": "Lamar",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48279",
+   "county": "Lamb",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48281",
+   "county": "Lampasas",
+   "lastFrostDoy": 76,
+   "lastFrost": "03-17",
+   "zone": 3
+  },
+  {
+   "fips": "48285",
+   "county": "Lavaca",
+   "lastFrostDoy": 52,
+   "lastFrost": "02-21",
+   "zone": 5
+  },
+  {
+   "fips": "48287",
+   "county": "Lee",
+   "lastFrostDoy": 60,
+   "lastFrost": "03-01",
+   "zone": 4
+  },
+  {
+   "fips": "48289",
+   "county": "Leon",
+   "lastFrostDoy": 70,
+   "lastFrost": "03-11",
+   "zone": 4
+  },
+  {
+   "fips": "48291",
+   "county": "Liberty",
+   "lastFrostDoy": 53,
+   "lastFrost": "02-22",
+   "zone": 5
+  },
+  {
+   "fips": "48293",
+   "county": "Limestone",
+   "lastFrostDoy": 70,
+   "lastFrost": "03-11",
+   "zone": 4
+  },
+  {
+   "fips": "48295",
+   "county": "Lipscomb",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48297",
+   "county": "Live Oak",
+   "lastFrostDoy": 46,
+   "lastFrost": "02-15",
+   "zone": 5
+  },
+  {
+   "fips": "48299",
+   "county": "Llano",
+   "lastFrostDoy": 75,
+   "lastFrost": "03-16",
+   "zone": 3
+  },
+  {
+   "fips": "48301",
+   "county": "Loving",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48303",
+   "county": "Lubbock",
+   "lastFrostDoy": 96,
+   "lastFrost": "04-06",
+   "zone": 2
+  },
+  {
+   "fips": "48305",
+   "county": "Lynn",
+   "lastFrostDoy": 92,
+   "lastFrost": "04-02",
+   "zone": 2
+  },
+  {
+   "fips": "48313",
+   "county": "Madison",
+   "lastFrostDoy": 66,
+   "lastFrost": "03-07",
+   "zone": 4
+  },
+  {
+   "fips": "48315",
+   "county": "Marion",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48317",
+   "county": "Martin",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48319",
+   "county": "Mason",
+   "lastFrostDoy": 81,
+   "lastFrost": "03-22",
+   "zone": 3
+  },
+  {
+   "fips": "48321",
+   "county": "Matagorda",
+   "lastFrostDoy": 37,
+   "lastFrost": "02-06",
+   "zone": 6
+  },
+  {
+   "fips": "48323",
+   "county": "Maverick",
+   "lastFrostDoy": 52,
+   "lastFrost": "02-21",
+   "zone": 5
+  },
+  {
+   "fips": "48307",
+   "county": "McCulloch",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48309",
+   "county": "McLennan",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48311",
+   "county": "McMullen",
+   "lastFrostDoy": 47,
+   "lastFrost": "02-16",
+   "zone": 5
+  },
+  {
+   "fips": "48325",
+   "county": "Medina",
+   "lastFrostDoy": 63,
+   "lastFrost": "03-04",
+   "zone": 4
+  },
+  {
+   "fips": "48327",
+   "county": "Menard",
+   "lastFrostDoy": 87,
+   "lastFrost": "03-28",
+   "zone": 3
+  },
+  {
+   "fips": "48329",
+   "county": "Midland",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48331",
+   "county": "Milam",
+   "lastFrostDoy": 65,
+   "lastFrost": "03-06",
+   "zone": 4
+  },
+  {
+   "fips": "48333",
+   "county": "Mills",
+   "lastFrostDoy": 80,
+   "lastFrost": "03-21",
+   "zone": 3
+  },
+  {
+   "fips": "48335",
+   "county": "Mitchell",
+   "lastFrostDoy": 87,
+   "lastFrost": "03-28",
+   "zone": 3
+  },
+  {
+   "fips": "48337",
+   "county": "Montague",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48339",
+   "county": "Montgomery",
+   "lastFrostDoy": 60,
+   "lastFrost": "03-01",
+   "zone": 4
+  },
+  {
+   "fips": "48341",
+   "county": "Moore",
+   "lastFrostDoy": 107,
+   "lastFrost": "04-17",
+   "zone": 1
+  },
+  {
+   "fips": "48343",
+   "county": "Morris",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48345",
+   "county": "Motley",
+   "lastFrostDoy": 96,
+   "lastFrost": "04-06",
+   "zone": 2
+  },
+  {
+   "fips": "48347",
+   "county": "Nacogdoches",
+   "lastFrostDoy": 71,
+   "lastFrost": "03-12",
+   "zone": 4
+  },
+  {
+   "fips": "48349",
+   "county": "Navarro",
+   "lastFrostDoy": 71,
+   "lastFrost": "03-12",
+   "zone": 4
+  },
+  {
+   "fips": "48351",
+   "county": "Newton",
+   "lastFrostDoy": 56,
+   "lastFrost": "02-25",
+   "zone": 5
+  },
+  {
+   "fips": "48353",
+   "county": "Nolan",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48355",
+   "county": "Nueces",
+   "lastFrostDoy": 37,
+   "lastFrost": "02-06",
+   "zone": 6
+  },
+  {
+   "fips": "48357",
+   "county": "Ochiltree",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48359",
+   "county": "Oldham",
+   "lastFrostDoy": 108,
+   "lastFrost": "04-18",
+   "zone": 1
+  },
+  {
+   "fips": "48361",
+   "county": "Orange",
+   "lastFrostDoy": 50,
+   "lastFrost": "02-19",
+   "zone": 5
+  },
+  {
+   "fips": "48363",
+   "county": "Palo Pinto",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48365",
+   "county": "Panola",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48367",
+   "county": "Parker",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48369",
+   "county": "Parmer",
+   "lastFrostDoy": 108,
+   "lastFrost": "04-18",
+   "zone": 1
+  },
+  {
+   "fips": "48371",
+   "county": "Pecos",
+   "lastFrostDoy": 79,
+   "lastFrost": "03-20",
+   "zone": 3
+  },
+  {
+   "fips": "48373",
+   "county": "Polk",
+   "lastFrostDoy": 62,
+   "lastFrost": "03-03",
+   "zone": 4
+  },
+  {
+   "fips": "48375",
+   "county": "Potter",
+   "lastFrostDoy": 107,
+   "lastFrost": "04-17",
+   "zone": 1
+  },
+  {
+   "fips": "48377",
+   "county": "Presidio",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48379",
+   "county": "Rains",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48381",
+   "county": "Randall",
+   "lastFrostDoy": 107,
+   "lastFrost": "04-17",
+   "zone": 1
+  },
+  {
+   "fips": "48383",
+   "county": "Reagan",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48385",
+   "county": "Real",
+   "lastFrostDoy": 76,
+   "lastFrost": "03-17",
+   "zone": 3
+  },
+  {
+   "fips": "48387",
+   "county": "Red River",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48389",
+   "county": "Reeves",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48391",
+   "county": "Refugio",
+   "lastFrostDoy": 42,
+   "lastFrost": "02-11",
+   "zone": 5
+  },
+  {
+   "fips": "48393",
+   "county": "Roberts",
+   "lastFrostDoy": 103,
+   "lastFrost": "04-13",
+   "zone": 1
+  },
+  {
+   "fips": "48395",
+   "county": "Robertson",
+   "lastFrostDoy": 65,
+   "lastFrost": "03-06",
+   "zone": 4
+  },
+  {
+   "fips": "48397",
+   "county": "Rockwall",
+   "lastFrostDoy": 74,
+   "lastFrost": "03-15",
+   "zone": 4
+  },
+  {
+   "fips": "48399",
+   "county": "Runnels",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48401",
+   "county": "Rusk",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48403",
+   "county": "Sabine",
+   "lastFrostDoy": 65,
+   "lastFrost": "03-06",
+   "zone": 4
+  },
+  {
+   "fips": "48405",
+   "county": "San Augustine",
+   "lastFrostDoy": 68,
+   "lastFrost": "03-09",
+   "zone": 4
+  },
+  {
+   "fips": "48407",
+   "county": "San Jacinto",
+   "lastFrostDoy": 62,
+   "lastFrost": "03-03",
+   "zone": 4
+  },
+  {
+   "fips": "48409",
+   "county": "San Patricio",
+   "lastFrostDoy": 40,
+   "lastFrost": "02-09",
+   "zone": 5
+  },
+  {
+   "fips": "48411",
+   "county": "San Saba",
+   "lastFrostDoy": 77,
+   "lastFrost": "03-18",
+   "zone": 3
+  },
+  {
+   "fips": "48413",
+   "county": "Schleicher",
+   "lastFrostDoy": 86,
+   "lastFrost": "03-27",
+   "zone": 3
+  },
+  {
+   "fips": "48415",
+   "county": "Scurry",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48417",
+   "county": "Shackelford",
+   "lastFrostDoy": 87,
+   "lastFrost": "03-28",
+   "zone": 3
+  },
+  {
+   "fips": "48419",
+   "county": "Shelby",
+   "lastFrostDoy": 71,
+   "lastFrost": "03-12",
+   "zone": 4
+  },
+  {
+   "fips": "48421",
+   "county": "Sherman",
+   "lastFrostDoy": 109,
+   "lastFrost": "04-19",
+   "zone": 1
+  },
+  {
+   "fips": "48423",
+   "county": "Smith",
+   "lastFrostDoy": 70,
+   "lastFrost": "03-11",
+   "zone": 4
+  },
+  {
+   "fips": "48425",
+   "county": "Somervell",
+   "lastFrostDoy": 80,
+   "lastFrost": "03-21",
+   "zone": 3
+  },
+  {
+   "fips": "48427",
+   "county": "Starr",
+   "lastFrostDoy": 31,
+   "lastFrost": "01-31",
+   "zone": 6
+  },
+  {
+   "fips": "48429",
+   "county": "Stephens",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48431",
+   "county": "Sterling",
+   "lastFrostDoy": 85,
+   "lastFrost": "03-26",
+   "zone": 3
+  },
+  {
+   "fips": "48433",
+   "county": "Stonewall",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48435",
+   "county": "Sutton",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48437",
+   "county": "Swisher",
+   "lastFrostDoy": 104,
+   "lastFrost": "04-14",
+   "zone": 1
+  },
+  {
+   "fips": "48439",
+   "county": "Tarrant",
+   "lastFrostDoy": 76,
+   "lastFrost": "03-17",
+   "zone": 3
+  },
+  {
+   "fips": "48441",
+   "county": "Taylor",
+   "lastFrostDoy": 83,
+   "lastFrost": "03-24",
+   "zone": 3
+  },
+  {
+   "fips": "48443",
+   "county": "Terrell",
+   "lastFrostDoy": 76,
+   "lastFrost": "03-17",
+   "zone": 3
+  },
+  {
+   "fips": "48445",
+   "county": "Terry",
+   "lastFrostDoy": 95,
+   "lastFrost": "04-05",
+   "zone": 2
+  },
+  {
+   "fips": "48447",
+   "county": "Throckmorton",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48449",
+   "county": "Titus",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48451",
+   "county": "Tom Green",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48453",
+   "county": "Travis",
+   "lastFrostDoy": 61,
+   "lastFrost": "03-02",
+   "zone": 4
+  },
+  {
+   "fips": "48455",
+   "county": "Trinity",
+   "lastFrostDoy": 67,
+   "lastFrost": "03-08",
+   "zone": 4
+  },
+  {
+   "fips": "48457",
+   "county": "Tyler",
+   "lastFrostDoy": 60,
+   "lastFrost": "03-01",
+   "zone": 4
+  },
+  {
+   "fips": "48459",
+   "county": "Upshur",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48461",
+   "county": "Upton",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48463",
+   "county": "Uvalde",
+   "lastFrostDoy": 68,
+   "lastFrost": "03-09",
+   "zone": 4
+  },
+  {
+   "fips": "48465",
+   "county": "Val Verde",
+   "lastFrostDoy": 73,
+   "lastFrost": "03-14",
+   "zone": 4
+  },
+  {
+   "fips": "48467",
+   "county": "Van Zandt",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48469",
+   "county": "Victoria",
+   "lastFrostDoy": 47,
+   "lastFrost": "02-16",
+   "zone": 5
+  },
+  {
+   "fips": "48471",
+   "county": "Walker",
+   "lastFrostDoy": 65,
+   "lastFrost": "03-06",
+   "zone": 4
+  },
+  {
+   "fips": "48473",
+   "county": "Waller",
+   "lastFrostDoy": 57,
+   "lastFrost": "02-26",
+   "zone": 5
+  },
+  {
+   "fips": "48475",
+   "county": "Ward",
+   "lastFrostDoy": 82,
+   "lastFrost": "03-23",
+   "zone": 3
+  },
+  {
+   "fips": "48477",
+   "county": "Washington",
+   "lastFrostDoy": 60,
+   "lastFrost": "03-01",
+   "zone": 4
+  },
+  {
+   "fips": "48479",
+   "county": "Webb",
+   "lastFrostDoy": 40,
+   "lastFrost": "02-09",
+   "zone": 5
+  },
+  {
+   "fips": "48481",
+   "county": "Wharton",
+   "lastFrostDoy": 43,
+   "lastFrost": "02-12",
+   "zone": 5
+  },
+  {
+   "fips": "48483",
+   "county": "Wheeler",
+   "lastFrostDoy": 100,
+   "lastFrost": "04-10",
+   "zone": 2
+  },
+  {
+   "fips": "48485",
+   "county": "Wichita",
+   "lastFrostDoy": 87,
+   "lastFrost": "03-28",
+   "zone": 3
+  },
+  {
+   "fips": "48487",
+   "county": "Wilbarger",
+   "lastFrostDoy": 89,
+   "lastFrost": "03-30",
+   "zone": 3
+  },
+  {
+   "fips": "48489",
+   "county": "Willacy",
+   "lastFrostDoy": 22,
+   "lastFrost": "01-22",
+   "zone": 6
+  },
+  {
+   "fips": "48491",
+   "county": "Williamson",
+   "lastFrostDoy": 64,
+   "lastFrost": "03-05",
+   "zone": 4
+  },
+  {
+   "fips": "48493",
+   "county": "Wilson",
+   "lastFrostDoy": 58,
+   "lastFrost": "02-27",
+   "zone": 5
+  },
+  {
+   "fips": "48495",
+   "county": "Winkler",
+   "lastFrostDoy": 84,
+   "lastFrost": "03-25",
+   "zone": 3
+  },
+  {
+   "fips": "48497",
+   "county": "Wise",
+   "lastFrostDoy": 81,
+   "lastFrost": "03-22",
+   "zone": 3
+  },
+  {
+   "fips": "48499",
+   "county": "Wood",
+   "lastFrostDoy": 72,
+   "lastFrost": "03-13",
+   "zone": 4
+  },
+  {
+   "fips": "48501",
+   "county": "Yoakum",
+   "lastFrostDoy": 97,
+   "lastFrost": "04-07",
+   "zone": 2
+  },
+  {
+   "fips": "48503",
+   "county": "Young",
+   "lastFrostDoy": 88,
+   "lastFrost": "03-29",
+   "zone": 3
+  },
+  {
+   "fips": "48505",
+   "county": "Zapata",
+   "lastFrostDoy": 32,
+   "lastFrost": "02-01",
+   "zone": 6
+  },
+  {
+   "fips": "48507",
+   "county": "Zavala",
+   "lastFrostDoy": 57,
+   "lastFrost": "02-26",
+   "zone": 5
+  }
+ ]
+}

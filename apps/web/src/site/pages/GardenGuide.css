@@ -1,0 +1,543 @@
+.garden-guide {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  max-width: 68rem;
+  margin: 2rem auto 4rem;
+  padding: 0 1rem;
+  color: #31251a;
+  font: 1.1rem/1.55 var(--site-body);
+  --leaf: #365d35;
+  --line: #dcc8a5;
+  --paper: #fffdf8;
+}
+.garden-guide :is(h1, h2, h3) {
+  font-family: var(--site-display);
+  line-height: 1.15;
+  color: #513720;
+  margin: 0 0 1rem;
+}
+.garden-guide h1 {
+  font-size: clamp(2.1rem, 5vw, 3.65rem);
+  color: var(--leaf);
+  margin-top: 1rem;
+}
+.garden-guide h2 {
+  font-size: clamp(1.55rem, 3vw, 2.15rem);
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+}
+.garden-guide a {
+  color: var(--leaf);
+  font-weight: 600;
+  text-decoration: underline;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.garden-guide img {
+  max-width: 100%;
+  object-fit: contain;
+}
+.garden-landscape {
+  width: 100%;
+  margin-bottom: 2rem;
+}
+.planner {
+  background: var(--paper);
+  padding: 0 clamp(1rem, 4vw, 3.5rem);
+  border-radius: 1rem;
+  box-shadow: 0 6px 40px #4f382510;
+}
+.planner :is(header, footer, section) {
+  padding: 2.5rem 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 7rem;
+}
+.planner header {
+  background: url('/images/first-garden/tomato-vine.webp') no-repeat right top / min(40%, 380px) auto;
+}
+.planner footer {
+  background: url('/images/first-garden/monarch-meadow.webp') no-repeat right bottom / 38% auto;
+  padding-bottom: 4rem;
+}
+.planner header a + a {
+  margin-left: 1rem;
+}
+.planner h2 span,
+.planner th span {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--leaf);
+  color: white;
+  font: 600 1.2rem var(--site-body);
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+}
+.planner :is(input, select, button, .garden-action) {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.6rem 0.9rem;
+  background: var(--paper);
+  border: 1px solid #9c8869;
+  border-radius: 0.6rem;
+}
+.planner :is(button, summary, select, input[type='checkbox']) {
+  cursor: pointer;
+}
+.planner :focus-visible {
+  outline: 3px solid #934608;
+  outline-offset: 3px;
+}
+.planner button:hover {
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 1px var(--leaf);
+}
+.planner .garden-action,
+.planner .actions button:first-child {
+  color: white;
+  background: var(--leaf);
+  font-weight: 600;
+  text-decoration: none;
+  border-color: var(--leaf);
+}
+.planner button[aria-pressed='true'] {
+  background: #e6efdd;
+  box-shadow: inset 0 0 0 2px var(--leaf);
+  border-color: var(--leaf);
+}
+.planner label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  font-weight: 600;
+  min-height: 44px;
+}
+.planner :is(input, select) {
+  font-weight: 400;
+}
+.planner :is(.locations, .actions, .tier) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+.planner .locations label {
+  display: grid;
+  flex: 1;
+  min-width: min(14rem, 100%);
+}
+.planner :is(.frost, #my-plan) {
+  background: #f6f0e2;
+  padding: 1.5rem;
+  border-radius: 0.75rem;
+  margin: 1rem 0;
+}
+.planner :is(.regional, .sun, .pair, .stages, .fixes, .shopping) {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 1.5rem 0;
+}
+.planner .regional {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+}
+.planner object {
+  width: 100%;
+  aspect-ratio: 800/760;
+}
+.planner table {
+  width: 100%;
+  font-size: 1rem;
+  border-collapse: collapse;
+  text-align: center;
+}
+.planner caption {
+  font-weight: 600;
+  padding: 0.6rem;
+}
+.planner :is(td, th) {
+  padding: 0.45rem 0.2rem;
+  line-height: 1.25;
+}
+.planner thead {
+  background: var(--leaf);
+  color: white;
+}
+.planner tbody tr:nth-child(odd) {
+  background: #f7f2e7;
+}
+.planner small {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.planner :is(.sun, .fixes) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.planner :is(.sun, .stages, .fixes, .pair) img {
+  display: block;
+  height: clamp(7rem, 15vw, 11rem);
+  margin: auto auto 0.7rem;
+}
+.planner .tier {
+  gap: 0.4rem;
+  margin: 0.4rem auto;
+  padding: 0.45rem;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 0.7rem;
+  background: #ebded3;
+}
+.planner .tier strong {
+  font-size: 1rem;
+  padding: 0.25rem;
+}
+.planner .tier button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 0.4rem;
+  font-weight: 600;
+  padding: 0.45rem;
+}
+.planner .tier small {
+  font-weight: 400;
+}
+.planner .joy {
+  background: #f0dce3;
+}
+.planner .flavor {
+  background: #f6e3b7;
+}
+.planner .fresh {
+  background: #e3e9d7;
+}
+.planner .workhorse {
+  background: #cadcc2;
+  border: 2px solid var(--leaf);
+}
+.planner .stages {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  text-align: center;
+}
+.planner .stages b {
+  display: block;
+  color: var(--leaf);
+}
+.planner .stages img[src$='.svg'] {
+  height: 4rem;
+}
+.planner .pair {
+  align-items: center;
+  text-align: center;
+}
+.planner .week {
+  display: grid;
+  grid-template-columns: 5rem repeat(7, 1fr);
+  align-items: center;
+  font-size: 1rem;
+}
+.planner .week button {
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+.planner .week button:before {
+  content: '';
+  border: 2px solid #406967;
+  width: 15px;
+  height: 15px;
+  border-radius: 0 50% 50%;
+  transform: rotate(45deg);
+}
+.planner .week button[aria-pressed='true']:before {
+  background: #406967;
+}
+.planner summary {
+  font-weight: 600;
+  color: var(--leaf);
+  min-height: 44px;
+}
+.planner details {
+  padding: 1rem;
+  background: #f7f2e7;
+  border-radius: 0.8rem;
+}
+.planner #my-plan {
+  overflow-wrap: anywhere;
+}
+.planner .shopping {
+  gap: 0.2rem;
+}
+.planner .shopping label {
+  cursor: pointer;
+  flex-wrap: nowrap;
+  font-weight: 400;
+}
+.planner input[type='checkbox'] {
+  width: 1.3rem;
+  accent-color: var(--leaf);
+}
+.planner .privacy {
+  font-size: 1rem;
+  margin-bottom: 0;
+}
+@media (max-width: 960px) {
+  .planner .regional,
+  .planner .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planner object {
+    max-width: 28rem;
+    margin: auto;
+  }
+  .planner .tier strong {
+    width: 100%;
+  }
+  .planner .tier {
+    width: 100%;
+  }
+  .planner .tier button {
+    flex: auto;
+  }
+}
+@media (max-width: 640px) {
+  .og-app-main:has(.planner) {
+    width: 100%;
+  }
+  .garden-guide {
+    margin: 0 auto;
+    font-size: 1rem;
+  }
+  .planner header {
+    background-size: 36%;
+  }
+  .planner header a + a {
+    margin-left: 0;
+  }
+  .planner footer {
+    padding-bottom: 6rem;
+    background-size: 65%;
+  }
+  .planner :is(.fixes, .shopping) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planner .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .planner .sun {
+    gap: 0.25rem;
+  }
+  .planner .sun button {
+    padding: 0.3rem 0.05rem;
+  }
+  .planner .sun img {
+    height: 5rem;
+  }
+  .planner .locations label {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .planner .locations :is(select, input) {
+    min-width: 0;
+    width: 100%;
+  }
+  .planner .locations label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planner header a + a {
+    display: flex;
+  }
+  .planner .garden-action {
+    line-height: 1.35;
+  }
+  .planner .pair > div {
+    overflow: auto;
+  }
+  .planner .sun button {
+    overflow-wrap: anywhere;
+  }
+  .planner .week button {
+    min-width: 44px;
+  }
+  .planner :is(header, section) {
+    padding: 1.6rem 0;
+  }
+  .planner .tier button {
+    width: 100%;
+  }
+}
+.planner .week-nav,
+.planner .column-name,
+.planner .plan-brand {
+  display: none;
+}
+.planner .county-dates p {
+  margin: 0.55rem 0;
+}
+.planner .write-in {
+  display: inline-block;
+  width: 42%;
+  border-bottom: 1px solid #513720;
+}
+.planner .plan-crop {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.planner .plan-crop img {
+  flex: none;
+}
+.planner .plan-crop b {
+  color: var(--leaf);
+}
+@media screen and (max-width: 640px) {
+  .planner table,
+  .planner caption,
+  .planner tbody,
+  .planner tr,
+  .planner tbody th {
+    display: block;
+  }
+  .planner thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .planner tr {
+    padding: 0.5rem;
+    border-top: 1px solid var(--line);
+  }
+  .planner tbody th::before {
+    content: 'Region ';
+  }
+  .planner td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    text-align: right;
+  }
+  .planner .column-name {
+    display: block;
+    text-align: left;
+    font-weight: 600;
+  }
+  .planner .pair > div:last-child {
+    margin-inline: -1rem;
+  }
+  .planner .week {
+    grid-template-columns: 4.5rem repeat(7, 1fr);
+  }
+}
+@media screen and (max-width: 379px) {
+  .planner .week:not(.active),
+  .planner .week span {
+    display: none;
+  }
+  .planner .week-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    margin: 0.5rem auto;
+  }
+  .planner .week-nav button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .planner .week {
+    grid-template-columns: repeat(7, 1fr);
+  }
+}
+@page garden-plan {
+  size: letter;
+  margin: 0.6in;
+}
+@media print {
+  html:has(#my-plan),
+  body:has(#my-plan) {
+    background: white;
+  }
+  body:has(#my-plan) {
+    page: garden-plan;
+  }
+
+  body:has(#my-plan) :is(body, #root, div, main, article) > :not(:has(#my-plan), #my-plan, #my-plan *) {
+    display: none !important;
+  }
+  body:has(#my-plan) :is(.actions, .privacy) {
+    display: none !important;
+  }
+  body:has(#my-plan) :is(#root, .og-app-shell, .og-app-main, .planner, #my-plan) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    box-shadow: none;
+    background: white;
+  }
+  .planner #my-plan {
+    border: 0;
+    font:
+      12pt/1.3 'Fira Sans',
+      sans-serif;
+    color: #231b16;
+  }
+  .planner .plan-brand {
+    display: flex;
+    align-items: center;
+    gap: 10pt;
+    margin-bottom: 8pt;
+    color: #426b3f;
+    font:
+      700 15pt Gelasio,
+      serif;
+  }
+  .planner #my-plan h2,
+  .planner #my-plan h3 {
+    font:
+      700 24pt Gelasio,
+      serif;
+    margin: 0 0 8pt;
+    color: #426b3f;
+  }
+  .planner #my-plan h3 {
+    font-size: 16pt;
+    margin-top: 14pt;
+    color: #4f3825;
+  }
+  .planner #my-plan p {
+    margin: 6pt 0;
+  }
+  .planner .plan-crop {
+    padding: 9pt 0;
+    break-inside: avoid;
+  }
+  .planner #my-plan p + .plan-crop {
+    border-top: 1pt solid #d8a741;
+  }
+  .planner .shopping {
+    grid-template-columns: 1fr 1fr;
+    margin: 0;
+    gap: 4pt;
+  }
+  .planner .shopping label {
+    min-height: 0;
+  }
+  .planner input[type='checkbox'] {
+    min-height: 1rem;
+    margin: 0;
+  }
+}

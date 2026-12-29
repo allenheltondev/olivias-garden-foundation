@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none" stroke="#4f573b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+<title>Two potatoes</title>
+<g id="back-potato">
+  <path d="M10 30C10 20 18 13 30 14Q40 12 46 21C55 32 42 45 30 47C17 53 6 44 10 30Z" fill="#c3a06f"/>
+  <path d="M11 39Q23 46 42 24L45 33Q24 57 11 39" fill="#a07f52" stroke="none"/>
+  <path d="M19 29q2 3 4 0M30 21q2 3 4 0M14 37q1 2 3 1" fill="none" stroke="#4f573b"/>
+  <path d="M15 25q3-6 10-7" fill="none" stroke="#edcf7e" stroke-width="2"/>
+</g>
+<g id="front-potato">
+  <path d="M25 45C27 36 36 33 44 30C56 23 69 29 70 41C74 53 65 59 56 61C46 63 42 70 30 65C22 62 20 52 25 45Z" fill="#c3a06f"/>
+  <path d="M24 57Q34 64 45 57C54 51 67 55 69 39Q75 55 56 60C45 62 31 74 24 57" fill="#a07f52" stroke="none"/>
+  <path d="M33 51q2 4 5 0M49 37q2 3 5-1M56 50q3 3 5-1" fill="none" stroke="#4f573b" stroke-width="1.65"/>
+  <path d="M29 44Q32 39 40 37M45 34l3-1" fill="none" stroke="#edcf7e" stroke-width="2"/>
+</g>
+</svg>

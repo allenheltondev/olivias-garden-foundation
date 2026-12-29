@@ -1,3 +1,5 @@
+import { gardenSchema } from './garden-schema.mjs';
+import garden from './texas-garden.json';
 import { stories, storySchema } from './stories.mjs';
 import { useEffect } from 'react';
 import { foundationOrganization } from './organization';
@@ -87,6 +89,11 @@ export function useRouteSeo(route: AppRoute, pathname: string) {
       removeStructuredData('growers');
     }
     const pageImage = absoluteUrl(route.seoImage ?? socialShareImage);
+    if (route.path === garden.path) {
+      ensureStructuredData('garden-guide', gardenSchema(siteUrl, pageImage, garden));
+    } else {
+      removeStructuredData('garden-guide');
+    }
     const pageImageAlt = route.seoImageAlt ?? socialShareImageAlt;
     const robots = route.allowIndex === false
       ? 'noindex, nofollow, noarchive'

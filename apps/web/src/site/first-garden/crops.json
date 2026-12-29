@@ -1,0 +1,135 @@
+[
+ {
+  "id": "potato",
+  "name": "Potatoes",
+  "layer": "foundation",
+  "buy": "seed potato",
+  "season": "cool",
+  "startWeeksFromLastFrost": -6,
+  "endWeeksFromLastFrost": -4,
+  "containerGallons": 5,
+  "plantsPerContainer": 1,
+  "seedDepthInches": 4,
+  "daysToHarvest": [
+   75,
+   100
+  ],
+  "needsGrowerReview": true
+ },
+ {
+  "id": "lettuce",
+  "name": "Lettuce",
+  "layer": "fresh",
+  "buy": "seed",
+  "season": "cool",
+  "startWeeksFromLastFrost": -6,
+  "endWeeksFromLastFrost": 2,
+  "containerGallons": 1,
+  "plantsPerContainer": 2,
+  "seedDepthInches": 0.5,
+  "daysToHarvest": [
+   40,
+   80
+  ],
+  "needsGrowerReview": false
+ },
+ {
+  "id": "radish",
+  "name": "Radishes",
+  "layer": "fresh",
+  "buy": "seed",
+  "season": "cool",
+  "startWeeksFromLastFrost": -6,
+  "endWeeksFromLastFrost": 4,
+  "containerGallons": 1,
+  "plantsPerContainer": 3,
+  "seedDepthInches": 0.5,
+  "daysToHarvest": [
+   25,
+   40
+  ],
+  "needsGrowerReview": false
+ },
+ {
+  "id": "tomato",
+  "name": "Tomatoes",
+  "layer": "workhorse",
+  "buy": "plant",
+  "season": "warm",
+  "startWeeksFromLastFrost": 1,
+  "endWeeksFromLastFrost": 4,
+  "containerGallons": 5,
+  "plantsPerContainer": 1,
+  "seedDepthInches": null,
+  "daysToHarvest": [
+   70,
+   90
+  ],
+  "needsGrowerReview": false
+ },
+ {
+  "id": "zucchini",
+  "name": "Zucchini",
+  "layer": "workhorse",
+  "buy": "seed",
+  "season": "warm",
+  "startWeeksFromLastFrost": 1,
+  "endWeeksFromLastFrost": 4,
+  "containerGallons": 5,
+  "plantsPerContainer": 1,
+  "seedDepthInches": 0.5,
+  "daysToHarvest": [
+   50,
+   60
+  ],
+  "needsGrowerReview": false
+ },
+ {
+  "id": "okra",
+  "name": "Okra",
+  "layer": "workhorse",
+  "buy": "seed",
+  "season": "warm",
+  "startWeeksFromLastFrost": 2,
+  "endWeeksFromLastFrost": 6,
+  "containerGallons": 5,
+  "plantsPerContainer": 1,
+  "seedDepthInches": 1,
+  "daysToHarvest": [
+   55,
+   65
+  ],
+  "needsGrowerReview": false
+ },
+ {
+  "id": "basil",
+  "name": "Basil",
+  "layer": "flavor",
+  "buy": "plant",
+  "season": "warm",
+  "startWeeksFromLastFrost": 2,
+  "endWeeksFromLastFrost": 6,
+  "containerGallons": 1,
+  "plantsPerContainer": 1,
+  "seedDepthInches": null,
+  "daysToHarvest": null,
+  "needsGrowerReview": true
+ },
+ {
+  "id": "melon",
+  "name": "Small melons",
+  "layer": "joy",
+  "buy": "seed",
+  "season": "warm",
+  "startWeeksFromLastFrost": 2,
+  "endWeeksFromLastFrost": 6,
+  "containerGallons": 5,
+  "plantsPerContainer": 1,
+  "seedDepthInches": 1,
+  "daysToHarvest": [
+   85,
+   100
+  ],
+  "needsGrowerReview": true
+ }
+]

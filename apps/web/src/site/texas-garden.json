@@ -1,0 +1,14 @@
+{
+  "path": "/guides/texas-kitchen-garden-checklist",
+  "title": "Texas Kitchen Garden Checklist for Beginners",
+  "description": "Find spring planting dates by Texas ZIP code or county. Choose vegetables, plan your pots and print a personalized garden checklist with watering and harvest tips.",
+  "intro": "Find your spring planting dates, pick up to four crops and print a plan for your garden.",
+  "sections": [
+    "When can I plant?", "Where will it grow?", "What will I grow?", "Plant it", "Keep it alive", "Pick it"
+  ],
+  "heat": "Texas heat? Check pots morning and evening. Give them afternoon shade. Hot nights can stop tomatoes from setting fruit until it cools down.",
+  "source": "Frost dates estimated from NOAA 1991–2020 climate normals. Crop timing from Texas A&M AgriLife Extension.",
+  "harvest": {
+    "radish":"Size of a big marble", "lettuce":"Outer leaves first", "zucchini":"6 to 8 in", "okra":"2 to 4 in", "tomato":"Full color", "basil":"Pinch the tops", "potato":"When the tops die back", "melon":"Slips off the vine"
+  }
+}

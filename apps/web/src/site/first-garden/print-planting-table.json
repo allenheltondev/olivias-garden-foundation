@@ -1,0 +1,62 @@
+[
+ {
+  "zone": 1,
+  "lastFrost": "Mid to late April",
+  "windows": {
+   "Potatoes": "Mar 9 – Mar 23",
+   "Lettuce, radishes": "Mar 9 – May 4",
+   "Tomatoes, zucchini": "Apr 27 – May 18",
+   "Okra, basil, melons": "May 4 – Jun 1"
+  }
+ },
+ {
+  "zone": 2,
+  "lastFrost": "Early April",
+  "windows": {
+   "Potatoes": "Feb 27 – Mar 13",
+   "Lettuce, radishes": "Feb 27 – Apr 24",
+   "Tomatoes, zucchini": "Apr 17 – May 8",
+   "Okra, basil, melons": "Apr 24 – May 22"
+  }
+ },
+ {
+  "zone": 3,
+  "lastFrost": "Late March",
+  "windows": {
+   "Potatoes": "Feb 17 – Mar 3",
+   "Lettuce, radishes": "Feb 17 – Apr 14",
+   "Tomatoes, zucchini": "Apr 7 – Apr 28",
+   "Okra, basil, melons": "Apr 14 – May 12"
+  }
+ },
+ {
+  "zone": 4,
+  "lastFrost": "Early to mid March",
+  "windows": {
+   "Potatoes": "Feb 1 – Feb 15",
+   "Lettuce, radishes": "Feb 1 – Mar 29",
+   "Tomatoes, zucchini": "Mar 22 – Apr 12",
+   "Okra, basil, melons": "Mar 29 – Apr 26"
+  }
+ },
+ {
+  "zone": 5,
+  "lastFrost": "Mid to late February",
+  "windows": {
+   "Potatoes": "Jan 17 – Jan 31",
+   "Lettuce, radishes": "Jan 17 – Mar 14",
+   "Tomatoes, zucchini": "Mar 7 – Mar 28",
+   "Okra, basil, melons": "Mar 14 – Apr 11"
+  }
+ },
+ {
+  "zone": 6,
+  "lastFrost": "January to early February",
+  "windows": {
+   "Potatoes": "Dec 27 – Jan 10",
+   "Lettuce, radishes": "Dec 27 – Feb 21",
+   "Tomatoes, zucchini": "Feb 14 – Mar 7",
+   "Okra, basil, melons": "Feb 21 – Mar 21"
+  }
+ }
+]

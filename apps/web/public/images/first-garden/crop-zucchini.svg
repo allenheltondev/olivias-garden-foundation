@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none" stroke="#4f573b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+<title>Zucchini</title>
+<g id="stem">
+  <path d="M53 20L63 10 69 13 71 18 61 28Z" fill="#a4ba78"/>
+  <path d="M60 22l6-7" fill="none" stroke="#6f8f5f" stroke-width="2"/>
+</g>
+<g id="squash">
+  <path d="M11 55C22 40 40 29 51 19C57 14 66 23 62 29C51 45 37 58 24 69C15 75 4 65 11 55Z" fill="#426b3f"/>
+  <path d="M11 65Q10 57 29 43L52 22Q58 19 55 23Q32 44 11 65" fill="#6f8f5f" stroke="none"/>
+  <path d="M15 56Q33 39 52 24" fill="none" stroke="#a4ba78" stroke-width="2.6"/>
+  <path d="M17 64l2-1M25 56l1-1M26 62l2-2M34 51l1-2M38 43l2-1M47 39l2-2M53 31l1-1M44 32l1-1M23 47l1-1" fill="none" stroke="#a4ba78" stroke-width="1.6"/>
+</g>
+</svg>

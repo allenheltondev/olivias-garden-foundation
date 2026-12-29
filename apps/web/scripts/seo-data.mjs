@@ -1,3 +1,7 @@
+import crops from '../src/site/first-garden/crops.json' with {type:'json'};
+import planting from '../src/site/first-garden/print-planting-table.json' with {type:'json'};
+import { gardenSchema } from '../src/site/garden-schema.mjs';
+import garden from '../src/site/texas-garden.json' with { type: 'json' };
 import impact from '../src/site/impact-snapshot.json' with { type: 'json' };
 import { stories, storyRoutes, storySchema } from '../src/site/stories.mjs';
 // Canonical SEO/prerender metadata for the foundation site.
@@ -191,6 +195,43 @@ function buildStoryRoute(route) {
 }
 
 export const seoRoutes = [
+  {
+    path: '/guides',
+    title: 'Kitchen Garden Guides',
+    description: garden.description,
+    seoImage: defaultImage,
+    prerender: true,
+    sitemap: { changefreq: 'monthly', priority: 0.7 },
+    bodyFallback: `<h1>Kitchen garden guides</h1><a href="${garden.path}">${garden.title}</a><p>${garden.description}</p>`,
+  },
+  {
+    path: garden.path,
+    title: garden.title,
+    description: garden.description,
+    seoImage: defaultImage,
+    ogType: 'article',
+    prerender: true,
+    sitemap: { changefreq: 'monthly', priority: 0.8 },
+    bodyFallback: `<article><a href="/guides">Kitchen garden guides</a>
+      <h1>My first Texas garden</h1><p>${garden.intro}</p>
+      <a href="${garden.path}.pdf" download>Download the worksheet (PDF, 2 pages)</a>
+      <h2>${garden.sections[0]}</h2>
+      <img width="400" style="max-width:100%" src="/images/first-garden/texas-frost-zones-print.svg" alt="Six spring planting regions in Texas">
+      <table><caption>Approximate spring planting dates</caption><tr><th>Region</th>${Object.keys(planting[0].windows).map(label=>`<th>${label}</th>`).join('')}</tr>
+      ${planting.map(row=>`<tr><th>${row.zone}</th>${Object.values(row.windows).map(value=>`<td>${value}</td>`).join('')}</tr>`).join('')}</table>
+      <p>Frost in the forecast? Wait. ${escapeHtml(garden.source)}</p>
+      <h2>${garden.sections[1]}</h2><p>Aim for 6+ hours of direct sun a day.</p>
+      <h2>${garden.sections[2]}</h2><p>Pick 3 or 4. Start with Workhorse.</p>
+      <ul>${crops.map(c=>`<li>${c.layer === "workhorse" ? "Workhorse · Start here · " : ""}${c.name} · ${c.buy}, ${c.containerGallons} gal</li>`).join('')}</ul>
+      <p>A garden to grow into. Add a layer each season.</p>
+      <a href="/good-roots">Ready for more layers? Plan them in Good Roots.</a>
+      <h2>${garden.sections[3]}</h2><p>Use potting mix and drainage holes for buckets. Mix compost into beds.</p>
+      <ul>${crops.map(c=>`<li>${c.name} · ${c.seedDepthInches ? c.seedDepthInches+' in deep' : 'Same depth as their pot'}</li>`).join('')}</ul>
+      <h2>${garden.sections[4]}</h2><p>${garden.heat} Dry 1 in down? Water. Damp? Wait.</p>
+      <h2>${garden.sections[5]}</h2><ul>${crops.map(c=>`<li>${c.name} · ${garden.harvest[c.id]}</li>`).join('')}</ul>
+      <a href="/good-roots">Plan the whole garden in Good Roots</a></article>`,
+    extraJsonLd: [{ id: 'garden-guide', data: gardenSchema(siteUrl, defaultImage, garden) }],
+  },
   ...storyRoutes.map(buildStoryRoute),
   {
     path: '/',
