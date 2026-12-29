@@ -1,4 +1,3 @@
-import { GardenGuide } from './site/pages/GardenGuide';
 import { stories } from './site/stories.mjs';
 import { StoriesPage, StoryPage } from './site/pages/Stories';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -43,6 +42,7 @@ import { AuthCallbackPage } from './site/pages/AuthCallbackPage';
 import { getRouteByPath } from './site/routes';
 import { usePathname } from './site/usePathname';
 
+const GardenGuide = lazy(async () => ({ default: (await import('./site/pages/GardenGuide')).GardenGuide }));
 const DonatePage = lazy(async () => {
   const module = await import('./site/pages/DonatePage');
   return { default: module.DonatePage };
@@ -412,8 +412,8 @@ function App() {
               />
             }
           />
-          <Route path="/guides" element={<GardenGuide index />} />
-          <Route path="/guides/texas-kitchen-garden-checklist" element={<GardenGuide />} />
+          <Route path="/guides" element={<Suspense fallback={routeFallback}><GardenGuide index /></Suspense>} />
+          <Route path="/guides/texas-kitchen-garden-checklist" element={<Suspense fallback={routeFallback}><GardenGuide /></Suspense>} />
           <Route path="/stories" element={<StoriesPage />} />
           {stories.map(story => (
             <Route key={story.slug} path={'/stories/' + story.slug} element={<StoryPage story={story} />} />

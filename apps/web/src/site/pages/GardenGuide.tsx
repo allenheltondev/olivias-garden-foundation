@@ -1,70 +1,505 @@
+import { useState, useEffect, useRef } from 'react';
 import guide from '../texas-garden.json';
+import crops from '../first-garden/crops.json';
+import table from '../first-garden/print-planting-table.json';
+import zones from '../first-garden/zones.json';
+import { counties } from '../first-garden/texas-last-frost-by-county.json';
+import zipAreas from '../first-garden/zip-counties.json';
+import { schedule } from '../first-garden/calendar';
 import './GardenGuide.css';
 
-export function GardenGuide({ index = false }: { index?: boolean }) {
-  if (index) return (
-    <section className="garden-guide">
-      <h1>Kitchen garden guides</h1>
-      <img className="garden-landscape" src="/images/responsive/home/sunset-garden-768.avif" alt="Raised garden beds at sunset" />
-      <h2><a href={guide.path}>{guide.title}</a></h2>
-      <p>{guide.description}</p>
-    </section>
-  );
-
+const art = '/images/first-garden/';
+const key = 'og-texas-plan-v1';
+const initial = {
+  zip: '',
+  county: '',
+  frost: '',
+  spot: '',
+  sun: [] as string[],
+  ids: [] as string[],
+  bed: false,
+  checked: [] as string[],
+  days: [] as string[],
+  planted: '',
+  picked: '',
+};
+const toggle = (items: string[], item: string) =>
+  items.includes(item) ? items.filter((x) => x !== item) : [...items, item];
+const date = (iso: string) =>
+  new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+const layers = [
+  ['joy', 'Joy'],
+  ['flavor', 'Flavor'],
+  ['fresh', 'Fresh'],
+  ['workhorse', 'Summer · Start here'],
+  ['foundation', 'Foundation'],
+];
+const stages = [
+  ['sprout', 'Sprout', 'Keep soil damp.'],
+  ['thin', 'Crowded', 'Snip extras.'],
+  ['mulch', 'Growing', 'Add straw.'],
+  ['flower', 'Flowers', 'Watch for fruit.'],
+];
+const problems = [
+  ['yellow', 'Yellow at the bottom?', 'Check soil first. Soggy? Let it drain.'],
+  ['wilt', 'Droopy but wet?', 'Check drainage. Clear blocked holes.'],
+  ['holes', 'Holes in leaves?', 'Look under leaves. Remove caterpillars eating the leaves.'],
+];
+function picture(id: string, alt = '') {
+  return <img loading="lazy" src={art + id + '.webp'} alt={alt} />;
+}
+function cropIcon(id: string) {
+  return <img width="56" height="56" src={art + 'crop-' + id + '.svg'} alt="" />;
+}
+function heading(i: number) {
   return (
-    <article className="garden-guide">
-      <a href="/guides">Kitchen garden guides</a>
-      <div className="garden-lead">
-        <h1>{guide.title}</h1>
-        <img src="/images/responsive/okra/guides/how-to-grow-okra/okra-plants-in-backyard-garden-768.avif" alt="Rows of vegetables in a sunny fenced backyard" />
-      </div>
-      <p>{guide.intro}</p>
-      <aside>
-        <img src="/images/responsive/good-roots/app-garden-map-480.avif" alt="Garden beds laid out in the Good Roots planner" />
-        <div>
-          <h2>What can you plant this week?</h2>
-          <p>Use the free Good Roots Network planner to choose crops for your location, plan your space and track what you plant.</p>
-          <a className="og-button og-button--primary og-button--md" href="/good-roots">Plan my garden with Good Roots Network</a>
+    <h2>
+      <span>{i}</span>
+      {guide.sections[i - 1]}
+    </h2>
+  );
+}
+function download() {
+  return (
+    <a className="garden-action" href={guide.path + '.pdf'} download>
+      Download the worksheet (PDF, 2 pages)
+    </a>
+  );
+}
+
+export function GardenGuide({ index = false }: { index?: boolean }) {
+  if (index)
+    return (
+      <section className="garden-guide">
+        <h1>Kitchen garden guides</h1>
+        <img
+          className="garden-landscape"
+          src="/images/responsive/home/sunset-garden-768.avif"
+          alt="Raised garden beds at sunset"
+        />
+        <h2>
+          <a href={guide.path}>{guide.title}</a>
+        </h2>
+        <p>{guide.description}</p>
+      </section>
+    );
+  return <Planner />;
+}
+
+function Planner() {
+  const [plan, set] = useState(() => {
+    try {
+      return { ...initial, ...JSON.parse(localStorage.getItem(key) || '{}') } as typeof initial;
+    } catch {
+      return initial;
+    }
+  });
+  const [limit, warn] = useState(false);
+  const map = useRef<HTMLObjectElement>(null);
+  const update = (values: Partial<typeof initial>) => set((p) => ({ ...p, ...values }));
+  const matches = (zipAreas as Record<string, string[]>)[plan.zip] || [];
+  const county = counties.find((c) => c.fips === plan.county);
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' });
+  const frost = plan.frost.slice(5) || county?.lastFrost || '';
+  const year = Number(today.slice(0, 4));
+  const frostYear = Number(plan.frost.slice(0, 4)) || year + Number(today > year + '-' + frost);
+  const selected = crops.filter((c) => plan.ids.includes(c.id));
+  const harvest: Record<string, string> = guide.harvest;
+  const supplies = [
+    ...selected.map((c) => c.name + ' (' + c.buy + ')'),
+    ...(plan.bed
+      ? ['Compost']
+      : [
+          ...Array.from(new Set(selected.map((c) => c.containerGallons))).map(
+            (size) => size + ' gal buckets × ' + selected.filter((c) => c.containerGallons === size).length,
+          ),
+          'Potting mix',
+        ]),
+    'Watering can',
+    'Straw',
+    ...(plan.ids.includes('tomato') ? ['Tomato cage'] : []),
+  ];
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(plan));
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [plan]);
+  const highlight = () => {
+    map.current?.contentDocument?.querySelectorAll<SVGElement>('[data-county]').forEach((el) => {
+      el.style.stroke = el.id === 'county-' + plan.county ? '#25150d' : '';
+      el.style.strokeWidth = el.id === 'county-' + plan.county ? '6' : '';
+    });
+  };
+  useEffect(highlight, [plan.county]);
+  function choose(id: string) {
+    update({ county: id, zip: '', frost: '' });
+  }
+  function timing(c: (typeof crops)[number]) {
+    if (!frost) return 'Choose a county for dates.';
+    const { start, end } = schedule(c, plan.frost || frost, today);
+    return (today >= start ? 'Plant now, through ' : 'Plant starting ' + date(start) + ' to ') + date(end);
+  }
+  return (
+    <article className="garden-guide planner">
+      <header>
+        <a href="/guides">Kitchen garden guides</a>
+        <h1>My first Texas garden</h1>
+        <p>{guide.intro}</p>
+        {download()} <a href="#my-plan">My garden plan ↓</a>
+      </header>
+      <section>
+        {heading(1)}
+        <div className="locations">
+          <label>
+            Texas ZIP code
+            <input
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={5}
+              value={plan.zip}
+              onChange={(e) => {
+                const zip = e.target.value.replace(/\D/g, '');
+                const ids = (zipAreas as Record<string, string[]>)[zip] || [];
+                update({ zip, county: ids.length === 1 ? ids[0] : '', frost: '' });
+              }}
+            />
+          </label>
+          <label>
+            Texas county
+            <select
+              value={plan.county}
+              onChange={(e) => {
+                const id = e.target.value;
+                if (matches.includes(id)) update({ county: id, frost: '' });
+                else choose(id);
+              }}
+            >
+              <option value="">Choose a county</option>
+              {matches.length > 1 && (
+                <optgroup label="Counties in this ZIP">
+                  {counties
+                    .filter((c) => matches.includes(c.fips))
+                    .map((c) => (
+                      <option key={c.fips} value={c.fips}>
+                        {c.county}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              <optgroup label="Texas counties">
+                {counties
+                  .filter((c) => matches.length <= 1 || !matches.includes(c.fips))
+                  .map((c) => (
+                    <option key={c.fips} value={c.fips}>
+                      {c.county}
+                    </option>
+                  ))}
+              </optgroup>
+            </select>
+          </label>
         </div>
-      </aside>
-      <a href={guide.path + '.pdf'} download>Download the printable checklist (PDF, 3 pages)</a>
-      <div className="planting-dates">
-        <h2>{guide.map.title}</h2>
-        <p>{guide.map.note}</p>
-        <div className="planting-chart">
-          <img src={guide.map.image} width="650" height="600" alt="Eight Texas regions for spring bush bean sowing. Dates for each region follow in the table." />
-          <table>
-            <caption>Approximate sowing starts</caption>
-            <thead><tr><th>Region</th><th>Bush beans</th><th>Radishes</th></tr></thead>
-            <tbody>
-              {guide.map.regions.map(({ region, city, beans, radishes, source }, i) => (
-                <tr key={region}><th scope="row">{i + 1}. {region}<br /><a href={source}>{city}</a></th><td>{beans}</td><td>{radishes}</td></tr>
-              ))}
-            </tbody>
-          </table>
+        <div aria-live="polite">
+          {plan.zip.length === 5 && !county && (
+            <p>
+              {matches.length
+                ? 'This ZIP covers multiple counties. Choose yours above.'
+                : 'ZIP not found. Choose your Texas county instead.'}
+            </p>
+          )}
+          {county && (
+            <div className="frost">
+              <strong>
+                {county.county} County · Region {county.zone}
+              </strong>
+              <p>Average last frost: {date(frostYear + '-' + county.lastFrost)}</p>
+              <label>
+                Know your yard runs colder? Change it.
+                <input
+                  type="date"
+                  min={year + '-01-01'}
+                  max={year + 1 + '-12-31'}
+                  value={frostYear + '-' + frost}
+                  onChange={(e) => update({ frost: e.target.value })}
+                />
+              </label>
+            </div>
+          )}
         </div>
-        <p>{guide.map.key}</p>
-        <h3>What to watch for in your area</h3>
-        <ol className="regional-tips">
-          {guide.map.regions.map(({ city, tip }) => <li key={city}><strong>{city}</strong> — {tip}</li>)}
-        </ol>
-        <a href="/good-roots">Plan your next planting with Good Roots Network</a>
-      </div>
-      <a href={guide.county}>Find your Texas A&amp;M AgriLife county office</a>
-      {guide.sections.map(({ title, steps, image, alt, caption }) => (
-        <section key={title}>
-          <figure>
-            <img loading="lazy" src={image} alt={alt} />
-            <figcaption>{caption}</figcaption>
-          </figure>
+        <div className="regional">
+          <object
+            ref={map}
+            aria-label="Select a Texas county or use the county menu above"
+            type="image/svg+xml"
+            data={art + 'texas-counties-interactive.svg'}
+            onLoad={() => {
+              const doc = map.current?.contentDocument;
+              if (!doc) return;
+              highlight();
+              doc.onclick = (e) => {
+                const id = (e.target as Element).closest('[data-county]')?.id;
+                if (id) choose(id.slice(7));
+              };
+            }}
+          >
+            <img src={art + 'texas-frost-zones-print.svg'} alt="Texas spring planting regions" />
+          </object>
           <div>
-            <h2>{title}</h2>
-            {steps.map(step => <label key={step}><input type="checkbox" />{step}</label>)}
+            <div
+              className="table-wrap"
+              role="region"
+              aria-label="Spring dates by region, scroll for more crops"
+              tabIndex={0}
+            >
+              <table>
+                <caption>Approximate spring planting dates by region</caption>
+                <thead>
+                  <tr>
+                    <th>Region</th>
+                    {Object.keys(table[0].windows).map((name) => (
+                      <th key={name}>{name}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {table.map((row, i) => (
+                    <tr key={row.zone} className={county?.zone === row.zone ? 'current' : ''}>
+                      <th>
+                        <span style={{ background: zones[i].color, color: zones[i].ink }}>{row.zone}</span>
+                      </th>
+                      {Object.values(row.windows).map((dates, j) => (
+                        <td key={j}>{dates}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p>
+              Dates are averages. Mountains and low spots run colder. Check your forecast.{' '}
+              <b>Frost in the forecast? Wait.</b>
+            </p>
+            <small>{guide.source} ZIP areas from the 2020 U.S. Census.</small>
           </div>
-        </section>
-      ))}
-      <h2>Growing okra in Texas?</h2>
-      {guide.links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+        </div>
+      </section>
+      <section>
+        {heading(2)}
+        <p>Check for direct sun. Aim for 6+ hours a day.</p>
+        <div className="sun">
+          {['Morning', 'Noon', 'Afternoon'].map((time) => (
+            <button
+              key={time}
+              aria-pressed={plan.sun.includes(time)}
+              onClick={() => update({ sun: toggle(plan.sun, time) })}
+            >
+              {picture('study-' + time.toLowerCase())}
+              {time}
+            </button>
+          ))}
+        </div>
+        <p role="status">
+          {
+            [
+              'Look for a sunnier spot.',
+              'Look for a sunnier spot.',
+              'Good for lettuce and radishes. Try for more sun for the rest.',
+              'Great spot.',
+            ][plan.sun.length]
+          }
+        </p>
+        <label>
+          My spot
+          <input maxLength={64} value={plan.spot} onChange={(e) => update({ spot: e.target.value })} />
+        </label>
+      </section>
+      <section>
+        {heading(3)}
+        <p>Try tomatoes, zucchini and okra. Use a separate pot for each crop.</p>
+        {layers.map(([id, name]) => (
+          <div key={id} className={'tier ' + id}>
+            <strong>{name}</strong>
+            {crops
+              .filter((c) => c.layer === id)
+              .map((c) => (
+                <button
+                  key={c.id}
+                  aria-pressed={plan.ids.includes(c.id)}
+                  onClick={() => {
+                    const ids = toggle(plan.ids, c.id);
+                    warn(ids.length > 4);
+                    if (ids.length <= 4) update({ ids });
+                  }}
+                >
+                  {cropIcon(c.id)}
+                  <span>
+                    {c.name}
+                    <small>
+                      {c.buy}, {c.containerGallons} gal
+                    </small>
+                  </span>
+                </button>
+              ))}
+          </div>
+        ))}
+        <div aria-live="polite">
+          {limit && <p>4 is plenty for your first season.</p>}
+          {selected.map((c) => (
+            <p key={c.id}>
+              <b>{c.name}</b> · {timing(c)}
+            </p>
+          ))}
+        </div>
+      </section>
+      <section>
+        {heading(4)}
+        <div className="pair">
+          {['Bucket', 'Bed'].map((name, i) => (
+            <button key={name} aria-pressed={plan.bed === !!i} onClick={() => update({ bed: !!i })}>
+              {picture(name.toLowerCase() + '-cutaway')}
+              {name}
+              <small>{i ? 'Mix compost into your soil.' : 'Use potting mix and drainage holes.'}</small>
+            </button>
+          ))}
+        </div>
+        {!selected.length && <p>Choose crops above to see planting depths.</p>}
+        {selected.map((c) => (
+          <p key={c.id}>
+            <b>{c.name}</b> · {c.seedDepthInches ? c.seedDepthInches + ' in deep' : 'Same depth as their pot'}
+          </p>
+        ))}
+        <label>
+          I planted on
+          <input type="date" value={plan.planted} onChange={(e) => update({ planted: e.target.value })} />
+        </label>
+      </section>
+      <section>
+        {heading(5)}
+        <p>{guide.heat}</p>
+        <div className="stages">
+          {stages.map(([id, title, job]) => (
+            <div key={id}>
+              {picture('study-' + id)}
+              <b>{title}</b>
+              {job}
+            </div>
+          ))}
+        </div>
+        <div className="pair">
+          <div>
+            {picture('soil-check', 'Dry soil compared with damp soil')}
+            <b>Dry 1 in down? Water. Damp? Wait.</b>
+          </div>
+          <div>
+            Check soil daily. Mark a drop.
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="week">
+                <span>Week {i + 1}</span>
+                {Array.from({ length: 7 }, (_, j) => {
+                  const day = 'Week ' + (i + 1) + ', day ' + (j + 1);
+                  return (
+                    <button
+                      key={day}
+                      aria-label={day}
+                      aria-pressed={plan.days.includes(day)}
+                      onClick={() => update({ days: toggle(plan.days, day) })}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="fixes">
+          {problems.map(([id, title, fix]) => (
+            <details key={id}>
+              <summary>
+                {picture('uhoh-' + id)}
+                {title}
+              </summary>
+              {fix}
+            </details>
+          ))}
+        </div>
+      </section>
+      <section>
+        {heading(6)}
+        {!selected.length && <p>Choose crops above to see when to harvest.</p>}
+        <div className="stages">
+          {selected.map((c) => {
+            const estimate = frost && schedule(c, plan.frost || frost, today).harvest;
+            return (
+              <div key={c.id}>
+                {cropIcon(c.id)}
+                <b>{c.name}</b>
+                {harvest[c.id]}
+                {estimate && (
+                  <small>First harvest around {date(estimate)} if planted at the start of the window.</small>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <label>
+          My first harvest
+          <input type="date" value={plan.picked} onChange={(e) => update({ picked: e.target.value })} />
+        </label>
+      </section>
+      <section id="my-plan">
+        <h2>My garden plan</h2>
+        <p>
+          {county
+            ? county.county + ' County · Last frost ' + date(frostYear + '-' + frost)
+            : 'Choose a county for planting dates.'}
+        </p>
+        <p>
+          {plan.spot || 'My spot'} · {plan.bed ? 'Bed' : 'Buckets'} · {plan.sun.join(' · ')}
+        </p>
+        {selected.map((c) => (
+          <p key={c.id}>
+            <b>{c.name}</b> · {timing(c)}
+          </p>
+        ))}
+        <h3>Shopping list</h3>
+        <div className="shopping">
+          {supplies.map((s) => (
+            <label key={s}>
+              <input
+                type="checkbox"
+                checked={plan.checked.includes(s)}
+                onChange={() => update({ checked: toggle(plan.checked, s) })}
+              />
+              {s}
+            </label>
+          ))}
+        </div>
+        <div className="actions">
+          <button onClick={() => window.print()}>Print my plan</button>
+          {download()}
+          <button
+            onClick={() => {
+              set(initial);
+              warn(false);
+            }}
+          >
+            Start over
+          </button>
+        </div>
+        <p className="privacy">Your choices stay in this browser. No sign-up needed.</p>
+      </section>
+      <footer>
+        <h2>Good Roots Network</h2>
+        <p>Keep track of planting dates and plan your next season.</p>
+        <a className="garden-action" href="/good-roots">
+          Plan the whole garden in Good Roots
+        </a>
+      </footer>
     </article>
   );
 }
