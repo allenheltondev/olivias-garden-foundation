@@ -119,6 +119,20 @@
       "body": null
     },
     {
+      "operationId": "cancelSubscription",
+      "method": "POST",
+      "path": "/billing/cancel-subscription",
+      "summary": "Cancel your subscription at the end of the current period",
+      "description": "Tells Stripe not to renew the caller's subscription. The plan, and\neverything it includes, stays in place until the current period or trial\nends; the account then moves to the free tier.\n\nRepeating the call returns the same 200 response, so it is safe to retry.\nWithout a subscription to cancel the `error` is `no_active_subscription`;\nif Stripe does not confirm the change it is `cancellation_failed`.",
+      "tags": [
+        "Billing",
+        "Idempotent"
+      ],
+      "public": false,
+      "parameters": [],
+      "body": null
+    },
+    {
       "operationId": "createAgentTask",
       "method": "POST",
       "path": "/agent-tasks",

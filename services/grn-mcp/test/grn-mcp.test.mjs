@@ -62,6 +62,11 @@ describe('the catalog', () => {
     }
   });
 
+  it('offers an upgrade link but leaves cancelling a plan to the app', () => {
+    assert.ok(names.includes('create_checkout_session'));
+    assert.ok(!names.includes('cancel_subscription'));
+  });
+
   it('refuses an exclusion for an operation the spec no longer has', () => {
     assert.throws(() => buildCatalog(generated.operations.filter((o) => o.operationId !== 'generateWeeklyPlan')), /no longer has: generateWeeklyPlan/);
   });

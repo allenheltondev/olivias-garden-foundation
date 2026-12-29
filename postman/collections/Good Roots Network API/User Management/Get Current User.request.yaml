@@ -36,6 +36,7 @@ scripts:
           pm.expect(user).to.have.property("subscription");
           pm.expect(user.subscription).to.have.property("tier");
           pm.expect(user.subscription).to.have.property("subscriptionStatus");
+          pm.expect(user.subscription.cancelAtPeriodEnd).to.be.a("boolean");
           pm.expect(user.subscription.tier).to.be.oneOf(["free", "supporter", "pro"]);
           pm.expect(user.subscription.subscriptionStatus).to.be.oneOf([
               "none",

@@ -1,0 +1,15 @@
+$kind: http-request
+name: Cancel Requires Authentication
+description: The caller is identified by their token, so there is no cancelling without one.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1500
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 401", function () {
+          pm.response.to.have.status(401);
+      });

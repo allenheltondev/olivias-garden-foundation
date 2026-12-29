@@ -1,0 +1,43 @@
+$kind: http-request
+name: Cancel Subscription
+description: |-
+  A subscribed grower stops their plan from renewing. Stripe keeps it running
+  until the current period or trial ends, so this schedules the cancellation
+  and reports when it takes effect.
+
+  Needs `subscribedAuthToken`, the token of a user with a live Stripe
+  subscription. CI users are given a tier directly and have none, so without the
+  variable this request and the two that follow it are skipped.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1100
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{subscribedAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("subscribedAuthToken")) {
+          console.log("subscribedAuthToken not set; skipping a request that needs a live Stripe subscription.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The plan is set to end, not ended", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.all.keys("status", "cancelAtPeriodEnd", "currentPeriodEnd");
+          pm.expect(body.status).to.eql("cancel_scheduled");
+          pm.expect(body.cancelAtPeriodEnd).to.eql(true);
+          if (body.currentPeriodEnd !== null) {
+              pm.expect(Number.isNaN(Date.parse(body.currentPeriodEnd)), "currentPeriodEnd is an ISO timestamp").to.eql(false);
+          }
+          pm.collectionVariables.set("cancelSubscriptionResult", JSON.stringify(body));
+      });

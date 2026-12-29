@@ -18,7 +18,7 @@
     },
     {
       "name": "Billing",
-      "description": "Stripe checkout and webhook lifecycle"
+      "description": "Stripe checkout, cancellation, and webhook lifecycle"
     },
     {
       "name": "Crop Library",
@@ -936,6 +936,52 @@
         {
           "status": "500",
           "description": "Error payload",
+          "shape": "object"
+        }
+      ]
+    },
+    {
+      "path": "/billing/cancel-subscription",
+      "method": "POST",
+      "operationId": "cancelSubscription",
+      "summary": "Cancel your subscription at the end of the current period",
+      "description": "Tells Stripe not to renew the caller's subscription. The plan, and\neverything it includes, stays in place until the current period or trial\nends; the account then moves to the free tier.\n\nRepeating the call returns the same 200 response, so it is safe to retry.\nWithout a subscription to cancel the `error` is `no_active_subscription`;\nif Stripe does not confirm the change it is `cancellation_failed`.\n",
+      "tags": [
+        "Billing",
+        "Idempotent"
+      ],
+      "requiresAuth": true,
+      "parameters": [],
+      "requestBody": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "The subscription will end instead of renewing",
+          "shape": "object"
+        },
+        {
+          "status": "401",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "409",
+          "description": "On the free tier, or not billed through Stripe",
+          "shape": "object"
+        },
+        {
+          "status": "500",
+          "description": "Error payload",
+          "shape": "object"
+        },
+        {
+          "status": "502",
+          "description": "Stripe did not confirm the cancellation; try again",
+          "shape": "object"
+        },
+        {
+          "status": "503",
+          "description": "Billing is not configured in this environment",
           "shape": "object"
         }
       ]

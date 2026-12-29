@@ -1,0 +1,23 @@
+$kind: http-request
+name: Cancel Without A Stripe Subscription
+description: |-
+  A paid tier alone is not enough: CI's Pro user was given the tier directly, so
+  Stripe has nothing to cancel. The refusal comes before any call to Stripe,
+  which is why it does not depend on Stripe being configured.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1400
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });
+
+      pm.test("The error says there is no subscription", function () {
+          pm.expect(pm.response.json()).to.eql({ error: "no_active_subscription" });
+      });

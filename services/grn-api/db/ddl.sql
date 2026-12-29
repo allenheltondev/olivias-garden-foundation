@@ -73,6 +73,7 @@ create table if not exists users (
   tier text not null default 'free' check (tier in ('free', 'pro')),
   subscription_status text not null default 'none' check (subscription_status in ('none', 'trialing', 'active', 'past_due', 'canceled')),
   pro_expires_at timestamptz,
+  subscription_cancel_at_period_end boolean not null default false,
   stripe_customer_id text,
   stripe_subscription_id text,
   stripe_last_event_created bigint,

@@ -133,13 +133,6 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
             handle(user::get_current_entitlements(event, &correlation_id).await)?
         }
 
-        ("POST", "/billing/checkout-session") => {
-            handle(billing::create_checkout_session(event, &correlation_id).await)?
-        }
-        ("POST", "/billing/webhook") => {
-            handle(billing::handle_webhook(event, &correlation_id).await)?
-        }
-
         ("POST", "/almanac/weekly-plan") => {
             handle(ai_copilot::generate_weekly_plan(event, &correlation_id).await)?
         }
@@ -190,6 +183,10 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
         _ => {
             if let Some(path) = request_path.strip_prefix("/guidance/plans/") {
                 handle(Box::pin(guidance::route(event, &correlation_id, path)).await)?
+            } else if let Some(result) =
+                Box::pin(route_billing_request(event, &correlation_id, request_path)).await
+            {
+                handle(result)?
             } else if let Some(result) =
                 Box::pin(route_journal_request(event, &correlation_id, request_path)).await
             {
@@ -378,6 +375,26 @@ fn cors_preflight_response(
         add_cors_headers(response, request_origin),
         correlation_id,
     ))
+}
+
+/// Billing routes dispatch here so the main route table stays within its line
+/// and stack budgets.
+async fn route_billing_request(
+    event: &Request,
+    correlation_id: &str,
+    request_path: &str,
+) -> Option<Result<Response<Body>, lambda_http::Error>> {
+    let result = match (event.method().as_str(), request_path) {
+        ("POST", "/billing/checkout-session") => {
+            billing::create_checkout_session(event, correlation_id).await
+        }
+        ("POST", "/billing/cancel-subscription") => {
+            billing::cancel_subscription(event, correlation_id).await
+        }
+        ("POST", "/billing/webhook") => billing::handle_webhook(event, correlation_id).await,
+        _ => return None,
+    };
+    Some(result)
 }
 
 async fn route_journal_request(
@@ -757,8 +774,8 @@ fn onboarding_incomplete_response() -> Result<Response<Body>, lambda_http::Error
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::{map_api_error_to_response, normalize_route_path, pick_origin};
-    use lambda_http::Body;
+    use super::{map_api_error_to_response, normalize_route_path, pick_origin, route_request};
+    use lambda_http::{request::RequestContext, Body, RequestExt};
 
     fn origins(entries: &[&str]) -> Vec<String> {
         entries.iter().map(ToString::to_string).collect()
@@ -842,6 +859,22 @@ mod tests {
         assert_eq!(normalize_route_path("/grnxyz/me"), "/grnxyz/me");
         assert_eq!(normalize_route_path("/api/grnxyz"), "/grnxyz");
         assert_eq!(normalize_route_path("/growers"), "/growers");
+    }
+
+    /// A 401 rather than a 404 also shows the route is registered.
+    #[tokio::test]
+    async fn cancel_subscription_requires_a_signed_in_caller() {
+        let request = lambda_http::http::Request::builder()
+            .method("POST")
+            .uri("/api/billing/cancel-subscription")
+            .body(Body::Empty)
+            .unwrap()
+            .with_request_context(RequestContext::ApiGatewayV1(
+                aws_lambda_events::apigw::ApiGatewayProxyRequestContext::default(),
+            ));
+
+        let response = route_request(&request).await.unwrap();
+        assert_eq!(response.status().as_u16(), 401);
     }
 
     #[test]

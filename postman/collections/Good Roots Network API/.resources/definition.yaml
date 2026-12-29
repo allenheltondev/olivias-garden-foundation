@@ -67,6 +67,12 @@ variables:
   - key: searchTerm
     value: 'tomato'
     description: Client-side catalog match term used by the E2E workflow
+  - key: subscribedAuthToken
+    value: ''
+    description: JWT for a user with a live Stripe subscription, used to test cancelling; those requests are skipped without it
+  - key: cancelSubscriptionResult
+    value: ''
+    description: The first cancel response, compared with the repeat call to verify idempotency
   - key: stripeWebhookSignature
     value: ''
     description: Stripe signature header for webhook testing in non-production environments

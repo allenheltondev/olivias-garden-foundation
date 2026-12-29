@@ -1,0 +1,34 @@
+$kind: http-request
+name: Cancelled Plan Keeps Access
+description: |-
+  After cancelling, the profile says the plan will end but still reports the
+  paid tier: nothing is taken away before the period is over.
+method: GET
+url: '{{baseUrl}}/me'
+order: 1300
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{subscribedAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("subscribedAuthToken")) {
+          console.log("subscribedAuthToken not set; skipping a request that needs a live Stripe subscription.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The plan is ending but still in place", function () {
+          const subscription = pm.response.json().subscription;
+          pm.expect(subscription.cancelAtPeriodEnd).to.eql(true);
+          pm.expect(subscription.tier).to.be.oneOf(["supporter", "pro"]);
+          pm.expect(subscription.subscriptionStatus).to.be.oneOf(["trialing", "active", "past_due"]);
+      });

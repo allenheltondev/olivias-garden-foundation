@@ -36,6 +36,8 @@ pub struct SubscriptionMetadata {
     pub tier: String,
     pub subscription_status: String,
     pub pro_expires_at: Option<String>,
+    /// The plan ends at `pro_expires_at` instead of renewing.
+    pub cancel_at_period_end: bool,
 }
 
 #[derive(Debug, Serialize)]

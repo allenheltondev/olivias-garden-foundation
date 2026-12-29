@@ -89,6 +89,7 @@ Descriptions add what an assistant needs to know:
 | `listAgentTasks`, `createAgentTask`, `updateAgentTaskStatus` | Agent tasks are instructions a Pro worker later runs through an AI model. |
 | `listApiKeys`, `getApiKey`, `createApiKey`, `updateApiKey`, `deleteApiKey`, `listMyApiAccessRequests`, `createApiAccessRequest` | A key must never manage keys: a leaked key could otherwise mint more. Keys are managed in the app. |
 | `adminListApiAccessRequests`, `adminApproveApiAccessRequest`, `adminDenyApiAccessRequest` | Admin only; the operator MCP server has them. |
+| `cancelSubscription` | Ends a paid plan. The grower confirms it themselves in the app, under Settings. |
 | `handleStripeWebhook` | Called by Stripe only. |
 | `trackProEvent` | The app's own usage analytics, not a grower action. |
 

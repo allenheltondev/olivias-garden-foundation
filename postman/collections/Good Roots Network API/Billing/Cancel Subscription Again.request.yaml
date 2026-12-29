@@ -1,0 +1,32 @@
+$kind: http-request
+name: Cancel Subscription Again
+description: |-
+  Cancelling is idempotent: a second call answers exactly like the first, so a
+  client that lost the first response can simply retry.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1200
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{subscribedAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("subscribedAuthToken")) {
+          console.log("subscribedAuthToken not set; skipping a request that needs a live Stripe subscription.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The answer is the same as the first time", function () {
+          const first = JSON.parse(pm.collectionVariables.get("cancelSubscriptionResult"));
+          pm.expect(pm.response.json()).to.eql(first);
+      });
