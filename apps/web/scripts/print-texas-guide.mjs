@@ -129,9 +129,6 @@ function plan() {
   text(95,58,'Olivia’s Garden Foundation',14,700,moss,'start','gelasio');
 
   text(95,91,'My first Texas garden',30,700,moss,'start','gelasio');
-  text(460,63,'Fill in the lines.',12);
-  text(460,79,'That’s your plan.',12);
-  path('M446 48V87','none',gold,1.2);
   section(1,'When can I plant?',125);
   text(247,124,'Find your zone.',12);
   vector(art+'texas-frost-zones-print.svg',44,141,206,196);
