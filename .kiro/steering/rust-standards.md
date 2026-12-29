@@ -12,7 +12,7 @@ Rust is used for the synchronous API layer (monolambda behind API Gateway).
 ## Authorization Module
 
 * The Rust API must include a single authorization module that evaluates required entitlements per route
-* Authorization checks should be fast and consistent by reading entitlements from JWT claims
+* Authorization checks read tier from the authorizer context or `users.tier` in the database, never from JWT claims or Cognito groups
 * See `auth-entitlements.md` for the full entitlement model
 
 ## Testing Requirements

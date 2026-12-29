@@ -1,0 +1,30 @@
+$kind: http-request
+name: 'Step 3 - Entitlements Show Pro'
+description: Entitlements report the upgraded tier, with the Pro entitlements it brings.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 3000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Entitlements reflect the upgrade to Pro", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("tier", "pro");
+          pm.expect(response.entitlements).to.include("ai.copilot.garden_review");
+      });

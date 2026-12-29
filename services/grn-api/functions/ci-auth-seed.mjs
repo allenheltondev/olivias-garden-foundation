@@ -43,12 +43,12 @@ function decodeSubFromJwt(idToken) {
  * isAdmin, so a group added after authentication is invisible for the life of
  * that token and an admin CI user would be refused by the admin endpoints.
  */
-async function getOrCreateUser(label, { tier, admin }) {
+async function getOrCreateUser(label, { admin }) {
   const email = `ci+${label}@example.com`;
   const password = deterministicPassword(label);
 
   await ensureUser(email, password);
-  await ensureGroups(email, tier, admin);
+  await ensureGroups(email, admin);
 
   try {
     return await authenticateUser(email, password);
@@ -60,13 +60,13 @@ async function getOrCreateUser(label, { tier, admin }) {
       new AdminDeleteUserCommand({ UserPoolId: USER_POOL_ID, Username: email })
     );
     await ensureUser(email, password);
-    await ensureGroups(email, tier, admin);
+    await ensureGroups(email, admin);
     return await authenticateUser(email, password);
   }
 }
 
-async function ensureGroups(email, tier, admin) {
-  await ensureTierGroup(email, tier);
+async function ensureGroups(email, admin) {
+  await leaveTierGroups(email);
   if (admin === true) {
     await ensureAdminGroup(email);
   }
@@ -126,48 +126,30 @@ async function ensureUser(email, password) {
 const TIER_GROUPS = ["free-tier", "supporter-tier", "pro-tier"];
 const ADMIN_GROUP = "admin";
 
-function tierToGroupName(tier) {
-  switch (tier) {
-    case "pro":
-      return "pro-tier";
-    case "supporter":
-      return "supporter-tier";
-    default:
-      return "free-tier";
-  }
-}
-
 /**
  * Read group names out of an AdminListGroupsForUser response.
  *
  * The AWS SDK v3 returns PascalCase (`Groups` / `GroupName`). Reading the
  * snake_case shape instead silently yields an empty list, which makes the
- * seeder look successful while never demoting a user — so CI users keep a
- * tier group they were once given and every "free tier is blocked" assertion
- * fails against them.
+ * seeder look successful while CI users keep a tier group they were once given.
  */
 export function groupNamesFromListResponse(response) {
   return response?.Groups?.flatMap((group) => group.GroupName ?? []) ?? [];
 }
 
 /**
- * Work out which tier groups to remove and whether the target group is
- * missing. Tier groups are mutually exclusive: the authorizer resolves a tier
- * by looking these up live, and pro wins over supporter over free, so a
- * leftover group silently upgrades the user.
+ * The Cognito tier groups a CI user has to leave: all of them.
+ *
+ * A grower's tier is `users.tier` and nothing else, so `upsertUser` is the only
+ * place a CI user's tier is written. A matching group would hide a regression:
+ * if something went back to reading tier from Cognito, the entitlement matrix
+ * would still pass.
  */
-export function planTierGroupChanges(currentGroups, tier) {
-  const targetGroup = tierToGroupName(tier);
-  return {
-    targetGroup,
-    groupsToRemove: currentGroups.filter(
-      (group) => TIER_GROUPS.includes(group) && group !== targetGroup
-    ),
-    addTargetGroup: !currentGroups.includes(targetGroup),
-  };
+export function tierGroupsToLeave(currentGroups) {
+  return currentGroups.filter((group) => TIER_GROUPS.includes(group));
 }
 
-async function ensureTierGroup(email, tier) {
+async function leaveTierGroups(email) {
   const response = await cognito.send(
     new AdminListGroupsForUserCommand({
       UserPoolId: USER_POOL_ID,
@@ -175,13 +157,8 @@ async function ensureTierGroup(email, tier) {
     })
   );
 
-  const { targetGroup, groupsToRemove, addTargetGroup } = planTierGroupChanges(
-    groupNamesFromListResponse(response),
-    tier
-  );
-
   await Promise.all(
-    groupsToRemove.map((group) =>
+    tierGroupsToLeave(groupNamesFromListResponse(response)).map((group) =>
       cognito.send(
         new AdminRemoveUserFromGroupCommand({
           UserPoolId: USER_POOL_ID,
@@ -191,16 +168,6 @@ async function ensureTierGroup(email, tier) {
       )
     )
   );
-
-  if (addTargetGroup) {
-    await cognito.send(
-      new AdminAddUserToGroupCommand({
-        UserPoolId: USER_POOL_ID,
-        Username: email,
-        GroupName: targetGroup,
-      })
-    );
-  }
 }
 
 async function authenticateUser(email, password) {
@@ -285,7 +252,7 @@ export async function resetCiApiAccess(client, userId) {
  * return tokens keyed by the caller-supplied name.
  */
 async function provisionUser(client, { name, role, tier, admin }) {
-  const tokens = await getOrCreateUser(name, { tier, admin });
+  const tokens = await getOrCreateUser(name, { admin });
   const userId = decodeSubFromJwt(tokens.id_token);
   await upsertUser(client, userId, tokens.email, { role, tier });
   await resetCiUserUsage(client, userId);

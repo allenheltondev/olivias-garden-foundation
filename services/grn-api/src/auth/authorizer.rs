@@ -140,8 +140,7 @@ async fn handle_authorization(
     let token = auth_header.trim_start_matches("Bearer ");
 
     // API keys and JWTs both travel in the Authorization header; the key prefix
-    // tells them apart. This keeps the existing Authorization-based authorizer
-    // identity caching intact.
+    // tells them apart. That keeps Authorization the only identity source.
     if looks_like_api_key(token) {
         handle_api_key_auth(token, event, state).await
     } else {
@@ -184,14 +183,11 @@ async fn handle_api_key_auth(
     let user_type = row
         .get::<_, Option<String>>("user_type")
         .and_then(|raw| normalize_user_type(&raw));
-    let tier = row
-        .get::<_, Option<String>>("tier")
-        .unwrap_or_else(|| "free".to_string());
+    let tier = normalize_db_tier(row.get("tier"));
     let email = row.get::<_, Option<String>>("email");
     let aws_api_key_id = row.get::<_, Option<String>>("aws_api_key_id");
 
-    // Best-effort last-used tracking; a failure here must not block auth. With
-    // authorizer result caching this only runs on cache misses.
+    // Best-effort last-used tracking; a failure here must not block auth.
     if let Err(err) = client
         .execute(
             "update api_keys set last_used_at = now() where id = $1",
@@ -279,7 +275,24 @@ async fn handle_jwt_auth(
     let principal_uuid = Uuid::parse_str(&principal_id).map_err(|_| "Invalid sub claim format")?;
     let principal_id = principal_uuid.to_string();
 
-    let tier = get_user_tier(&state.cognito, &state.user_pool_id, &principal_id).await;
+    let db_user = load_db_user(&state.database_url, &principal_uuid).await;
+
+    let api_arn = get_api_arn_pattern(event.method_arn.as_deref().unwrap_or_default());
+    let context = jwt_context(&principal_id, &claims, &user_info, db_user);
+
+    Ok(generate_policy(&principal_id, "Allow", &api_arn, context))
+}
+
+/// The context handlers receive for a Cognito-authenticated caller.
+///
+/// Cognito supplies identity and admin membership. User type and tier come only
+/// from `db_user`, whatever groups the token or the Cognito profile lists.
+fn jwt_context(
+    principal_id: &str,
+    claims: &JwtClaims,
+    user_info: &HashMap<String, String>,
+    db_user: DbUser,
+) -> Option<HashMap<String, String>> {
     let is_admin = user_info.get("cognito:groups").map_or_else(
         || {
             claims
@@ -294,23 +307,19 @@ async fn handle_jwt_auth(
                 .any(|group| group.eq_ignore_ascii_case("admin"))
         },
     );
-    let user_type = get_user_type_from_db(&state.database_url, &principal_uuid).await;
 
-    let api_arn = get_api_arn_pattern(event.method_arn.as_deref().unwrap_or_default());
-    let context = build_context([
-        ("userId", Some(principal_id.clone())),
-        ("userType", user_type),
+    build_context([
+        ("userId", Some(principal_id.to_string())),
+        ("userType", db_user.user_type),
         ("email", user_info.get("email").cloned()),
         ("firstName", user_info.get("given_name").cloned()),
         ("lastName", user_info.get("family_name").cloned()),
-        ("tier", tier),
+        ("tier", Some(db_user.tier)),
         (
             "isAdmin",
             Some(if is_admin { "true" } else { "false" }.to_string()),
         ),
-    ]);
-
-    Ok(generate_policy(&principal_id, "Allow", &api_arn, context))
+    ])
 }
 
 /// Whether this request is one of the routes that needs no token.
@@ -331,8 +340,8 @@ fn is_public_route(event: &ApiGatewayCustomAuthorizerRequestTypeRequest) -> bool
 
     // Public routes are being denied in deployed environments while this same
     // check passes against the documented event shape in tests, so record what
-    // the authorizer actually resolved. Authorizer results are cached, so this
-    // runs on cache misses rather than every request.
+    // the authorizer actually resolved. Authorizer results are not cached, so
+    // this runs on every request that reaches the authorizer.
     info!(
         method = method.as_deref().unwrap_or("<none>"),
         path = path.as_str(),
@@ -439,43 +448,8 @@ async fn get_user_attributes(
     }
 }
 
-async fn get_user_tier(
-    client: &CognitoClient,
-    user_pool_id: &str,
-    username: &str,
-) -> Option<String> {
-    match client
-        .admin_list_groups_for_user()
-        .user_pool_id(user_pool_id)
-        .username(username)
-        .send()
-        .await
-    {
-        Ok(response) => {
-            let groups = response.groups();
-            // Map tier groups to tier values.
-            // Groups are defined in SAM template: free-tier, supporter-tier, pro-tier.
-            if groups.iter().any(|g| g.group_name() == Some("pro-tier")) {
-                Some("pro".to_string())
-            } else if groups
-                .iter()
-                .any(|g| g.group_name() == Some("supporter-tier"))
-            {
-                Some("supporter".to_string())
-            } else {
-                // Default to free for free-tier or no tier group.
-                Some("free".to_string())
-            }
-        }
-        Err(err) => {
-            error!(error = %err, "Error fetching user groups");
-            // Default to free on error.
-            Some("free".to_string())
-        }
-    }
-}
 /// Open a one-shot Postgres connection for the authorizer. Returns None on any
-/// failure (logged) so callers can degrade gracefully. Shared by the userType
+/// failure (logged) so callers can degrade gracefully. Shared by the JWT user
 /// lookup and API key authorization paths.
 async fn connect_db(database_url: &str) -> Option<Client> {
     let mut config = match Config::from_str(database_url) {
@@ -534,25 +508,67 @@ async fn connect_db(database_url: &str) -> Option<Client> {
     Some(client)
 }
 
-async fn get_user_type_from_db(database_url: &str, user_id: &Uuid) -> Option<String> {
-    let client = connect_db(database_url).await?;
+/// What the authorizer takes from the caller's `users` row.
+#[derive(Debug, PartialEq, Eq)]
+struct DbUser {
+    user_type: Option<String>,
+    tier: String,
+}
 
+impl DbUser {
+    fn from_columns(user_type: Option<&str>, tier: Option<&str>) -> Self {
+        Self {
+            user_type: user_type.and_then(normalize_user_type),
+            tier: normalize_db_tier(tier),
+        }
+    }
+}
+
+/// Read the caller's user type and tier from the database.
+///
+/// This runs on every authorization and keeps nothing between calls, so a tier
+/// written by the Stripe webhook applies to the caller's next request. With no
+/// active row, or no reachable database, the caller is still authorized, on the
+/// free tier. Cognito is never consulted for a tier, not even as a fallback.
+async fn load_db_user(database_url: &str, user_id: &Uuid) -> DbUser {
+    match connect_db(database_url).await {
+        Some(client) => query_db_user(&client, user_id).await,
+        None => DbUser::from_columns(None, None),
+    }
+}
+
+async fn query_db_user(client: &Client, user_id: &Uuid) -> DbUser {
     match client
         .query_opt(
-            "select user_type from users where id = $1 and deleted_at is null",
+            "select user_type, tier from users where id = $1 and deleted_at is null",
             &[user_id],
         )
         .await
     {
-        Ok(Some(row)) => row
-            .get::<_, Option<String>>("user_type")
-            .and_then(|raw| normalize_user_type(raw.as_str())),
-        Ok(None) => None,
+        Ok(Some(row)) => DbUser::from_columns(row.get("user_type"), row.get("tier")),
+        Ok(None) => DbUser::from_columns(None, None),
         Err(err) => {
-            error!(error = %err, user_id = %user_id, "Failed to query userType from database");
-            None
+            error!(
+                error = %err,
+                user_id = %user_id,
+                "Failed to query user from database; authorizing on the free tier"
+            );
+            DbUser::from_columns(None, None)
         }
     }
+}
+
+/// Map a stored `users.tier` value to a tier label.
+///
+/// The match is exact on purpose. A value that is missing, unknown, or only
+/// looks like a paid label (`"Pro"`, `" pro"`) must never unlock paid features.
+pub(crate) fn normalize_db_tier(raw: Option<&str>) -> String {
+    let tier = match raw {
+        Some("pro") => "pro",
+        Some("supporter") => "supporter",
+        _ => "free",
+    };
+    tier.to_string()
 }
 
 fn normalize_user_type(value: &str) -> Option<String> {
@@ -749,71 +765,147 @@ mod tests {
         assert_eq!(get_api_arn_pattern(arn), arn);
     }
 
-    // Helper function to extract tier mapping logic for testing
-    fn map_group_to_tier(group_names: &[&str]) -> String {
-        if group_names.contains(&"pro-tier") {
-            "pro".to_string()
-        } else if group_names.contains(&"supporter-tier") {
-            "supporter".to_string()
-        } else if group_names.contains(&"free-tier") {
-            "free".to_string()
-        } else {
-            "free".to_string()
+    #[test]
+    fn normalize_db_tier_keeps_known_labels() {
+        assert_eq!(normalize_db_tier(Some("pro")), "pro");
+        assert_eq!(normalize_db_tier(Some("supporter")), "supporter");
+        assert_eq!(normalize_db_tier(Some("free")), "free");
+    }
+
+    #[test]
+    fn normalize_db_tier_treats_a_missing_value_as_free() {
+        assert_eq!(normalize_db_tier(None), "free");
+    }
+
+    /// Nothing that merely resembles a paid label may unlock one.
+    #[test]
+    fn normalize_db_tier_treats_unknown_values_as_free() {
+        for raw in [
+            "",
+            "premium",
+            "Pro",
+            "PRO",
+            "Supporter",
+            " pro",
+            "pro ",
+            "pro\n",
+            "pro-tier",
+            "supporter-tier",
+        ] {
+            assert_eq!(normalize_db_tier(Some(raw)), "free", "{raw:?}");
+        }
+    }
+
+    /// The handler context for a caller whose token lists `groups` and whose
+    /// `users` row holds `db_tier`.
+    fn context_for(groups: &[&str], db_tier: Option<&str>) -> HashMap<String, String> {
+        let claims = JwtClaims {
+            sub: None,
+            client_id: None,
+            token_use: None,
+            cognito_groups: groups.iter().map(|group| (*group).to_string()).collect(),
+        };
+
+        jwt_context(
+            "user-1",
+            &claims,
+            &HashMap::new(),
+            DbUser::from_columns(Some("grower"), db_tier),
+        )
+        .unwrap_or_default()
+    }
+
+    /// Cognito still has tier groups, and a token keeps the ones it was issued
+    /// with. An upgrade and a downgrade must both apply without a new token.
+    #[test]
+    fn database_tier_wins_over_cognito_groups() {
+        let cases: [(&[&str], &str); 4] = [
+            (&["free-tier"], "pro"),
+            (&["pro-tier"], "free"),
+            (&["free-tier", "pro-tier"], "supporter"),
+            (&[], "pro"),
+        ];
+
+        for (groups, db_tier) in cases {
+            let context = context_for(groups, Some(db_tier));
+            assert_eq!(
+                context.get("tier").map(String::as_str),
+                Some(db_tier),
+                "{groups:?}"
+            );
         }
     }
 
     #[test]
-    fn tier_mapping_pro_tier_maps_to_pro() {
-        let groups = vec!["pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
+    fn missing_database_tier_does_not_fall_back_to_cognito_groups() {
+        let context = context_for(&["pro-tier"], None);
+        assert_eq!(context.get("tier").map(String::as_str), Some("free"));
     }
 
     #[test]
-    fn tier_mapping_supporter_tier_maps_to_supporter() {
-        let groups = vec!["supporter-tier"];
-        assert_eq!(map_group_to_tier(&groups), "supporter");
+    fn admin_still_comes_from_cognito_groups() {
+        let admin = context_for(&["Admin"], Some("free"));
+        assert_eq!(admin.get("isAdmin").map(String::as_str), Some("true"));
+
+        let grower = context_for(&["pro-tier"], Some("pro"));
+        assert_eq!(grower.get("isAdmin").map(String::as_str), Some("false"));
     }
 
-    #[test]
-    fn tier_mapping_free_tier_maps_to_free() {
-        let groups = vec!["free-tier"];
-        assert_eq!(map_group_to_tier(&groups), "free");
+    /// A database outage must neither lock callers out nor leave them on a paid
+    /// tier: the lookup answers, and it answers free.
+    #[tokio::test]
+    async fn unreachable_database_resolves_to_the_free_tier() {
+        assert_eq!(
+            load_db_user("not-a-database-url", &Uuid::nil()).await,
+            DbUser {
+                user_type: None,
+                tier: "free".to_string(),
+            }
+        );
     }
 
-    #[test]
-    fn tier_mapping_no_group_defaults_to_free() {
-        let groups: Vec<&str> = vec![];
-        assert_eq!(map_group_to_tier(&groups), "free");
-    }
+    /// Each lookup has to see the tier as it is stored at that moment, which is
+    /// what lets a webhook's write reach the caller's next request.
+    ///
+    /// CI points `DATABASE_URL` at a migrated Postgres. Without one there is
+    /// nothing to check. The row lives in a transaction that is rolled back.
+    #[tokio::test]
+    async fn tier_changes_reach_the_very_next_lookup() -> Result<(), Error> {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return Ok(());
+        };
+        install_rustls_crypto_provider();
+        let client = connect_db(&database_url)
+            .await
+            .ok_or("DATABASE_URL is set but the database is unavailable")?;
+        let user_id = Uuid::new_v4();
 
-    #[test]
-    fn tier_mapping_unknown_group_defaults_to_free() {
-        let groups = vec!["some-other-group"];
-        assert_eq!(map_group_to_tier(&groups), "free");
-    }
+        client.batch_execute("begin").await?;
+        assert_eq!(query_db_user(&client, &user_id).await.tier, "free");
 
-    #[test]
-    fn tier_mapping_pro_takes_precedence_over_supporter() {
-        let groups = vec!["supporter-tier", "pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
-    }
+        client
+            .execute("insert into users (id) values ($1)", &[&user_id])
+            .await?;
+        for tier in ["pro", "free", "supporter", "pro"] {
+            client
+                .execute(
+                    "update users set tier = $2 where id = $1",
+                    &[&user_id, &tier],
+                )
+                .await?;
+            assert_eq!(query_db_user(&client, &user_id).await.tier, tier);
+        }
 
-    #[test]
-    fn tier_mapping_pro_takes_precedence_over_free() {
-        let groups = vec!["free-tier", "pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
-    }
+        client
+            .execute(
+                "update users set deleted_at = now() where id = $1",
+                &[&user_id],
+            )
+            .await?;
+        assert_eq!(query_db_user(&client, &user_id).await.tier, "free");
 
-    #[test]
-    fn tier_mapping_supporter_takes_precedence_over_free() {
-        let groups = vec!["free-tier", "supporter-tier"];
-        assert_eq!(map_group_to_tier(&groups), "supporter");
-    }
-
-    #[test]
-    fn tier_mapping_all_groups_returns_pro() {
-        let groups = vec!["free-tier", "supporter-tier", "pro-tier"];
-        assert_eq!(map_group_to_tier(&groups), "pro");
+        client.batch_execute("rollback").await?;
+        Ok(())
     }
 
     #[test]

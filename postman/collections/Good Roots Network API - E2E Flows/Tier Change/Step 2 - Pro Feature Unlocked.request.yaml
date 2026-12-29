@@ -1,0 +1,33 @@
+$kind: http-request
+name: 'Step 2 - Pro Feature Unlocked'
+description: |-
+  The first request after the upgrade, with the same token. This endpoint is
+  gated on the tier in the authorizer context, so it fails if the authorizer
+  reads the tier from anywhere but the database, or if its result is cached.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 2000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200 on the first request after the upgrade", function () {
+          pm.response.to.have.status(200);
+      });

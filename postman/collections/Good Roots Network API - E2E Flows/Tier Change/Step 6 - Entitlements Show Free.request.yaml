@@ -1,0 +1,30 @@
+$kind: http-request
+name: 'Step 6 - Entitlements Show Free'
+description: Entitlements report the free tier again, without the Pro entitlements.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 6000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Entitlements reflect the downgrade to free", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("tier", "free");
+          pm.expect(response.entitlements).to.not.include("ai.copilot.garden_review");
+      });

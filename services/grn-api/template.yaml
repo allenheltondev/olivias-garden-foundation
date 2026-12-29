@@ -237,6 +237,11 @@ Resources:
             Identity:
               Headers:
                 - Authorization
+              # Run the authorizer on every request. It reads the grower's tier
+              # from users.tier, which the Stripe webhook can change between two
+              # requests; left unset, API Gateway would keep replaying the old
+              # tier for 300s after an upgrade or a cancellation.
+              ReauthorizeEvery: 0
       MethodSettings:
         - MetricsEnabled: True
           ResourcePath: "/*"
@@ -272,11 +277,11 @@ Resources:
   # returns one for every caller it allows, so nothing is locked out.
   #
   # It was switched on in a separate deploy from the one that first populated
-  # FIRST_PARTY_API_KEY_VALUE, and any future change here should respect the
-  # same ordering. ReauthorizeEvery is unset, so API Gateway caches each policy
-  # for 300s keyed on the Authorization header; a policy cached from before the
-  # identifier existed carries none, and serving one of those against a
-  # key-requiring method is a 403 for that caller until the entry expires.
+  # FIRST_PARTY_API_KEY_VALUE. API Gateway cached each policy for 300s at the
+  # time; a policy cached from before the identifier existed carried none, and
+  # serving one of those against a key-requiring method is a 403 for that caller
+  # until the entry expires. ReauthorizeEvery is 0 now, so nothing is cached. If
+  # caching ever comes back, any change here should respect the same ordering.
   #
   # Everything except the three public reads is a single `/{proxy+}` ANY
   # method — path dispatch happens inside the Rust router, so API Gateway has
@@ -542,14 +547,6 @@ Resources:
       Runtime: provided.al2023
       Policies:
         - AWSLambdaBasicExecutionRole
-        - Version: 2012-10-17
-          Statement:
-            - Effect: Allow
-              Action:
-                - cognito-idp:AdminListGroupsForUser
-              Resource: !Sub
-                - "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
-                - UserPoolId: !ImportValue OGF-UserPoolId
       Environment:
         Variables:
           DATABASE_URL: !Ref DatabaseUrl
@@ -699,11 +696,10 @@ Resources:
         # declared identity source is missing — which is every signed-out
         # visitor, the exact audience a shared link has.
         #
-        # Dropping that identity source was the alternative. It would also have
-        # disabled authorizer result caching, so every authenticated request
-        # would pay two Cognito calls and a database lookup instead of one per
-        # five minutes. Bypassing the authorizer for three GETs is cheaper and
-        # narrower.
+        # Dropping that identity source was the alternative. Every route would
+        # then invoke the authorizer for requests that carry no token at all,
+        # and answer them 403 instead of 401. Bypassing the authorizer for three
+        # GETs is cheaper and narrower.
         #
         # No ApiKeyRequired here at all, rather than an explicit false: SAM
         # rejects an event-level false unless the API declares one, and

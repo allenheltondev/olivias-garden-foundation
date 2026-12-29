@@ -1,0 +1,67 @@
+$kind: http-request
+name: 'Step 1 - Upgrade To Pro'
+description: |-
+  Deliver the signed `checkout.session.completed` event Stripe sends after a
+  successful Pro checkout.
+
+  **Depends on**: `tierChangeUserId` captured in Step 0
+  **Chaining**: sets `tierChangeRunId`, which names the subscription Step 4 cancels.
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 1000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "id": "evt_ci_upgrade_{{tierChangeRunId}}",
+      "type": "checkout.session.completed",
+      "created": {{tierChangeEventTime}},
+      "data": {
+        "object": {
+          "id": "cs_ci_{{tierChangeRunId}}",
+          "customer": "cus_ci_{{tierChangeRunId}}",
+          "subscription": "sub_ci_{{tierChangeRunId}}",
+          "metadata": {
+            "user_id": "{{tierChangeUserId}}"
+          }
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const secret = pm.variables.get("stripeWebhookSecret");
+      if (!secret) {
+          pm.execution.skipRequest();
+      } else {
+          const timestamp = Math.floor(Date.now() / 1000).toString();
+          pm.collectionVariables.set("tierChangeRunId", Date.now().toString());
+          pm.collectionVariables.set("tierChangeEventTime", timestamp);
+
+          // Sign exactly the bytes that are sent.
+          const payload = pm.variables.replaceIn(pm.request.body.raw);
+          pm.request.body.update(payload);
+          const digest = CryptoJS.HmacSHA256(`${timestamp}.${payload}`, secret).toString(CryptoJS.enc.Hex);
+          pm.request.headers.upsert({ key: "Stripe-Signature", value: `t=${timestamp},v1=${digest}` });
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Webhook is processed", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("received", true);
+          pm.expect(response).to.not.have.property("duplicate");
+      });

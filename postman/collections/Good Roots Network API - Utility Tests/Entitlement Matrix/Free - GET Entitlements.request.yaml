@@ -1,0 +1,26 @@
+$kind: http-request
+name: 'Free - GET /me/entitlements → free'
+description: |-
+  Verifies that entitlements report the tier in the database. The CI seeder
+  writes a user's tier there, after their token is issued, and nowhere else.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 5750
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Reports the free tier without Pro entitlements", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("tier", "free");
+          pm.expect(body.entitlements).to.not.include("ai.copilot.weekly_grow_plan");
+      });

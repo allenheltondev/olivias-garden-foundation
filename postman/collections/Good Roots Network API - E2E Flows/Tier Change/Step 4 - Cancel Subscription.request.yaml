@@ -1,0 +1,61 @@
+$kind: http-request
+name: 'Step 4 - Cancel Subscription'
+description: |-
+  Deliver the signed `customer.subscription.deleted` event Stripe sends when the
+  subscription ends.
+
+  **Depends on**: `tierChangeRunId` set in Step 1
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 4000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "id": "evt_ci_cancel_{{tierChangeRunId}}",
+      "type": "customer.subscription.deleted",
+      "created": {{tierChangeEventTime}},
+      "data": {
+        "object": {
+          "id": "sub_ci_{{tierChangeRunId}}",
+          "status": "canceled"
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const secret = pm.variables.get("stripeWebhookSecret");
+      if (!secret) {
+          pm.execution.skipRequest();
+      } else {
+          const timestamp = Math.floor(Date.now() / 1000).toString();
+          pm.collectionVariables.set("tierChangeEventTime", timestamp);
+
+          // Sign exactly the bytes that are sent.
+          const payload = pm.variables.replaceIn(pm.request.body.raw);
+          pm.request.body.update(payload);
+          const digest = CryptoJS.HmacSHA256(`${timestamp}.${payload}`, secret).toString(CryptoJS.enc.Hex);
+          pm.request.headers.upsert({ key: "Stripe-Signature", value: `t=${timestamp},v1=${digest}` });
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Webhook is processed", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("received", true);
+          pm.expect(response).to.not.have.property("duplicate");
+      });

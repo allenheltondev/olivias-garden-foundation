@@ -1,0 +1,35 @@
+$kind: http-request
+name: 'Step 0 - Start On Free'
+description: |-
+  Confirm the grower starts on the free tier, and capture their id for the
+  webhooks. This also authorizes the token once before the tier changes, so a
+  cached authorizer result would show up in the steps that follow.
+
+  **Chaining**: captures `tierChangeUserId`.
+method: GET
+url: '{{baseUrl}}/me'
+order: 500
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          console.log("stripeWebhookSecret not set; the tier change steps will be skipped.");
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Grower starts on the free tier", function () {
+          const user = pm.response.json();
+          pm.expect(user.subscription).to.have.property("tier", "free");
+          pm.collectionVariables.set("tierChangeUserId", user.id);
+      });

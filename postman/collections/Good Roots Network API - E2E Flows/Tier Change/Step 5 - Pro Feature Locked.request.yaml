@@ -1,0 +1,39 @@
+$kind: http-request
+name: 'Step 5 - Pro Feature Locked'
+description: |-
+  The first request after the cancellation, still with the same token. The Pro
+  endpoint is locked again straight away.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 5000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{neighborAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 403 on the first request after the cancellation", function () {
+          pm.response.to.have.status(403);
+      });
+
+      pm.test("Feature lock names the missing entitlement", function () {
+          const response = pm.response.json();
+          pm.expect(response).to.have.property("error", "feature_locked");
+          pm.expect(response).to.have.property("entitlementKey", "ai.copilot.garden_review");
+          pm.expect(response).to.have.property("requiredTier", "pro");
+      });

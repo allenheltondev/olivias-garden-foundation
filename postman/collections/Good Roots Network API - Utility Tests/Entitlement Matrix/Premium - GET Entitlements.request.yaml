@@ -1,0 +1,26 @@
+$kind: http-request
+name: 'Premium - GET /me/entitlements → pro'
+description: |-
+  Verifies that entitlements report the tier in the database. The CI seeder
+  writes a user's tier there, after their token is issued, and nowhere else.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 11000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{premiumAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Reports the pro tier with Pro entitlements", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("tier", "pro");
+          pm.expect(body.entitlements).to.include("ai.copilot.weekly_grow_plan");
+      });

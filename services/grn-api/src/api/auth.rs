@@ -17,7 +17,7 @@ pub struct AuthContext {
     #[allow(dead_code)]
     // Preserved in context for shared authorizer compatibility and future admin route checks
     pub is_admin: bool,
-    #[allow(dead_code)] // Will be used for tier-based authorization in future phases
+    /// `users.tier`, read by the authorizer on every request.
     pub tier: String,
     #[allow(dead_code)] // Will be used for user communication features
     pub email: Option<String>,

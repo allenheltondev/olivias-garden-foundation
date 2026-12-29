@@ -5,7 +5,7 @@ description: |-
 
   Exercises end-to-end scenarios with variable chaining between steps: claim lifecycle
   state transitions, grower-to-neighbor listing-to-claim flows, neighbor persona coverage,
-  and cross-endpoint data consistency verification.
+  cross-endpoint data consistency verification, and tier changes made by Stripe webhooks.
 
   ## Authentication
   Steps swap the active Bearer token between grower and neighbor via pre-request scripts.
@@ -52,6 +52,12 @@ variables:
   - key: customCropE2eListingGeoKey
     value: ''
     description: Listing geohash captured for custom-crop discovery verification
+  - key: stripeWebhookSecret
+    value: ''
+    description: Stripe webhook signing secret of the stack under test; the tier change steps are skipped without it
+  - key: tierChangeUserId
+    value: ''
+    description: ID of the grower whose tier the tier change flow moves
 auth:
   type: bearer
   credentials:

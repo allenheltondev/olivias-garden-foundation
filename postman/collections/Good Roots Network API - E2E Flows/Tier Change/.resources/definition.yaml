@@ -1,0 +1,13 @@
+$kind: collection
+name: Tier Change
+description: |-
+  A free grower upgrades to Pro and then cancels, on one access token throughout.
+
+  Stripe's webhook writes the grower's tier to the database. After each webhook
+  the very next request must already carry the new tier, so each half checks it
+  twice: first an endpoint gated on the tier the authorizer resolved, then
+  `GET /me/entitlements`.
+
+  Signing the webhooks takes `stripeWebhookSecret`, the signing secret the stack
+  was deployed with. Without it, everything after Step 0 is skipped.
+order: 5000
