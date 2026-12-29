@@ -1,0 +1,26 @@
+$kind: http-request
+name: '1 - Start On Free'
+description: |-
+  The caller is on free before anything changes. Captures the user id the
+  webhook events are about.
+method: GET
+url: '{{baseUrl}}/me'
+order: 1000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Caller starts on free", function () {
+          const me = pm.response.json();
+          pm.expect(me.subscription.tier).to.eql("free");
+          pm.collectionVariables.set("tierChangeUserId", me.id);
+      });

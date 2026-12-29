@@ -1,0 +1,31 @@
+$kind: http-request
+name: '4 - Pro Route Unlocks'
+description: |-
+  This route checks the tier the authorizer passed on before it checks the
+  database, so it stays locked if the authorizer's answer is stale.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 4000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });

@@ -1,0 +1,29 @@
+$kind: http-request
+name: '6 - Entitlements Show Free'
+description: |-
+  The next read of the caller's entitlements is free, with the same token.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 6000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Entitlements reflect the downgrade", function () {
+          const body = pm.response.json();
+          pm.expect(body.tier).to.eql("free");
+          pm.expect(body.entitlements).to.not.include("ai.copilot.garden_review");
+      });

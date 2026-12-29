@@ -1,0 +1,61 @@
+$kind: http-request
+name: '2 - Webhook Upgrades To Pro'
+description: |-
+  Sends a signed checkout.session.completed, which sets the caller's
+  `users.tier` to pro. The bearer token only gets the event past API Gateway;
+  the handler checks the Stripe signature.
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 2000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "type": "checkout.session.completed",
+      "data": {
+        "object": {
+          "customer": "cus_ci_{{tierChangeUserId}}",
+          "subscription": "sub_ci_{{tierChangeUserId}}",
+          "metadata": {
+            "user_id": "{{tierChangeUserId}}"
+          }
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const secret = pm.variables.get("stripeWebhookSecret");
+      if (!secret) {
+          console.log("stripeWebhookSecret not set; skipping the tier change.");
+          pm.execution.skipRequest();
+      }
+
+      const event = JSON.parse(pm.variables.replaceIn(pm.request.body.raw));
+      event.id = `evt_ci_tier_change_${Date.now()}`;
+      event.created = Math.floor(Date.now() / 1000);
+
+      // Sign the exact bytes that are sent.
+      const payload = JSON.stringify(event);
+      pm.request.body.update(payload);
+      const digest = CryptoJS.HmacSHA256(`${event.created}.${payload}`, secret).toString(CryptoJS.enc.Hex);
+      pm.request.headers.upsert({ key: "Stripe-Signature", value: `t=${event.created},v1=${digest}` });
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Event is applied, not a duplicate", function () {
+          pm.expect(pm.response.json()).to.eql({ received: true });
+      });

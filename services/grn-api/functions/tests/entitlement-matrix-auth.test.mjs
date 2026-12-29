@@ -16,22 +16,29 @@ import path from "node:path";
 // auth removes the ambiguity, and this test keeps it that way.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const matrixDir = path.resolve(
+const collectionDir = path.resolve(
   here,
-  "../../../../postman/collections/Good Roots Network API - Utility Tests/Entitlement Matrix"
+  "../../../../postman/collections/Good Roots Network API - Utility Tests"
 );
 
-const freeRequests = readdirSync(matrixDir).filter(
-  (name) => name.startsWith("Free - ") && name.endsWith(".request.yaml")
-);
+const requestsIn = (folder, prefix) =>
+  readdirSync(path.join(collectionDir, folder))
+    .filter((name) => name.startsWith(prefix) && name.endsWith(".request.yaml"))
+    .map((name) => path.join(folder, name));
 
-test("the entitlement matrix still has free-tier requests to check", () => {
-  assert.ok(freeRequests.length > 0, "expected at least one Free - *.request.yaml");
+const matrixRequests = requestsIn("Entitlement Matrix", "Free - ");
+// The Tier Change flow follows one free-tier grower to pro and back. With the
+// pro token, "Entitlements Show Pro" would pass without anything changing.
+const tierChangeRequests = requestsIn("Tier Change", "");
+
+test("there are still free-tier requests to check", () => {
+  assert.ok(matrixRequests.length > 0, "expected at least one Free - *.request.yaml");
+  assert.ok(tierChangeRequests.length > 0, "expected at least one Tier Change request");
 });
 
-for (const name of freeRequests) {
+for (const name of [...matrixRequests, ...tierChangeRequests]) {
   test(`${name} sends the free-tier token as request auth`, () => {
-    const contents = readFileSync(path.join(matrixDir, name), "utf-8");
+    const contents = readFileSync(path.join(collectionDir, name), "utf-8");
 
     assert.match(
       contents,

@@ -1,0 +1,37 @@
+$kind: http-request
+name: '7 - Pro Route Locks'
+description: |-
+  The pro route is refused again as soon as the caller is back on free.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 7000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 403", function () {
+          pm.response.to.have.status(403);
+      });
+
+      pm.test("Refused for the tier, not for anything else", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("error", "feature_locked");
+          pm.expect(body).to.have.property("entitlementKey", "ai.copilot.garden_review");
+          pm.expect(body).to.have.property("requiredTier", "pro");
+      });

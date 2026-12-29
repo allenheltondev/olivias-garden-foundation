@@ -1,0 +1,10 @@
+$kind: collection
+name: Tier Change
+description: |-
+  A tier change in the database applies to the caller's next request, in both
+  directions, with the token they already have.
+
+  The tier is changed the way it is in production, by signed Stripe webhook
+  events, so `stripeWebhookSecret` must match the stack's StripeWebhookSecret.
+  Without it, everything after the first request is skipped.
+order: 3500
