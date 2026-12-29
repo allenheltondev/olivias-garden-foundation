@@ -87,7 +87,7 @@ async function main() {
     if (index) await sleep(interval);
     try {
       const verdict = await checkSeedRequestAddress(item.requestId, {
-        tableName: values.table, onlyMissing: !values.force && !values.usps, uspsOnly: values.usps,
+        tableName: values.table, onlyMissing: !values.force && !values.usps, uspsOnly: values.usps, unsure: values.unsure,
         status: values.status === 'all' ? undefined : values.status
       });
       const status = verdict?.status ?? 'skipped';

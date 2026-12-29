@@ -459,6 +459,25 @@ describe('USPS address check', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('protects Amazon verification after selection and during an unsure USPS lookup', async () => {
+    const item = { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
+    const uspsLookup = vi.fn().mockResolvedValue(found());
+    const send = vi.fn().mockResolvedValueOnce({ Item: { ...item, addressCheck: { status: 'verified' } } });
+    const deps = { docClient: { send }, uspsLookup, uspsOnly: true, unsure: true, tableName: 't', now: () => NOW };
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+    expect(uspsLookup).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    send.mockReset().mockResolvedValueOnce({ Item: item })
+      .mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' });
+    expect(await checkSeedRequestAddress('r1', deps)).toBeNull();
+    expect(uspsLookup).toHaveBeenCalledTimes(1);
+    const write = send.mock.calls[1][0].input;
+    expect(write.ConditionExpression).toContain('AND (attribute_not_exists(#check.#status) OR #check.#status <> :verified)');
+    expect(write.ExpressionAttributeNames['#status']).toBe('status');
+    expect(write.ExpressionAttributeValues[':verified']).toBe('verified');
+  });
+
   it('never replaces a USPS verdict that arrived after the backfill scan (P3)', async () => {
     const item = { requestId: 'r1', createdAt: 'x', fulfillmentMethod: 'mail', shippingAddress: austin };
     const uspsLookup = vi.fn().mockResolvedValue(found());

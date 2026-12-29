@@ -404,6 +404,7 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
   if (deps.onlyMissing && item.addressCheck) return null;
   // USPS backfill: the intake worker may have saved a USPS verdict since the scan.
   if (deps.uspsOnly && item.addressCheck?.provider === 'usps') return null;
+  if (deps.unsure && item.addressCheck?.status === 'verified') return null;
   if (deps.status && (item.requestStatus ?? 'open') !== deps.status) return null;
   // US addresses go to USPS when it is configured and the address has what it needs.
   const address = item.shippingAddress;
@@ -421,11 +422,14 @@ export async function checkSeedRequestAddress(requestId, deps = {}) {
       ConditionExpression: 'attribute_exists(createdAt) AND shippingAddress = :checkedAddress AND attribute_not_exists(bulkMailBatchId)'
         + (deps.onlyMissing ? ' AND (attribute_not_exists(#check) OR #check = :empty)' : '')
         + (deps.uspsOnly ? ' AND (attribute_not_exists(#check.#provider) OR #check.#provider <> :usps)' : '')
+        + (deps.unsure ? ' AND (attribute_not_exists(#check.#status) OR #check.#status <> :verified)' : '')
         + (deps.status === 'open' ? ' AND (attribute_not_exists(requestStatus) OR requestStatus = :status)'
           : deps.status ? ' AND requestStatus = :status' : ''),
-      ExpressionAttributeNames: { '#check': 'addressCheck', ...(deps.uspsOnly ? { '#provider': 'provider' } : {}) },
+      ExpressionAttributeNames: { '#check': 'addressCheck', ...(deps.uspsOnly ? { '#provider': 'provider' } : {}),
+        ...(deps.unsure ? { '#status': 'status' } : {}) },
       ExpressionAttributeValues: { ':check': verdict, ':checkedAddress': item.shippingAddress,
         ...(deps.onlyMissing ? { ':empty': null } : {}), ...(deps.uspsOnly ? { ':usps': 'usps' } : {}),
+        ...(deps.unsure ? { ':verified': 'verified' } : {}),
         ...(deps.status ? { ':status': deps.status } : {}) }
     }));
   } catch (error) {
