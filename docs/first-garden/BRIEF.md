@@ -110,7 +110,7 @@ Sentence case. Plain apostrophes become typographic ones. `____` is a line to wr
 **4. Plant it**
 - Picture: `bucket-cutaway` and `bed-cutaway` side by side, labeled Bucket and Bed.
 - Leader-line labels, bucket: Seed, Potting mix, Drain holes
-- Leader-line labels, bed: Seed, Compost, Your soil
+- Leader-line labels, bed: Seed, Compost mixed in, Your soil
 - Seed depth chart: one soil line, three seeds below it at ½, 1 and 4 units deep, so the difference is obvious. Heading: How deep?
   - ½ in: Zucchini, lettuce, radishes
   - 1 in: Okra, melons

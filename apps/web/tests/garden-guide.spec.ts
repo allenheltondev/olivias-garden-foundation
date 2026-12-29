@@ -9,7 +9,8 @@ test('find, personalize and download the Texas checklist on a phone', async ({ p
   const article = page.locator('article.garden-guide');
   await expect(article.getByRole('heading', { level: 1 })).toHaveText('My first Texas garden');
   await expect(article.getByRole('link', { name: /Good Roots/ })).toHaveAttribute('href', '/good-roots');
-  for (const title of guide.sections) await expect(article.getByRole('heading', { name: title })).toBeVisible();
+  for (const title of guide.sections)
+    await expect(article.getByRole('heading', { name: title })).toBeVisible();
   for (const [i, row] of table.entries()) {
     const tr = article.locator('tbody tr').nth(i);
     for (const range of Object.values(row.windows)) await expect(tr).toContainText(range);
@@ -17,6 +18,7 @@ test('find, personalize and download the Texas checklist on a phone', async ({ p
   await article.getByLabel('Texas ZIP code').fill('79901');
   await expect(article.getByRole('combobox', { name: 'Texas county' })).toHaveValue('48141');
   await article.getByRole('combobox', { name: 'Texas county' }).selectOption('48085');
+  await expect(article.getByRole('table')).toBeHidden();
   await expect(article.locator('.frost')).toContainText('March 17');
   for (const name of ['Tomatoes', 'Zucchini', 'Okra', 'Basil', 'Potatoes']) {
     await article.locator('.tier button').filter({ hasText: name }).click();
@@ -26,18 +28,27 @@ test('find, personalize and download the Texas checklist on a phone', async ({ p
   await article.getByRole('checkbox').first().check();
   await page.reload();
   await expect(article.getByRole('checkbox').first()).toBeChecked();
-  expect(await article.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
+  expect(
+    await article.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320,
+    ),
+  ).toBe(true);
   const download = page.waitForEvent('download');
-  await article.getByRole('link', { name: /Download/ }).first().click();
+  await article
+    .getByRole('link', { name: /Download/ })
+    .first()
+    .click();
   expect((await download).suggestedFilename()).toBe(guide.path.split('/').pop() + '.pdf');
-  await article.getByRole('button', {name:'Start over'}).click();
+  await article.getByRole('button', { name: 'Start over' }).click();
   await expect(article.getByRole('combobox', { name: 'Texas county' })).toHaveValue('');
+  await expect(article.getByRole('table')).toBeVisible();
 });
 
 test('editing the frost date keeps the active Collin tomato season in the printed plan', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-04-01T12:00:00Z'));
   await page.goto(guide.path);
   await page.getByRole('combobox', { name: 'Texas county' }).selectOption('48085');
+  await expect(page.getByRole('table')).toBeHidden();
   await page.locator('.tier button').filter({ hasText: 'Tomatoes' }).click();
   const frost = page.getByLabel('Know your yard runs colder? Change it.');
   const plan = page.locator('#my-plan');
@@ -47,4 +58,38 @@ test('editing the frost date keeps the active Collin tomato season in the printe
   await page.emulateMedia({ media: 'print' });
   await expect(plan).toContainText('Last frost March 18, 2027');
   await expect(plan).toContainText('Plant now, through April 15, 2027');
+});
+
+test('January in Cameron County rolls potatoes forward while lettuce is ready', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00Z'));
+  await page.goto(guide.path);
+  await page.getByRole('combobox', { name: 'Texas county' }).selectOption('48061');
+  for (const name of ['Potatoes', 'Lettuce']) {
+    await page.locator('.tier button').filter({ hasText: name }).click();
+  }
+  const plan = page.locator('#my-plan');
+  await expect(plan).toContainText('Potatoes · Plant starting December 7, 2027 to December 21, 2027');
+  await expect(plan).toContainText('Lettuce · Plant now, through February 1, 2027');
+});
+
+test('small phones fit every regional date and keep weekly soil checks usable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(guide.path);
+  const dates = page.locator('.planner table');
+  await expect(dates).toBeVisible();
+  expect(
+    await dates.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320),
+  ).toBe(true);
+  const drops = page.locator('.week:visible button');
+  await expect(drops).toHaveCount(7);
+  await page.locator('.week-nav').getByText('Next').click();
+  await page.getByLabel('Week 2, day 1', { exact: true }).click();
+  await page.locator('.week-nav').getByText('Previous').click();
+  await expect(page.getByLabel('Week 1, day 1', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(drops).toHaveCount(56);
+  await expect(page.getByLabel('Week 2, day 1', { exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    await drops.evaluateAll((items) => items.every((el) => el.clientWidth >= 44 && el.clientHeight >= 44)),
+  ).toBe(true);
 });

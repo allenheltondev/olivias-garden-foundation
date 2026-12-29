@@ -6,6 +6,9 @@ import zones from '../first-garden/zones.json';
 import { counties } from '../first-garden/texas-last-frost-by-county.json';
 import zipAreas from '../first-garden/zip-counties.json';
 import { schedule } from '../first-garden/calendar';
+import '@fontsource/gelasio/latin-700.css';
+import '@fontsource/fira-sans/latin-400.css';
+import '@fontsource/fira-sans/latin-600.css';
 import './GardenGuide.css';
 
 const art = '/images/first-garden/';
@@ -36,7 +39,7 @@ const layers = [
   ['joy', 'Joy'],
   ['flavor', 'Flavor'],
   ['fresh', 'Fresh'],
-  ['workhorse', 'Summer · Start here'],
+  ['workhorse', 'Workhorse · Start here'],
   ['foundation', 'Foundation'],
 ];
 const stages = [
@@ -99,6 +102,7 @@ function Planner() {
       return initial;
     }
   });
+  const [week, setWeek] = useState(0);
   const [limit, warn] = useState(false);
   const map = useRef<HTMLObjectElement>(null);
   const update = (values: Partial<typeof initial>) => set((p) => ({ ...p, ...values }));
@@ -256,12 +260,16 @@ function Planner() {
             <img src={art + 'texas-frost-zones-print.svg'} alt="Texas spring planting regions" />
           </object>
           <div>
-            <div
-              className="table-wrap"
-              role="region"
-              aria-label="Spring dates by region, scroll for more crops"
-              tabIndex={0}
-            >
+            {county ? (
+              <div className="county-dates">
+                <h3>{county.county} County planting dates</h3>
+                {(selected.length ? selected : crops).map((crop) => (
+                  <p key={crop.id}>
+                    <b>{crop.name}</b> · {timing(crop)}
+                  </p>
+                ))}
+              </div>
+            ) : (
               <table>
                 <caption>Approximate spring planting dates by region</caption>
                 <thead>
@@ -274,18 +282,23 @@ function Planner() {
                 </thead>
                 <tbody>
                   {table.map((row, i) => (
-                    <tr key={row.zone} className={county?.zone === row.zone ? 'current' : ''}>
-                      <th>
+                    <tr key={row.zone}>
+                      <th scope="row">
                         <span style={{ background: zones[i].color, color: zones[i].ink }}>{row.zone}</span>
                       </th>
                       {Object.values(row.windows).map((dates, j) => (
-                        <td key={j}>{dates}</td>
+                        <td key={j}>
+                          <span className="column-name" aria-hidden="true">
+                            {Object.keys(row.windows)[j]}
+                          </span>
+                          {dates}
+                        </td>
                       ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            )}
             <p>
               Dates are averages. Mountains and low spots run colder. Check your forecast.{' '}
               <b>Frost in the forecast? Wait.</b>
@@ -326,7 +339,7 @@ function Planner() {
       </section>
       <section>
         {heading(3)}
-        <p>Try tomatoes, zucchini and okra. Use a separate pot for each crop.</p>
+        <p>Pick 3 or 4. Start with Workhorse.</p>
         {layers.map(([id, name]) => (
           <div key={id} className={'tier ' + id}>
             <strong>{name}</strong>
@@ -353,6 +366,7 @@ function Planner() {
               ))}
           </div>
         ))}
+        <p>A garden to grow into. Add a layer each season.</p>
         <div aria-live="polite">
           {limit && <p>4 is plenty for your first season.</p>}
           {selected.map((c) => (
@@ -373,6 +387,7 @@ function Planner() {
             </button>
           ))}
         </div>
+        {!plan.bed && <p>Use a separate pot for each crop.</p>}
         {!selected.length && <p>Choose crops above to see planting depths.</p>}
         {selected.map((c) => (
           <p key={c.id}>
@@ -403,8 +418,17 @@ function Planner() {
           </div>
           <div>
             Check soil daily. Mark a drop.
+            <div className="week-nav">
+              <button disabled={!week} onClick={() => setWeek(week - 1)}>
+                Previous
+              </button>
+              <b aria-live="polite">Week {week + 1}</b>
+              <button disabled={week === 7} onClick={() => setWeek(week + 1)}>
+                Next
+              </button>
+            </div>
             {Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="week">
+              <div key={i} className={i === week ? 'week active' : 'week'}>
                 <span>Week {i + 1}</span>
                 {Array.from({ length: 7 }, (_, j) => {
                   const day = 'Week ' + (i + 1) + ', day ' + (j + 1);
@@ -457,6 +481,10 @@ function Planner() {
         </label>
       </section>
       <section id="my-plan">
+        <div className="plan-brand">
+          <img src="/images/icons/logo.svg" alt="" width="45" height="45" />
+          Olivia’s Garden Foundation
+        </div>
         <h2>My garden plan</h2>
         <p>
           {county
@@ -464,12 +492,25 @@ function Planner() {
             : 'Choose a county for planting dates.'}
         </p>
         <p>
-          {plan.spot || 'My spot'} · {plan.bed ? 'Bed' : 'Buckets'} · {plan.sun.join(' · ')}
+          <b>My spot</b> {plan.spot || <span className="write-in" />} · {plan.bed ? 'Bed' : 'Buckets'}
+          {plan.sun.length > 0 && ' · ' + plan.sun.join(' · ')}
         </p>
         {selected.map((c) => (
-          <p key={c.id}>
-            <b>{c.name}</b> · {timing(c)}
-          </p>
+          <div className="plan-crop" key={c.id}>
+            {cropIcon(c.id)}
+            <div>
+              <b>{c.name}</b> · {timing(c)}
+              <div>
+                {c.seedDepthInches
+                  ? 'Sow ' + c.seedDepthInches + ' in deep'
+                  : 'Plant at the same depth as the pot'}{' '}
+                · {c.containerGallons} gal bucket
+              </div>
+              <div>
+                <b>Pick it</b> · {harvest[c.id]}
+              </div>
+            </div>
+          </div>
         ))}
         <h3>Shopping list</h3>
         <div className="shopping">
@@ -490,6 +531,7 @@ function Planner() {
           <button
             onClick={() => {
               set(initial);
+              setWeek(0);
               warn(false);
             }}
           >

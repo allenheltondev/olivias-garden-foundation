@@ -153,9 +153,6 @@
   width: 100%;
   aspect-ratio: 800/760;
 }
-.planner .table-wrap {
-  overflow: auto;
-}
 .planner table {
   width: 100%;
   font-size: 1rem;
@@ -176,11 +173,6 @@
 }
 .planner tbody tr:nth-child(odd) {
   background: #f7f2e7;
-}
-.planner tr.current {
-  outline: 3px solid #735110;
-  outline-offset: -3px;
-  font-weight: bold;
 }
 .planner small {
   display: block;
@@ -308,10 +300,6 @@
     max-width: 28rem;
     margin: auto;
   }
-  .planner .week {
-    max-width: 29rem;
-    margin: auto;
-  }
   .planner .tier strong {
     width: 100%;
   }
@@ -323,10 +311,9 @@
   }
 }
 @media (max-width: 640px) {
-  .og-app-main:has(.planner) { width: 100%; }
-  .planner caption { text-align: left; padding-right: max(0px, 33rem - 100vw); }
-  .planner tr th:first-child { position: sticky; left: 0; background: var(--paper); }
-  .planner thead tr th:first-child { background: var(--leaf); }
+  .og-app-main:has(.planner) {
+    width: 100%;
+  }
   .garden-guide {
     margin: 0 auto;
     font-size: 1rem;
@@ -356,14 +343,6 @@
   .planner .sun img {
     height: 5rem;
   }
-  .planner .week {
-    grid-template-columns: repeat(7, 1fr);
-    padding-top: 0.5rem;
-  }
-  .planner .week span {
-    grid-column: 1/-1;
-    font-weight: 600;
-  }
   .planner .locations label {
     flex-basis: 100%;
     min-width: 0;
@@ -381,14 +360,8 @@
   .planner .garden-action {
     line-height: 1.35;
   }
-  .planner .table-wrap {
-    border-right: 1px solid var(--line);
-  }
   .planner .pair > div {
     overflow: auto;
-  }
-  .planner .pair > div:last-child {
-    margin-inline: -1rem;
   }
   .planner .sun button {
     overflow-wrap: anywhere;
@@ -402,11 +375,101 @@
   .planner .tier button {
     width: 100%;
   }
-  .planner table {
-    min-width: 30rem;
+}
+.planner .week-nav,
+.planner .column-name,
+.planner .plan-brand {
+  display: none;
+}
+.planner .county-dates p {
+  margin: 0.55rem 0;
+}
+.planner .write-in {
+  display: inline-block;
+  width: 42%;
+  border-bottom: 1px solid #513720;
+}
+.planner .plan-crop {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.planner .plan-crop img {
+  flex: none;
+}
+.planner .plan-crop b {
+  color: var(--leaf);
+}
+@media screen and (max-width: 640px) {
+  .planner table,
+  .planner caption,
+  .planner tbody,
+  .planner tr,
+  .planner tbody th {
+    display: block;
+  }
+  .planner thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .planner tr {
+    padding: 0.5rem;
+    border-top: 1px solid var(--line);
+  }
+  .planner tbody th::before {
+    content: 'Region ';
+  }
+  .planner td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    text-align: right;
+  }
+  .planner .column-name {
+    display: block;
+    text-align: left;
+    font-weight: 600;
+  }
+  .planner .pair > div:last-child {
+    margin-inline: -1rem;
+  }
+  .planner .week {
+    grid-template-columns: 4.5rem repeat(7, 1fr);
   }
 }
+@media screen and (max-width: 379px) {
+  .planner .week:not(.active),
+  .planner .week span {
+    display: none;
+  }
+  .planner .week-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    margin: 0.5rem auto;
+  }
+  .planner .week-nav button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .planner .week {
+    grid-template-columns: repeat(7, 1fr);
+  }
+}
+@page garden-plan {
+  size: letter;
+  margin: 0.6in;
+}
 @media print {
+  body:has(#my-plan) {
+    page: garden-plan;
+  }
+
   body:has(#my-plan) :is(body, #root, div, main, article) > :not(:has(#my-plan), #my-plan, #my-plan *) {
     display: none !important;
   }
@@ -422,18 +485,55 @@
     background: white;
   }
   .planner #my-plan {
-    font: 12pt/1.35 sans-serif;
+    border: 0;
+    font:
+      12pt/1.3 'Fira Sans',
+      sans-serif;
+    color: #231b16;
+  }
+  .planner .plan-brand {
+    display: flex;
+    align-items: center;
+    gap: 10pt;
+    margin-bottom: 8pt;
+    color: #426b3f;
+    font:
+      700 15pt Gelasio,
+      serif;
+  }
+  .planner #my-plan h2,
+  .planner #my-plan h3 {
+    font:
+      700 24pt Gelasio,
+      serif;
+    margin: 0 0 8pt;
+    color: #426b3f;
+  }
+  .planner #my-plan h3 {
+    font-size: 16pt;
+    margin-top: 14pt;
+    color: #4f3825;
   }
   .planner #my-plan p {
-    margin: 0.5em 0;
+    margin: 6pt 0;
+  }
+  .planner .plan-crop {
+    padding: 9pt 0;
+    break-inside: avoid;
+  }
+  .planner #my-plan p + .plan-crop {
+    border-top: 1pt solid #d8a741;
   }
   .planner .shopping {
     grid-template-columns: 1fr 1fr;
+    margin: 0;
+    gap: 4pt;
   }
   .planner .shopping label {
     min-height: 0;
   }
   .planner input[type='checkbox'] {
     min-height: 1rem;
+    margin: 0;
   }
 }

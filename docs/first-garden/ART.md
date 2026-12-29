@@ -66,7 +66,7 @@ The sun is a plain circle in `#d8a741` with eight short rays. Shadow is `#4f3825
 
 **`bucket-cutaway.svg`.** A 5-gallon bucket, slightly wider at the top, wire handle folded down at the left. The front wall is cut away, leaving a clean cream edge about 8 units thick at the sides and bottom. Potting mix fills it to about one eighth from the rim: `#6b4a33` with light specks (`#f7f2e7`) that show it's potting mix. One seed, a pale teardrop about 10 units long, sits a little below the surface at center. Three holes through the bottom edge, evenly spaced, each clearly open, with one blue drop falling from each. *Must read:* the gap at the rim, the seed under the soil, the open holes.
 
-**`bed-cutaway.svg`.** A low garden bed cut the same way. One wood board stands at each side. Two clear layers: compost on top, one quarter of the depth, nearly black; soil below, medium brown with a few pebbles. A thin, uneven line where they meet. The same seed at the same depth. Grass tufts outside the boards at left and right. *Must read:* two different layers.
+**`bed-cutaway.png`.** A low bed with one wood board on each side and small grass tufts outside. Match the bucket’s soil line and seed position. Show brown soil with dark flecks of compost mixed through the top third, tapering into plain soil below. No separate compost band or dividing line.
 
 Leave clear space on the right of both for label lines. Do not draw the lines.
 

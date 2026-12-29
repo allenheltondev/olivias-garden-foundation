@@ -21,6 +21,8 @@
     "social:page": "node ./scripts/generate-guide-social-card.mjs --style=page"
   },
   "dependencies": {
+    "@fontsource/fira-sans": "^5.3.1",
+    "@fontsource/gelasio": "^5.3.1",
     "@olivias/ui": "file:../../packages/ui",
     "@stripe/stripe-js": "^7.9.0",
     "leaflet": "^1.9.4",

@@ -70,7 +70,7 @@ for (const [name,width] of Object.entries({
   'bed-cutaway':178,'bucket-cutaway':178,'soil-check':108,
   'uhoh-yellow':79.2,'uhoh-wilt':79.2,'uhoh-holes':79.2
 })) {
-  const jpeg=await sharp(join(web,art+name+'.png')).resize(Math.ceil(width*5))
+  const jpeg=await sharp(join(web,'artwork/first-garden',name+'.png')).resize(Math.ceil(width*5))
     .flatten({background:'#fffdf8'}).jpeg({quality:95,chromaSubsampling:'4:4:4'}).toBuffer();
   paintings.set(name,jpeg.toString('base64'));
 }
@@ -106,7 +106,7 @@ function dates(range) {
 }
 // Keep painted margins and vignettes independent of the live worksheet content.
 // Use the transparent corner details at print resolution, leaving the center clear.
-const edges = data(join(web,art+'watercolor-edges.png'));
+const edges = data(join(web,'artwork/first-garden/watercolor-edges.png'));
 function backdrop(second) {
   rect(0,0,612,792,'#fffdf8');
   content+='<g aria-hidden="true">';
@@ -161,12 +161,12 @@ function plan() {
   });
   path('M44 505H568','none',gold);
   section(3,'What will I grow?',528);
-  text(223,527,'Try tomatoes, zucchini and okra.',12);
+  text(223,527,'Pick 3 or 4. Start with Workhorse.',12);
   const layers = [
     ['Joy',142,'#a3527e',.25,['melon'],30],
     ['Flavor',150,gold,.35,['basil'],53],
     ['Fresh',226,'#6f8f5f',.30,['lettuce','radish'],44],
-    ['Summer',336,moss,.40,['tomato','zucchini','okra'],63],
+    ['Workhorse',336,moss,.40,['tomato','zucchini','okra'],63],
     ['Foundation',342,'#7a533c',.30,['potato'],157]
   ];
   layers.forEach(([layer,width,color,opacity,ids,inset],i)=>{
@@ -186,7 +186,7 @@ function plan() {
       text(left+39,y+23,crop.buy+', '+crop.containerGallons+' gal');
     });
   });
-  center(216,711,'Use a separate pot for each crop. Match its date to your region.',10,400,soil);
+  center(216,711,'A garden to grow into. Add a layer each season.',10,400,soil);
   for(let i=0;i<4;i++){
     const y=537+51*i;
     rect(397,y-6,2.5,34,i%2===0?gold:'#6f8f5f',1);
@@ -228,7 +228,8 @@ function grow() {
   leader(132,168,182,156,'Potting mix');
   leader(151,206,182,209,'Drain holes');
   leader(318,130,380,109,'Seed');
-  leader(343,142,380,140,'Compost');
+  leader(343,142,376,140,'Compost');
+  text(379,152,'mixed in',10,600,soil);
   leader(333,184,380,185,'Your soil');
   rect(424,70,144,163,cream,6);
   center(496,88,'How deep?',13,700,soil,'gelasio');
