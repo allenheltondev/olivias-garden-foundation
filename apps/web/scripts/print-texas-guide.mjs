@@ -61,14 +61,14 @@ function vector(file,x,y,w,h) {
   }
   content += svg.replace('<svg ',`<svg x="${x}" y="${y}" width="${w}" height="${h}" `);
 }
-// The approved painted assets sit on white. Keep 360 ppi at their placed size.
+// The approved painted assets sit on paper. Keep 360 ppi at their placed size.
 const paintings = new Map();
 for (const [name,width] of Object.entries({
   'bed-cutaway':178,'bucket-cutaway':178,'soil-check':108,
   'uhoh-yellow':79.2,'uhoh-wilt':79.2,'uhoh-holes':79.2
 })) {
   const jpeg=await sharp(join(web,art+name+'.png')).resize(Math.ceil(width*5))
-    .flatten({background:'white'}).jpeg({quality:95,chromaSubsampling:'4:4:4'}).toBuffer();
+    .flatten({background:'#fffdf8'}).jpeg({quality:95,chromaSubsampling:'4:4:4'}).toBuffer();
   paintings.set(name,jpeg.toString('base64'));
 }
 function raster(name,x,y,w,h) {
@@ -101,10 +101,116 @@ function dates(range) {
   const [a,b] = range.split(' – ');
   return a+'–'+(a.slice(0,3)===b.slice(0,3)?b.slice(4):b);
 }
+// Decorative artwork stays separate from the instructional illustrations.
+function motif(x,y,angle,scale,draw) {
+  content+=`<g transform="translate(${x} ${y}) rotate(${angle}) scale(${scale})">`;
+  draw();
+  content+='</g>';
+}
+
+function leaf(x,y,angle,scale,color) {
+  motif(x,y,angle,scale,()=>{
+    path('M0 0Q-13-10 0-27Q13-10 0 0Z',color,'none');
+    path('M0 0Q-2-10 0-21M-1-9L-5-14M-1-13L4-17','none','#f7f2e7',.85);
+  });
+}
+
+function flower(x,y,scale) {
+  motif(x,y,12,scale,()=>{
+    for(let i=0;i<13;i++)motif(0,0,i*360/13,1,()=>{
+      path('M-2-4Q-6-14 0-17Q6-13 2-4Z',i%2?gold:'#edbd54','#bd7929',.45);
+    });
+    circle(0,0,6,soil);
+    for(let i=0;i<8;i++)circle(4*Math.cos(i*.785),4*Math.sin(i*.785),.65,gold);
+    circle(0,0,1.6,'#8a5220');
+  });
+}
+
+function sprig(x,y,angle,scale) {
+  motif(x,y,angle,scale,()=>{
+    path('M0 0Q9-22 2-44T4-81','none','#668953',1.35);
+    leaf(4,-15,-48,.96,'#789454');
+    leaf(5,-25,48,.9,moss);
+    leaf(3,-39,-50,.77,'#9eb376');
+    leaf(0,-50,41,.79,'#789454');
+    leaf(0,-62,-42,.65,moss);
+    leaf(2,-72,38,.57,'#9eb376');
+    flower(4,-84,.84);
+  });
+}
+
+function bee(x,y,angle,scale) {
+  motif(x,y,angle,scale,()=>{
+    path('M0-2C-18-13-6-19 0-7C5-20 15-9 3-3Z','#fffdf8','#7d966c',1);
+    path('M-11 0Q-2-10 7-2Q9 5 0 6Q-7 6-11 0Z',gold,soil,.9);
+    path('M-5-3Q-7 0-4 4M1-4Q-1 0 2 5','none',soil,2.4);
+    circle(7,0,3.8,soil);
+    path('M8-2Q10-7 13-6M8-1L14-3');
+  });
+}
+
+// A garden vignette ties the opening masthead to the harvest footer.
+function garden(x,y,scale) {
+  motif(x,y,0,scale,()=>{
+    circle(126,-27,19,'#f5cb68');
+    path('M0 0Q46-9 80-22T169-25Q200-30 225-18L225 0Z','#d9e3bd','none');
+    path('M0 0Q63-26 120-12T225-24L225 0Z','#aec683','none');
+    path('M19 0Q65-11 112-5T225-12V0Z','#819e64','none');
+    sprig(196,-1,12,.72);
+    sprig(192,-1,-22,.56);
+    sprig(62,0,-18,.42);
+    leaf(159,0,-35,.7,moss);
+    leaf(159,0,28,.88,'#6f8f5f');
+    content+='<path d="M5-36C32-64 50-18 64-39C74-54 48-53 62-38Q74-27 91-43" fill="none" stroke="#8a6b4f" stroke-width=".95" stroke-linecap="round" stroke-dasharray="2 4"/>';
+    bee(100,-48,-19,.85);
+  });
+}
+
+function backdrop(second) {
+  content+='<g aria-hidden="true">';
+  rect(0,0,612,792,'#fffdf8');
+  // Light washes wrap the outer edges while the writing surface stays clear.
+  path('M0 0H612V192Q574 161 579 106Q582 44 503 39Q386 32 307 39T106 32Q8 21 32 128Q42 187 0 224Z','#eef2df','none');
+  path('M0 0H286Q185 23 86 20Q36 17 0 65Z','#f6e8bf','none');
+  path('M0 618Q37 686 32 724Q31 772 142 762T343 764T529 757Q585 758 581 704Q576 659 612 621V792H0Z','#eef2df','none');
+  path('M612 722Q577 779 484 777T300 792H612Z','#f6e8bf','none');
+  sprig(27,113,-2,.58);
+  sprig(581,760,2,.64);
+  sprig(30,758,-4,.52);
+  sprig(582,103,1,.52);
+  if(second){
+    // A small patch of flowering plants and a monarch beside the harvest link.
+    path('M263 747Q312 711 376 734Q441 709 490 747Z','#dbe4c8','none');
+    path('M268 747Q330 727 390 739Q449 725 488 747Z','#afc689','none');
+    sprig(324,746,-21,.48);
+    sprig(330,744,9,.66);
+    sprig(432,745,24,.54);
+    leaf(310,747,-54,.7,moss);
+    leaf(346,745,46,.89,moss);
+    leaf(413,746,-38,.72,moss);
+    leaf(423,746,14,.65,'#6f8f5f');
+    leaf(453,746,45,.58,moss);
+    motif(382,709,-17,1,()=>{
+      vector('../../docs/design/pages/monarch.svg',-23,-23,46,46);
+    });
+    path('M142 55Q230 39 287 53T385 43','none','#b5c49c',1.1);
+    bee(399,46,-12,.82);
+    leaf(157,53,49,.57,'#819e64');
+    leaf(169,51,120,.62,'#6f8f5f');
+  } else {
+    garden(354,83,.92);
+    path('M302 64H338','none',gold,1.4);
+    leaf(338,64,59,.64,'#6f8f5f');
+    leaf(333,64,115,.55,'#819e64');
+  }
+  content+='</g>';
+}
+
 function plan() {
+  backdrop(false);
   vector('public/images/icons/logo.svg',44,44,40,41);
   text(95,69,'Olivia’s Garden Foundation',14,700,moss,'start','gelasio');
-  path('M302 64H568','none',gold,1.6);
+
   text(44,116,'My first Texas garden',30,700,moss,'start','gelasio');
   text(391,113,'Fill in the lines. That’s your plan.',12);
   section(1,'When can I plant?',146);
@@ -193,6 +299,7 @@ function qr() {
   content+='</g>';
 }
 function grow() {
+  backdrop(true);
   section(4,'Plant it',60);
   const w=178, h=w*7/8;
   center(106,78,'Bucket',11,600,soil);
