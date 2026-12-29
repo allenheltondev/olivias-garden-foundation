@@ -1,3 +1,4 @@
+import { GardenGuide } from './site/pages/GardenGuide';
 import { stories } from './site/stories.mjs';
 import { StoriesPage, StoryPage } from './site/pages/Stories';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -411,6 +412,8 @@ function App() {
               />
             }
           />
+          <Route path="/guides" element={<GardenGuide index />} />
+          <Route path="/guides/texas-kitchen-garden-checklist" element={<GardenGuide />} />
           <Route path="/stories" element={<StoriesPage />} />
           {stories.map(story => (
             <Route key={story.slug} path={'/stories/' + story.slug} element={<StoryPage story={story} />} />

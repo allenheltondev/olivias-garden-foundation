@@ -1,0 +1,35 @@
+{
+  "path": "/guides/texas-kitchen-garden-checklist",
+  "title": "Texas Kitchen Garden Checklist for Beginners",
+  "description": "Start a Texas kitchen garden in a pot or small bed. Choose vegetables for your season, follow four weeks of growing tips and download a free printable checklist.",
+  "intro": "One pot is enough. Start with one vegetable your family likes to eat.",
+  "sections": [
+    {
+      "title": "Find a sunny spot on a budget",
+      "steps": [
+        "Check the light in the morning, at noon and in the afternoon. Aim for at least six hours of sun for beans or okra.",
+        "Pick a spot near water. Reuse a clean, food-safe five-gallon bucket with drainage holes or choose a garden bed that drains after rain."
+      ]
+    },
+    {
+      "title": "Choose what to plant in Texas",
+      "steps": [
+        "Check your county Extension planting calendar. The last spring frost can arrive weeks later in the Panhandle than in South Texas.",
+        "Try radishes or leaf lettuce in cool weather before summer heat turns lettuce bitter. After frost, sow bush beans in warm soil. For compact okra, wait until soil reaches 70°F."
+      ]
+    },
+    {
+      "title": "Your first four weeks",
+      "steps": [
+        "Week 1 — Fill the pot with potting mix or work finished compost into your bed. Sow at the packet depth. Keep the seed layer damp. If water pools, check drainage.",
+        "Week 2 — Look for sprouts. If the packet’s sprouting window has passed, check soil warmth and moisture before sowing again.",
+        "Weeks 3–4 — Snip crowded seedlings at soil level to match packet spacing. Water when the top inch feels dry. Check pots again on hot afternoons."
+      ]
+    }
+  ],
+  "links": [
+    ["How to grow okra", "/okra/how-to-grow-okra"],
+    ["When to plant okra", "/okra/when-to-plant-okra"],
+    ["Okra in containers", "/okra/growing-okra-in-containers"]
+  ]
+}

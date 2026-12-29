@@ -1,3 +1,5 @@
+import { gardenSchema } from '../src/site/garden-schema.mjs';
+import garden from '../src/site/texas-garden.json' with { type: 'json' };
 import impact from '../src/site/impact-snapshot.json' with { type: 'json' };
 import { stories, storyRoutes, storySchema } from '../src/site/stories.mjs';
 // Canonical SEO/prerender metadata for the foundation site.
@@ -191,6 +193,30 @@ function buildStoryRoute(route) {
 }
 
 export const seoRoutes = [
+  {
+    path: '/guides',
+    title: 'Kitchen Garden Guides',
+    description: garden.description,
+    seoImage: defaultImage,
+    prerender: true,
+    sitemap: { changefreq: 'monthly', priority: 0.7 },
+    bodyFallback: `<h1>Kitchen garden guides</h1><a href="${garden.path}">${garden.title}</a><p>${garden.description}</p>`,
+  },
+  {
+    path: garden.path,
+    title: garden.title,
+    description: garden.description,
+    seoImage: defaultImage,
+    ogType: 'article',
+    prerender: true,
+    sitemap: { changefreq: 'monthly', priority: 0.8 },
+    bodyFallback: `<a href="/guides">Kitchen garden guides</a><h1>${garden.title}</h1><p>${garden.intro}</p>
+      <a href="/good-roots">Plan my garden with Good Roots Network</a>
+      <a href="${garden.path}.pdf" download>Download the printable checklist (PDF)</a>
+      ${garden.sections.map(({ title, steps }) => `<h2>${title}</h2><ul>${steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ul>`).join('')}
+      ${garden.links.map(([label, href]) => `<p><a href="${href}">${label}</a></p>`).join('')}`,
+    extraJsonLd: [{ id: 'garden-guide', data: gardenSchema(siteUrl, defaultImage) }],
+  },
   ...storyRoutes.map(buildStoryRoute),
   {
     path: '/',

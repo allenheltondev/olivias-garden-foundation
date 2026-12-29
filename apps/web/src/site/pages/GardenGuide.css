@@ -1,0 +1,26 @@
+.garden-guide {
+  max-width: 46rem;
+  margin: 2rem auto 4rem;
+  padding: 0 1rem;
+  color: var(--site-ink);
+  font: 1.1rem/1.6 var(--site-body);
+}
+.garden-guide h1, .garden-guide h2 {
+  font-family: var(--site-display);
+  line-height: 1.15;
+  color: var(--site-branch);
+  margin: 1.5rem 0 .6rem;
+}
+.garden-guide h1 { font-size: clamp(2rem, 5vw, 3.25rem); color: var(--site-leaf); }
+.garden-guide aside {
+  background: var(--site-paper-strong);
+  border-left: 4px solid var(--site-gold);
+  padding: 1.25rem;
+  margin: 1rem 0;
+}
+.garden-guide aside h2 { margin-top: 0; }
+.garden-guide .og-button { white-space: normal; text-align: center; height: auto; }
+.garden-guide a:not(.og-button) { color: var(--site-leaf); text-decoration: underline; }
+.garden-guide > a, .garden-guide label { display: flex; min-height: 44px; align-items: center; }
+.garden-guide label { cursor: pointer; gap: .85rem; padding: .85rem 0; border-bottom: 1px solid var(--site-border); }
+.garden-guide input { flex: none; width: 1.3rem; height: 1.3rem; accent-color: var(--site-leaf); }
