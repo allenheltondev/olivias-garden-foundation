@@ -5,6 +5,7 @@ export function GardenGuide({ index = false }: { index?: boolean }) {
   if (index) return (
     <section className="garden-guide">
       <h1>Kitchen garden guides</h1>
+      <img className="garden-landscape" src="/images/responsive/home/sunset-garden-768.avif" alt="Raised garden beds at sunset" />
       <h2><a href={guide.path}>{guide.title}</a></h2>
       <p>{guide.description}</p>
     </section>
@@ -13,18 +14,31 @@ export function GardenGuide({ index = false }: { index?: boolean }) {
   return (
     <article className="garden-guide">
       <a href="/guides">Kitchen garden guides</a>
-      <h1>{guide.title}</h1>
+      <div className="garden-lead">
+        <h1>{guide.title}</h1>
+        <img src="/images/responsive/okra/guides/how-to-grow-okra/okra-plants-in-backyard-garden-768.avif" alt="Rows of vegetables in a sunny fenced backyard" />
+      </div>
       <p>{guide.intro}</p>
       <aside>
-        <h2>What can you plant this week?</h2>
-        <p>Use the free Good Roots Network planner to choose crops for your location, plan your space and track what you plant.</p>
-        <a className="og-button og-button--primary og-button--md" href="/good-roots">Plan my garden with Good Roots Network</a>
+        <img src="/images/responsive/good-roots/app-garden-map-480.avif" alt="Garden beds laid out in the Good Roots planner" />
+        <div>
+          <h2>What can you plant this week?</h2>
+          <p>Use the free Good Roots Network planner to choose crops for your location, plan your space and track what you plant.</p>
+          <a className="og-button og-button--primary og-button--md" href="/good-roots">Plan my garden with Good Roots Network</a>
+        </div>
       </aside>
-      <a href={guide.path + '.pdf'} download>Download the printable checklist (PDF, 1 page)</a>
-      {guide.sections.map(({ title, steps }) => (
+      <a href={guide.path + '.pdf'} download>Download the printable checklist (PDF, 2 pages)</a>
+      <a href={guide.county}>Find your Texas A&amp;M AgriLife county office</a>
+      {guide.sections.map(({ title, steps, image, alt, caption }) => (
         <section key={title}>
-          <h2>{title}</h2>
-          {steps.map(step => <label key={step}><input type="checkbox" />{step}</label>)}
+          <figure>
+            <img loading="lazy" src={image} alt={alt} />
+            <figcaption>{caption}</figcaption>
+          </figure>
+          <div>
+            <h2>{title}</h2>
+            {steps.map(step => <label key={step}><input type="checkbox" />{step}</label>)}
+          </div>
         </section>
       ))}
       <h2>Growing okra in Texas?</h2>

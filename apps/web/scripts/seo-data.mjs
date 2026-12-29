@@ -213,9 +213,10 @@ export const seoRoutes = [
     bodyFallback: `<a href="/guides">Kitchen garden guides</a><h1>${garden.title}</h1><p>${garden.intro}</p>
       <a href="/good-roots">Plan my garden with Good Roots Network</a>
       <a href="${garden.path}.pdf" download>Download the printable checklist (PDF)</a>
-      ${garden.sections.map(({ title, steps }) => `<h2>${title}</h2><ul>${steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ul>`).join('')}
+      <a href="${garden.county}">Find your Texas A&amp;M AgriLife county office</a>
+      ${garden.sections.map(({ title, steps, image, alt, caption }) => `<h2>${title}</h2><figure><img src="${image}" alt="${escapeHtml(alt)}"><figcaption>${escapeHtml(caption)}</figcaption></figure><ul>${steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ul>`).join('')}
       ${garden.links.map(([label, href]) => `<p><a href="${href}">${label}</a></p>`).join('')}`,
-    extraJsonLd: [{ id: 'garden-guide', data: gardenSchema(siteUrl, defaultImage) }],
+    extraJsonLd: [{ id: 'garden-guide', data: gardenSchema(siteUrl, defaultImage, garden) }],
   },
   ...storyRoutes.map(buildStoryRoute),
   {

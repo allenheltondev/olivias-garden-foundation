@@ -1,5 +1,5 @@
 .garden-guide {
-  max-width: 46rem;
+  max-width: 62rem;
   margin: 2rem auto 4rem;
   padding: 0 1rem;
   color: var(--site-ink);
@@ -24,3 +24,26 @@
 .garden-guide > a, .garden-guide label { display: flex; min-height: 44px; align-items: center; }
 .garden-guide label { cursor: pointer; gap: .85rem; padding: .85rem 0; border-bottom: 1px solid var(--site-border); }
 .garden-guide input { flex: none; width: 1.3rem; height: 1.3rem; accent-color: var(--site-leaf); }
+.garden-guide img { display: block; width: 100%; object-fit: cover; border-radius: 1rem; }
+.garden-lead, .garden-guide aside, .garden-guide section {
+  display: grid;
+  grid-template-columns: 35% minmax(0, 1fr);
+  gap: 1.6rem;
+  align-items: center;
+}
+.garden-lead { grid-template-columns: 1fr 48%; }
+.garden-lead img, .garden-landscape { aspect-ratio: 1.65; }
+.garden-guide aside img { aspect-ratio: 1.6; }
+.garden-guide section { padding: 2rem 0; border-top: 1px solid var(--site-border); }
+.garden-guide section h2 { margin-top: 0; }
+.garden-guide figure { margin: 0; }
+.garden-guide figure img { aspect-ratio: 1.1; }
+.garden-guide figcaption { font: bold 1.1rem/1.35 var(--site-display); color: var(--site-branch); margin-top: .7rem; }
+.garden-guide label { align-items: flex-start; }
+.garden-guide input { margin-top: .25rem; }
+.garden-guide label:last-child { border: 0; }
+@media (max-width: 700px) {
+  .garden-lead, .garden-guide aside, .garden-guide section { grid-template-columns: 1fr; gap: 1rem; }
+  .garden-guide figure img { aspect-ratio: 1.35; }
+  .garden-guide aside img { aspect-ratio: 2; }
+}

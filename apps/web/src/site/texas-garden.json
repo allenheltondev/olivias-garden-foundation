@@ -1,35 +1,83 @@
 {
   "path": "/guides/texas-kitchen-garden-checklist",
   "title": "Texas Kitchen Garden Checklist for Beginners",
-  "description": "Start a Texas kitchen garden in a pot or small bed. Choose vegetables for your season, follow four weeks of growing tips and download a free printable checklist.",
-  "intro": "One pot is enough. Start with one vegetable your family likes to eat.",
+  "description": "Start a Texas kitchen garden with photos, local planting tips and a printable checklist. Learn how to handle late freezes, hot patios, clay soil and wilting plants.",
+  "intro": "One pot is enough. Pick a crop for your part of Texas, then use these photos to check your setup and get through the first four weeks.",
   "sections": [
     {
-      "title": "Find a sunny spot on a budget",
+      "title": "Is it too early to plant?",
+      "image": "/images/responsive/home/produce-basket-480.avif",
+      "alt": "A basket of greens, squash, melon and other garden produce",
+      "caption": "Start with one crop you eat.",
       "steps": [
-        "Check the light in the morning, at noon and in the afternoon. Aim for at least six hours of sun for beans or okra.",
-        "Pick a spot near water. Reuse a clean, food-safe five-gallon bucket with drainage holes or choose a garden bed that drains after rain."
+        "Find your county’s planting calendar through Texas A&M AgriLife Extension. Look for your vegetable and the “direct seed” dates if you’re sowing outdoors.",
+        "In the Panhandle, a warm weekend can come weeks before the last freeze. In the Rio Grande Valley, look for a fall or winter window for lettuce and radishes before heat turns them bitter."
       ]
     },
     {
-      "title": "Choose what to plant in Texas",
+      "title": "What if spring turns cold?",
+      "image": "/images/responsive/okra/guides/how-to-grow-okra/okra-flower-on-plant-480.avif",
+      "alt": "Pale yellow okra blossom among green leaves",
+      "caption": "Okra needs warm soil to get started.",
       "steps": [
-        "Check your county Extension planting calendar. The last spring frost can arrive weeks later in the Panhandle than in South Texas.",
-        "Try radishes or leaf lettuce in cool weather before summer heat turns lettuce bitter. After frost, sow bush beans in warm soil. For compact okra, wait until soil reaches 70°F."
+        "Wait until frost danger passes for bush beans and okra. For okra, check soil about 2 inches down in the morning. Aim for 70°F or warmer for several days.",
+        "If a freeze is forecast, bring small pots inside. Cover beds with frost cloth before sunset, secure the edges to the ground and uncover as it warms. A hard freeze can still kill tender crops."
       ]
     },
     {
-      "title": "Your first four weeks",
+      "title": "Hot patio or sticky clay?",
+      "image": "/images/responsive/okra/guides/growing-okra-in-containers/okra-plant-in-5-gallon-bucket-480.avif",
+      "alt": "Okra growing in a blue bucket beside a fence",
+      "caption": "One compact okra plant per five-gallon bucket.",
       "steps": [
-        "Week 1 — Fill the pot with potting mix or work finished compost into your bed. Sow at the packet depth. Keep the seed layer damp. If water pools, check drainage.",
-        "Week 2 — Look for sprouts. If the packet’s sprouting window has passed, check soil warmth and moisture before sowing again.",
-        "Weeks 3–4 — Snip crowded seedlings at soil level to match packet spacing. Water when the top inch feels dry. Check pots again on hot afternoons."
+        "Choose six or more hours of sun for beans or okra. On a baking west-facing patio, try morning sun and some late shade. Reuse a clean food-safe bucket with bottom holes and potting mix.",
+        "If water still puddles the day after rain in North Texas clay, start in a pot. In a well-drained bed, mix in finished compost when the soil crumbles instead of sticking to your shovel."
+      ]
+    },
+    {
+      "title": "Week 1 · Did the water reach the seed?",
+      "image": "/images/responsive/okra/guides/when-to-plant-okra/okra-seedling-next-to-drip-line-480.avif",
+      "alt": "Young okra beside a black drip irrigation line",
+      "caption": "Check the soil right beside the seedling.",
+      "steps": [
+        "Sow at the depth on the packet. Mark the row and date. Water gently, then scratch down beside the row to seed depth. If it’s dry, water slowly again.",
+        "Keep the seed layer damp. Dry West Texas wind can dry a pot in hours. Check again in the afternoon. After a Gulf Coast downpour, empty saucers and clear blocked holes."
+      ]
+    },
+    {
+      "title": "Week 2 · Still no sprouts?",
+      "image": "/images/responsive/home/watering-seedlings-480.avif",
+      "alt": "Gardener tending small seedlings in a raised bed",
+      "caption": "Give the packet’s full sprouting time.",
+      "steps": [
+        "If the packet’s last sprouting day has passed, gently uncover one seed. A hard, dry seed needs steadier moisture. If it’s mushy, check drainage before resowing.",
+        "If a tiny root has emerged, cover it gently. When the first leaves shaped like the adult plant appear, snip extras at soil level to match packet spacing."
+      ]
+    },
+    {
+      "title": "Weeks 3–4 · Why are leaves drooping?",
+      "image": "/images/responsive/okra/guides/how-to-grow-okra/young-okra-plant-with-first-pod-480.avif",
+      "alt": "Young upright okra plant beside a drip line in a raised bed",
+      "caption": "Look again in the cool of the morning.",
+      "steps": [
+        "Feel an inch down. If dry, water at the base until water drains from the pot. If damp, check again after sunset. Texas afternoon heat can cause temporary wilting even in moist soil.",
+        "If plants still droop in wet soil the next morning, pause watering and check drainage. Spread a thin layer of straw around established seedlings to slow drying. Keep stems clear."
       ]
     }
   ],
   "links": [
-    ["How to grow okra", "/okra/how-to-grow-okra"],
-    ["When to plant okra", "/okra/when-to-plant-okra"],
-    ["Okra in containers", "/okra/growing-okra-in-containers"]
-  ]
+    [
+      "How to grow okra",
+      "/okra/how-to-grow-okra"
+    ],
+    [
+      "When to plant okra",
+      "/okra/when-to-plant-okra"
+    ],
+    [
+      "Okra in containers",
+      "/okra/growing-okra-in-containers"
+    ]
+  ],
+  "county": "https://agrilifeextension.tamu.edu/counties/"
 }

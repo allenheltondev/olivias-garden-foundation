@@ -12,4 +12,4 @@ After editing src/site/texas-garden.json, run these commands from apps/web with 
     npm run build
     npm test
 
-Review the single printed page and commit the regenerated PDF alongside its source.
+Review each printed page and commit the regenerated PDF alongside its source.

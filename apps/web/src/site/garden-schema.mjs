@@ -1,6 +1,4 @@
-import garden from './texas-garden.json' with { type: 'json' };
-
-export function gardenSchema(siteUrl, image) {
+export function gardenSchema(siteUrl, image, garden) {
   return {
     '@context': 'https://schema.org', '@type': 'Article', headline: garden.title,
     description: garden.description, mainEntityOfPage: siteUrl + garden.path,

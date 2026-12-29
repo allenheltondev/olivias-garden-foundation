@@ -90,7 +90,7 @@ export function useRouteSeo(route: AppRoute, pathname: string) {
     }
     const pageImage = absoluteUrl(route.seoImage ?? socialShareImage);
     if (route.path === garden.path) {
-      ensureStructuredData('garden-guide', gardenSchema(siteUrl, pageImage));
+      ensureStructuredData('garden-guide', gardenSchema(siteUrl, pageImage, garden));
     } else {
       removeStructuredData('garden-guide');
     }
