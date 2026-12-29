@@ -13,3 +13,5 @@ After editing src/site/texas-garden.json, run these commands from apps/web with 
     npm test
 
 Review each printed page and commit the regenerated PDF alongside its source.
+
+The Texas map uses approximate spring regions from the Texas A&M guide linked in texas-garden.json. Keep the dates specific to the crop. Running the print script regenerates both the SVG and PDF. Review both alongside the mobile table.

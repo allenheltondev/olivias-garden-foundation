@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 622 568" width="622" height="568">
+  <title>Texas spring planting dates for bush snap beans</title>
+  <defs>
+    <path id="texas" d="M200 65 H307 V151 L322 163 332 161 342 174 359 175 365 182 377 178 392 188 404 184 417 191 426 184 443 189 466 178 478 182 485 178 506 190 524 192 526 249 545 282 541 310 545 323 539 350 518 359 505 369 490 362 493 374 466 390 452 394 455 401 429 422 421 430 405 430 418 440 Q404 476 427 516 L416 525 399 516 380 511 367 503 349 501 339 481 338 456 317 436 292 396 286 380 258 357 235 352 216 359 194 390 168 378 143 361 136 331 115 305 80 279 69 261 H200 Z"/>
+    <clipPath id="border"><use href="#texas"/></clipPath>
+  </defs>
+  <rect width="622" height="568" fill="#fffdf8" rx="16"/>
+  <g font-family="Trebuchet MS, sans-serif" fill="#4f3825">
+    <text x="311" y="37" text-anchor="middle" font-size="27" font-weight="bold">Texas • Spring bush beans</text>
+    <g clip-path="url(#border)" stroke="#fffdf8" stroke-width="3">
+      <rect y="50" width="600" height="500" fill="#92b9a3"/>
+      <path fill="#789ab8" d="M190 50 H315 V124 Q293 150 263 154 T219 203 L199 249 H186Z"/>
+      <path fill="#cfda88" d="M235 370 Q265 323 320 343 T396 288 Q395 280 359 278 T365 215 Q380 183 450 204 T506 288 Q511 342 554 365 L531 399 305 453Z"/>
+      <path fill="#efba54" d="M273 384 Q350 404 403 385 T525 379 L439 540 H305Z"/>
+      <path fill="#dc8560" d="M338 491 Q381 451 429 443 L453 540 H340Z"/>
+    </g>
+    <use href="#texas" stroke="#344934" fill="none" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M175 102 H228" stroke="#344934" stroke-width="2" fill="none"/>
+      <circle cx="228" cy="102" r="13" fill="#263f30"/>
+      <text x="228" y="108" text-anchor="middle" font-size="16" font-weight="bold" fill="white">1</text>
+      <text x="15" y="94" font-size="20" font-weight="bold">Panhandle</text>
+      <text x="15" y="122" font-size="22" fill="#231b16">Apr 15–May 15</text>
+    <path d="M164 211 H244" stroke="#344934" stroke-width="2" fill="none"/>
+      <circle cx="244" cy="211" r="13" fill="#263f30"/>
+      <text x="244" y="217" text-anchor="middle" font-size="16" font-weight="bold" fill="white">2</text>
+      <text x="16" y="203" font-size="20" font-weight="bold">West &amp; Plains</text>
+      <text x="16" y="231" font-size="22" fill="#231b16">Apr 1–May 5</text>
+    <path d="M424 109 V181 H436 V238" stroke="#344934" stroke-width="2" fill="none"/>
+      <circle cx="436" cy="238" r="13" fill="#263f30"/>
+      <text x="436" y="244" text-anchor="middle" font-size="16" font-weight="bold" fill="white">3</text>
+      <text x="359" y="66" font-size="20" font-weight="bold">North, Central &amp; East</text>
+      <text x="359" y="94" font-size="22" fill="#231b16">Mar 5–May 1</text>
+    <path d="M446 431 H424 L382 413" stroke="#344934" stroke-width="2" fill="none"/>
+      <circle cx="382" cy="413" r="13" fill="#263f30"/>
+      <text x="382" y="419" text-anchor="middle" font-size="16" font-weight="bold" fill="white">4</text>
+      <text x="450" y="426" font-size="20" font-weight="bold">South &amp; Coast</text>
+      <text x="450" y="454" font-size="22" fill="#231b16">Feb 10–Apr 15</text>
+    <path d="M255 496 H392" stroke="#344934" stroke-width="2" fill="none"/>
+      <circle cx="392" cy="496" r="13" fill="#263f30"/>
+      <text x="392" y="502" text-anchor="middle" font-size="16" font-weight="bold" fill="white">5</text>
+      <text x="70" y="488" font-size="20" font-weight="bold">Lower Rio Grande Valley</text>
+      <text x="70" y="516" font-size="22" fill="#231b16">Feb 1–Mar 15</text>
+    <text x="311" y="551" text-anchor="middle" font-size="17">Approximate windows • Check local frost risk first</text>
+  </g>
+</svg>

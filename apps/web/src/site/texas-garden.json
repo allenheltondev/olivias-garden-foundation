@@ -79,5 +79,38 @@
       "/okra/growing-okra-in-containers"
     ]
   ],
-  "county": "https://agrilifeextension.tamu.edu/counties/"
+  "county": "https://agrilifeextension.tamu.edu/counties/",
+  "map": {
+    "title": "When can I sow seeds outdoors in Texas?",
+    "note": "Find your region on the bean map, then compare radishes below. These are spring planting windows. Near a boundary, check your county calendar. Wait for frost danger to pass before sowing beans.",
+    "source": "https://bcmgtx.org/wp-content/uploads/2022/07/Spring-Planting-Guide-for-Vegetable-Crops-Archives-Aggie-Horticulture.pdf",
+    "image": "/guides/texas-spring-planting.svg",
+    "regions": [
+      [
+        "Panhandle",
+        "Apr 15–May 15",
+        "Mar 1–Apr 1"
+      ],
+      [
+        "West & Plains",
+        "Apr 1–May 5",
+        "Feb 15–May 20"
+      ],
+      [
+        "North, Central & East",
+        "Mar 5–May 1",
+        "Feb 1–May 1"
+      ],
+      [
+        "South & Coast",
+        "Feb 10–Apr 15",
+        "Jan 15–Apr 15"
+      ],
+      [
+        "Lower Rio Grande Valley",
+        "Feb 1–Mar 15",
+        "Jan 1–Apr 1"
+      ]
+    ]
+  }
 }

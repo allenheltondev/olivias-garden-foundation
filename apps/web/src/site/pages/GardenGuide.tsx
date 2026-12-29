@@ -27,7 +27,24 @@ export function GardenGuide({ index = false }: { index?: boolean }) {
           <a className="og-button og-button--primary og-button--md" href="/good-roots">Plan my garden with Good Roots Network</a>
         </div>
       </aside>
-      <a href={guide.path + '.pdf'} download>Download the printable checklist (PDF, 2 pages)</a>
+      <a href={guide.path + '.pdf'} download>Download the printable checklist (PDF, 3 pages)</a>
+      <div className="planting-dates">
+        <h2>{guide.map.title}</h2>
+        <p>{guide.map.note}</p>
+        <div className="planting-chart">
+          <img src={guide.map.image} width="622" height="568" alt="Five Texas regions for spring bush bean sowing. Dates for each region follow in the table." />
+          <table>
+            <caption>Spring sowing dates</caption>
+            <thead><tr><th>Region</th><th>Bush beans</th><th>Radishes</th></tr></thead>
+            <tbody>
+              {guide.map.regions.map(([region, beans, radishes], i) => (
+                <tr key={region}><th scope="row">{i + 1}. {region}</th><td>{beans}</td><td>{radishes}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <a href={guide.map.source}>Texas A&amp;M spring planting guide (PDF)</a>
+      </div>
       <a href={guide.county}>Find your Texas A&amp;M AgriLife county office</a>
       {guide.sections.map(({ title, steps, image, alt, caption }) => (
         <section key={title}>

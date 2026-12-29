@@ -11,8 +11,13 @@ test('find, use and download the Texas checklist on a phone', async ({ page }) =
   for (const step of guide.sections.flatMap(section => section.steps)) {
     await expect(article.getByLabel(step)).toBeVisible();
   }
+  for (const [region, beans, radishes] of guide.map.regions) {
+    const row = article.getByRole('row').filter({ hasText: region });
+    await expect(row).toContainText(beans);
+    await expect(row).toContainText(radishes);
+  }
   const photos = article.getByRole('img');
-  await expect(photos).toHaveCount(guide.sections.length + 2);
+  await expect(photos).toHaveCount(guide.sections.length + 3);
   for (const photo of await photos.all()) {
     await photo.scrollIntoViewIfNeeded();
     await expect.poll(() => photo.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);

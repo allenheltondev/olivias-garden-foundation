@@ -213,6 +213,11 @@ export const seoRoutes = [
     bodyFallback: `<a href="/guides">Kitchen garden guides</a><h1>${garden.title}</h1><p>${garden.intro}</p>
       <a href="/good-roots">Plan my garden with Good Roots Network</a>
       <a href="${garden.path}.pdf" download>Download the printable checklist (PDF)</a>
+      <h2>${garden.map.title}</h2><p>${garden.map.note}</p>
+      <img src="${garden.map.image}" alt="Texas spring planting regions for bush beans">
+      <ul>${garden.map.regions.map(([region, beans, radishes], i) =>
+        `<li>${i + 1}. ${escapeHtml(region)} — bush beans ${beans}, radishes ${radishes}</li>`).join('')}</ul>
+      <a href="${garden.map.source}">Texas A&amp;M spring planting guide (PDF)</a>
       <a href="${garden.county}">Find your Texas A&amp;M AgriLife county office</a>
       ${garden.sections.map(({ title, steps, image, alt, caption }) => `<h2>${title}</h2><figure><img src="${image}" alt="${escapeHtml(alt)}"><figcaption>${escapeHtml(caption)}</figcaption></figure><ul>${steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ul>`).join('')}
       ${garden.links.map(([label, href]) => `<p><a href="${href}">${label}</a></p>`).join('')}`,

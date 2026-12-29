@@ -47,3 +47,14 @@
   .garden-guide figure img { aspect-ratio: 1.35; }
   .garden-guide aside img { aspect-ratio: 2; }
 }
+.planting-chart { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 1rem; margin: 1rem 0; }
+.planting-chart img { height: auto; }
+.planting-chart table { width: 100%; text-align: left; border-collapse: collapse; font-size: 1rem; line-height: 1.35; }
+.planting-chart caption { font: bold 1.3rem var(--site-display); color: var(--site-leaf); padding-bottom: .75rem; }
+.planting-chart th, .planting-chart td { padding: .65rem .3rem; border-bottom: 1px solid var(--site-border); }
+.planting-chart thead { background: var(--site-leaf); color: white; }
+@media (max-width: 850px) {
+  .planting-chart { grid-template-columns: minmax(0, 1fr); }
+  .planting-chart img { max-width: 600px; margin: auto; }
+  .planting-chart table { table-layout: fixed; }
+}
