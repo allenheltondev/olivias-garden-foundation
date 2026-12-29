@@ -64,7 +64,7 @@ function vector(file,x,y,w,h) {
 // The approved painted assets sit on paper. Keep 360 ppi at their placed size.
 const paintings = new Map();
 for (const [name,width] of Object.entries({
-  'squash-blossoms':229,'monarch-meadow':226,'tomato-vine':212,
+  'monarch-meadow':226,'tomato-vine':212,
   'bed-cutaway':178,'bucket-cutaway':178,'soil-check':108,
   'uhoh-yellow':79.2,'uhoh-wilt':79.2,'uhoh-holes':79.2
 })) {
@@ -119,8 +119,6 @@ function backdrop(second) {
   if(second){
     raster('tomato-vine',160,15,212,52);
     raster('monarch-meadow',273,682,216,65);
-  } else {
-    raster('squash-blossoms',304,16,229,70);
   }
   content+='</g>';
 }
