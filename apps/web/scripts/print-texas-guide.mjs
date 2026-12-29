@@ -64,6 +64,8 @@ function vector(file,x,y,w,h) {
 // The approved painted assets sit on paper. Keep 360 ppi at their placed size.
 const paintings = new Map();
 for (const [name,width] of Object.entries({
+  'study-morning':102,'study-noon':102,'study-afternoon':102,
+  'study-sprout':66,'study-thin':70,'study-mulch':78,'study-flower':88,
   'monarch-meadow':226,'tomato-vine':212,
   'bed-cutaway':178,'bucket-cutaway':178,'soil-check':108,
   'uhoh-yellow':79.2,'uhoh-wilt':79.2,'uhoh-holes':79.2
@@ -130,11 +132,11 @@ function plan() {
 
   text(95,91,'My first Texas garden',30,700,moss,'start','gelasio');
   section(1,'When can I plant?',125);
-  text(247,124,'Find your zone.',12);
+  text(247,124,'Find your spring planting region. Dates are approximate.',12);
   vector(art+'texas-frost-zones-print.svg',44,141,206,196);
   const columns = [274,321,390,461,533];
   rect(259,144,309,33,moss,5);
-  ['Zone','Potatoes','Lettuce and|radishes','Tomatoes|and zucchini','Okra, basil|and melons'].forEach((title,i)=>{
+  ['No.','Potatoes','Lettuce and|radishes','Tomatoes|and zucchini','Okra, basil|and melons'].forEach((title,i)=>{
     const lines=title.split('|');
     lines.forEach((s,j)=>center(columns[i],lines.length===1?164:159+j*11,s,10,600,'white'));
   });
@@ -146,25 +148,25 @@ function plan() {
     center(columns[0],y+3.5,zone,10,600,fg);
     Object.values(windows).forEach((range,j)=>center(columns[j+1],y+3.5,dates(range)));
   });
-  field(260,322,'My zone:',309,418);
+  field(260,322,'Region:',309,418);
   text(429,322,'Frost in the forecast? Wait.',10,600,soil);
   path('M44 345H568','none',gold);
   section(2,'Where will it grow?',368);
-  text(44,387,'Check when it’s sunny. You want all three.',12);
+  text(44,387,'Check for direct sun. Aim for 6+ hours a day.',12);
   field(338,381,'My spot:',386,567);
   ['morning','noon','afternoon'].forEach((time,i)=>{
     const x=130+i*176;
-    vector(art+'sun-'+time+'.svg',x-68.4,389,136.8,95.76);
+    raster('study-'+time,x-51,389,102,93);
     check(x-[28,21,32][i],483,time[0].toUpperCase()+time.slice(1));
   });
   path('M44 505H568','none',gold);
   section(3,'What will I grow?',528);
-  text(223,527,'Pick 3 or 4. Start with Workhorse.',12);
+  text(223,527,'Try tomatoes, zucchini and okra.',12);
   const layers = [
     ['Joy',142,'#a3527e',.25,['melon'],30],
     ['Flavor',150,gold,.35,['basil'],53],
     ['Fresh',226,'#6f8f5f',.30,['lettuce','radish'],44],
-    ['Workhorse',336,moss,.40,['tomato','zucchini','okra'],63],
+    ['Summer',336,moss,.40,['tomato','zucchini','okra'],63],
     ['Foundation',342,'#7a533c',.30,['potato'],157]
   ];
   layers.forEach(([layer,width,color,opacity,ids,inset],i)=>{
@@ -184,7 +186,7 @@ function plan() {
       text(left+39,y+23,crop.buy+', '+crop.containerGallons+' gal');
     });
   });
-  center(216,711,'A garden to grow into. Add a layer each season.',10,400,soil);
+  center(216,711,'Use a separate pot for each crop. Match its date to your region.',10,400,soil);
   for(let i=0;i<4;i++){
     const y=537+51*i;
     rect(397,y-6,2.5,34,i%2===0?gold:'#6f8f5f',1);
@@ -257,20 +259,22 @@ function grow() {
   field(46,255,'I planted on:',115,282);
   path('M44 266H568','none',gold);
   section(5,'Keep it alive',287);
-  path('M80 360.36H381','none',soil,.8);
-  const frames=['1-sprout','2-thin','3-mulch','4-flower'];
-  const jobs=['keep soil damp.','snip extras.','add straw.','food is coming.'];
+  text(197,280,'Texas heat? Check pots morning and evening. Give them afternoon shade.',10,600,soil);
+  text(197,293,'Hot nights can stop tomatoes from setting fruit until it cools down.',10);
+  const frames=['sprout','thin','mulch','flower'];
+  const jobs=['keep soil damp.','snip extras.','add straw.','watch for fruit.'];
   frames.forEach((f,i)=>{
     const x=87+92*i;
-    vector(art+'grow-'+f+'.svg',x-39.6,297,79.2,79.2);
+    const width=[330,350,390,440][i]*80/470;
+    raster('study-'+f,x-width/2,297,width,80);
     center(x,387,['Sprout:','Crowded:','Growing:','Flowers:'][i],10,600,soil);
     center(x,399,jobs[i]);
   });
   raster('soil-check',446,295,108,81);
-  center(500,387,'Dry? Water.',11,600,moss);
+  center(500,387,'Dry 1 in down? Water.',10,600,moss);
   center(500,400,'Damp? Wait.',11,600,moss);
   rect(44,411,198,153,cream,6);
-  center(143,428,'Color a drop each day you check.',12);
+  center(143,428,'Check soil daily. Mark a drop.',12);
   for(let i=0;i<8;i++){
     const y=438+14.9*i;
     text(54,y+9,'Week '+(i+1),10,600,soil);
@@ -282,9 +286,9 @@ function grow() {
   text(255,428,'Uh-oh',14,700,soil,'start','gelasio');
   path('M306 424H568','none',gold);
   const fixes=[
-    ['yellow','Yellow at the bottom?','Water less. Then feed.'],
-    ['wilt','Droopy but wet?','Add drain holes.'],
-    ['holes','Holes?','Look under leaves.','Pick bugs off.']
+    ['yellow','Yellow at the bottom?','Check soil first.','Soggy? Let it drain.'],
+    ['wilt','Droopy but wet?','Check drainage.','Clear blocked holes.'],
+    ['holes','Holes?','Look under leaves.','Remove caterpillars.']
   ];
   fixes.forEach(([id,...lines],i)=>{
     const x=306+i*105;
@@ -301,8 +305,9 @@ function grow() {
   ];
   harvest.forEach(([id,...lines],i)=>{
     const x=75+66*i;
-    icon(id,x-18,599,36);
-    lines.forEach((s,j)=>center(x,647+j*11,s,10,600));
+    icon(id,x-16,598,32);
+    center(x,640,id[0].toUpperCase()+id.slice(1),10,600,moss);
+    lines.forEach((s,j)=>center(x,652+j*11,s,10,400));
   });
   path('M44 674H568','none',gold);
   text(45,696,'Plan your garden online',16,700,soil,'start','gelasio');
