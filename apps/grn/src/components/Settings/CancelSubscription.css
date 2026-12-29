@@ -1,0 +1,30 @@
+.grn-cancel-subscription {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.85rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(79, 56, 37, 0.1);
+}
+
+.grn-cancel-subscription h3 {
+  margin: 0;
+  color: var(--og-color-soil);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.grn-cancel-subscription__body {
+  margin: 0;
+  max-width: 60ch;
+  color: rgba(79, 56, 37, 0.85);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.grn-cancel-subscription__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}

@@ -1,5 +1,7 @@
-import { Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { Card, Panel, SectionHeading } from '@olivias/ui';
+import { CancelSubscription } from '../components/Settings/CancelSubscription';
 import { ProfileForm } from '../components/Settings/ProfileForm';
 import type { UserProfile } from '../types/user';
 
@@ -11,11 +13,19 @@ const membershipLabels = {
 
 export interface SettingsPageProps {
   user: UserProfile | null;
-  /** Reloads the signed-in user after a profile edit. */
+  /** Reloads the signed-in user after a profile edit or a cancellation. */
   refreshUser?: () => Promise<void> | void;
 }
 
 export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
+  const { hash } = useLocation();
+
+  // The router leaves the page at the top, which on a phone hides the card a
+  // link such as "Manage subscription" points at.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.();
+  }, [hash]);
+
   return (
     <section className="grn-section">
       <SectionHeading
@@ -55,6 +65,11 @@ export function SettingsPage({ user, refreshUser }: SettingsPageProps) {
               <dt>Status</dt>
               <dd>{user.subscription.subscriptionStatus || 'Active'}</dd>
             </dl>
+            <CancelSubscription
+              subscription={user.subscription}
+              planName={membershipLabels[user.subscription.tier]}
+              refreshUser={refreshUser}
+            />
           </Card>
         </div>
       ) : (

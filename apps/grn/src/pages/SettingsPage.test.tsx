@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { UserProfile } from '../types/user';
 import { SettingsPage } from './SettingsPage';
@@ -13,13 +13,14 @@ vi.mock('../services/api', () => ({
   updateMe: vi.fn(),
   listMyListings: vi.fn().mockResolvedValue({ items: [], limit: 50, offset: 0, hasMore: false, nextOffset: null }),
   updateListing: vi.fn(),
+  cancelSubscription: vi.fn(),
 }));
 
-function renderSettings(profile: UserProfile) {
+function renderSettings(profile: UserProfile, path = '/settings') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <SettingsPage user={profile} refreshUser={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>
@@ -75,5 +76,33 @@ describe('SettingsPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Edit location and sharing' })
     ).not.toBeInTheDocument();
+  });
+
+  it('offers to cancel a paid plan from the membership card', () => {
+    const { container } = renderSettings(user);
+
+    const membership = container.querySelector<HTMLElement>('#membership')!;
+    expect(within(membership).getByRole('button', { name: 'Cancel subscription' })).toBeEnabled();
+  });
+
+  it('offers nothing to cancel on the free plan', () => {
+    renderSettings({ ...user, subscription: { tier: 'free', subscriptionStatus: 'none' } });
+
+    expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
+  });
+
+  it('brings the card a link points at into view', () => {
+    // jsdom has no layout, so it does not implement scrollIntoView.
+    const scrolledTo: string[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolledTo.push(this.id);
+    };
+
+    try {
+      renderSettings(user, '/settings#membership');
+      expect(scrolledTo).toEqual(['membership']);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 });

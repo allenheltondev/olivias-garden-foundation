@@ -280,6 +280,29 @@ describe('DashboardPage', () => {
     });
   });
 
+  it('counts down the trial of a grower who is on one', async () => {
+    renderPage({
+      ...profile,
+      subscription: {
+        tier: 'pro',
+        subscriptionStatus: 'trialing',
+        proExpiresAt: new Date(Date.now() + 2.5 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+    });
+
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent('3 days left in your Pro trial.');
+    await userEvent.click(within(banner).getByRole('link', { name: 'Manage subscription' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings');
+  });
+
+  it('says nothing about trials to everyone else', async () => {
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Today, Ada' })).toBeInTheDocument();
+    expect(screen.queryByText(/trial/i)).not.toBeInTheDocument();
+  });
+
   it('offers the grow-more library without framing it as a goal', async () => {
     renderPage();
 

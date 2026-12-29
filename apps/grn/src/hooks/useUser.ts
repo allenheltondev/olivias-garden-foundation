@@ -33,10 +33,14 @@ export function useUser() {
 
   /**
    * Fetch user profile from the API
+   *
+   * Once a user has loaded, a refresh happens in the background and a failed
+   * one keeps them. Loading or a missing user swaps out every page, which would
+   * take away the confirmation on the page that asked for the refresh.
    */
   const fetchUser = useCallback(async () => {
     try {
-      setUserState((prev) => ({ ...prev, isLoading: true, error: null }));
+      setUserState((prev) => ({ ...prev, isLoading: !prev.user, error: null }));
 
       const userProfile = await getMe();
 
@@ -58,11 +62,7 @@ export function useUser() {
         correlationId: err.correlationId,
       });
 
-      setUserState({
-        user: null,
-        isLoading: false,
-        error: err,
-      });
+      setUserState((prev) => ({ ...prev, isLoading: false, error: err }));
     }
   }, []);
 

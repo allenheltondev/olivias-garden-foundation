@@ -5791,6 +5791,13 @@ body {
   background: rgba(244, 197, 112, 0.16);
 }
 
+.grn-today-notice__link {
+  flex-shrink: 0;
+  color: var(--og-color-moss);
+  font-weight: 650;
+  text-decoration: underline;
+}
+
 .grn-today-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -146,6 +146,45 @@ describe('useUser', () => {
     });
   });
 
+  it('keeps showing the loaded user while a refresh is in flight', async () => {
+    vi.mocked(api.getMe).mockResolvedValueOnce(mockUserProfile);
+    const { result } = renderHook(() => useUser());
+    await waitFor(() => expect(result.current.user).toEqual(mockUserProfile));
+
+    let finishRefresh: (profile: UserProfile) => void = () => undefined;
+    vi.mocked(api.getMe).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishRefresh = resolve;
+      })
+    );
+    act(() => {
+      void result.current.refreshUser();
+    });
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.user).toEqual(mockUserProfile);
+
+    const refreshed: UserProfile = { ...mockUserProfile, displayName: 'New Name' };
+    await act(async () => finishRefresh(refreshed));
+    expect(result.current.user).toEqual(refreshed);
+  });
+
+  it('keeps the loaded user when a refresh fails', async () => {
+    vi.mocked(api.getMe).mockResolvedValueOnce(mockUserProfile);
+    const { result } = renderHook(() => useUser());
+    await waitFor(() => expect(result.current.user).toEqual(mockUserProfile));
+
+    const apiError = new api.ApiError('Request timeout');
+    vi.mocked(api.getMe).mockRejectedValueOnce(apiError);
+    await act(async () => {
+      await result.current.refreshUser();
+    });
+
+    expect(result.current.user).toEqual(mockUserProfile);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toBe(apiError);
+  });
+
   it('should clear errors when clearError is called', async () => {
     const apiError = new api.ApiError('Failed to fetch user', 500, 'correlation-id');
     vi.mocked(api.getMe).mockRejectedValue(apiError);
