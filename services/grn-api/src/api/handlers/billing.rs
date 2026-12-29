@@ -248,6 +248,8 @@ async fn apply_subscription_update(
     if let Some(subscription_id) = stripe_subscription_id {
         let (tier, sub_status) = map_subscription_status(status);
         let current_period_end_unix = extract_current_period_end_unix(object);
+        // $5 needs its casts: Postgres infers no type for a parameter from
+        // `is not null`, and rejects the whole statement without one.
         let updated = client
             .execute(
                 "
@@ -255,7 +257,7 @@ async fn apply_subscription_update(
                    set tier = $2,
                        subscription_status = $3,
                        pro_expires_at = case
-                           when $2 = 'pro' and $5 is not null then to_timestamp($5)
+                           when $2 = 'pro' and $5::bigint is not null then to_timestamp($5::bigint)
                            when $2 = 'pro' then pro_expires_at
                            else null
                        end,
@@ -457,6 +459,83 @@ mod tests {
         let (tier, status) = map_subscription_status("canceled");
         assert_eq!(tier, "free");
         assert_eq!(status, "canceled");
+    }
+
+    /// Runs the webhook's own statements, since only Postgres can reject one. It
+    /// used to refuse the subscription update outright, so no cancellation ever
+    /// reached `users.tier`.
+    ///
+    /// Needs Postgres: CI's backend tests set `DATABASE_URL`, and without it
+    /// this is skipped. Temp tables stand in for the real ones inside a
+    /// transaction that is never committed, so no stored row is read or written.
+    #[tokio::test]
+    async fn stripe_events_move_the_tier_up_and_back_down() {
+        if env::var("DATABASE_URL").is_err() {
+            eprintln!("skipped: DATABASE_URL is not set");
+            return;
+        }
+        crate::install_rustls_crypto_provider();
+        let client = db::connect().await.unwrap();
+        client
+            .batch_execute(
+                "begin;
+                 create temp table users (
+                     id uuid primary key, tier text, subscription_status text,
+                     pro_expires_at timestamptz, stripe_customer_id text,
+                     stripe_subscription_id text, stripe_last_event_created bigint,
+                     updated_at timestamptz, deleted_at timestamptz
+                 ) on commit drop;
+                 create temp table pro_analytics_events (
+                     user_id uuid, event_name text, event_source text, metadata jsonb
+                 ) on commit drop",
+            )
+            .await
+            .unwrap();
+        let user_id = Uuid::new_v4();
+        client
+            .execute(
+                "insert into users (id, tier) values ($1, 'free')",
+                &[&user_id],
+            )
+            .await
+            .unwrap();
+
+        let checkout = json!({
+            "customer": "cus_1",
+            "subscription": "sub_1",
+            "metadata": { "user_id": user_id.to_string() }
+        });
+        apply_checkout_session_completed(&client, &checkout, 1)
+            .await
+            .unwrap();
+        assert_eq!(stored_tier(&client).await, ("pro".to_string(), None));
+
+        let renewed =
+            json!({ "id": "sub_1", "status": "active", "current_period_end": 1_767_225_600 });
+        apply_subscription_update(&client, &renewed, 2)
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_tier(&client).await,
+            ("pro".to_string(), Some(1_767_225_600))
+        );
+
+        let canceled = json!({ "id": "sub_1", "status": "canceled" });
+        apply_subscription_update(&client, &canceled, 3)
+            .await
+            .unwrap();
+        assert_eq!(stored_tier(&client).await, ("free".to_string(), None));
+    }
+
+    async fn stored_tier(client: &tokio_postgres::Client) -> (String, Option<i64>) {
+        let row = client
+            .query_one(
+                "select tier, extract(epoch from pro_expires_at)::bigint as expires from users",
+                &[],
+            )
+            .await
+            .unwrap();
+        (row.get("tier"), row.get("expires"))
     }
 
     #[test]
