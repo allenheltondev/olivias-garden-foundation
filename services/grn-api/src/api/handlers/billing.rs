@@ -255,7 +255,7 @@ async fn apply_subscription_update(
                    set tier = $2,
                        subscription_status = $3,
                        pro_expires_at = case
-                           when $2 = 'pro' and $5 is not null then to_timestamp($5)
+                           when $2 = 'pro' and $5::bigint is not null then to_timestamp($5::bigint)
                            when $2 = 'pro' then pro_expires_at
                            else null
                        end,
@@ -457,6 +457,68 @@ mod tests {
         let (tier, status) = map_subscription_status("canceled");
         assert_eq!(tier, "free");
         assert_eq!(status, "canceled");
+    }
+
+    /// The webhook's own statements against the migrated schema: checkout makes
+    /// the grower Pro, then each event on that subscription moves their tier.
+    ///
+    /// Runs where `DATABASE_URL` is set, as it is in CI. The transaction is never
+    /// committed, so nothing is left behind.
+    #[tokio::test]
+    async fn subscription_events_move_the_stored_tier() {
+        if env::var("DATABASE_URL").is_err() {
+            eprintln!("DATABASE_URL is not set; skipping");
+            return;
+        }
+        crate::install_rustls_crypto_provider();
+        let client = db::connect().await.unwrap();
+        client.batch_execute("begin").await.unwrap();
+
+        let user_id = Uuid::new_v4();
+        client
+            .execute("insert into users (id) values ($1)", &[&user_id])
+            .await
+            .unwrap();
+
+        let checkout = json!({
+            "customer": format!("cus_{user_id}"),
+            "subscription": format!("sub_{user_id}"),
+            "metadata": { "user_id": user_id }
+        });
+        apply_checkout_session_completed(&client, &checkout, 1)
+            .await
+            .unwrap();
+        assert_eq!(stored_tier(&client, user_id).await, ("pro".into(), None));
+
+        let period_end = 1_767_225_600_i64;
+        for (event_created, status, stored) in [
+            (2, "canceled", ("free", None)),
+            (3, "active", ("pro", Some(period_end))),
+            (4, "unpaid", ("free", None)),
+        ] {
+            let subscription = json!({
+                "id": format!("sub_{user_id}"),
+                "status": status,
+                "current_period_end": period_end
+            });
+            apply_subscription_update(&client, &subscription, event_created)
+                .await
+                .unwrap();
+            let (tier, expires_at) = stored_tier(&client, user_id).await;
+            assert_eq!((tier.as_str(), expires_at), stored, "{status}");
+        }
+    }
+
+    async fn stored_tier(client: &tokio_postgres::Client, user_id: Uuid) -> (String, Option<i64>) {
+        let row = client
+            .query_one(
+                "select tier, extract(epoch from pro_expires_at)::bigint as expires_at
+                   from users where id = $1",
+                &[&user_id],
+            )
+            .await
+            .unwrap();
+        (row.get("tier"), row.get("expires_at"))
     }
 
     #[test]
