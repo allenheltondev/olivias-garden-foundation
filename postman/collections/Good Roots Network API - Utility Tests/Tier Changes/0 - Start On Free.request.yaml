@@ -1,0 +1,31 @@
+$kind: http-request
+name: '0 - Start On Free'
+description: |-
+  Find out whose tier the webhook events should change, and that it is Free now.
+method: GET
+url: '{{baseUrl}}/me'
+order: 1000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          console.log("stripeWebhookSecret not set; skipping the tier change flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("The caller starts on Free", function () {
+          pm.response.to.have.status(200);
+          const user = pm.response.json();
+          pm.expect(user.subscription).to.have.property("tier", "free");
+
+          pm.collectionVariables.set("tierUserId", user.id);
+          pm.collectionVariables.set("tierSubscriptionId", `sub_ci_tier_${Date.now()}`);
+      });

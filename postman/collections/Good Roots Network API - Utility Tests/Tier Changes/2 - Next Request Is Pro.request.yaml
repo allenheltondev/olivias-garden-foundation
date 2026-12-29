@@ -1,0 +1,30 @@
+$kind: http-request
+name: '2 - Next Request Is Pro'
+description: |-
+  The first request after the upgrade, with the same token.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 3000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          console.log("stripeWebhookSecret not set; skipping the tier change flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Entitlements are Pro on the very next request", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("tier", "pro");
+          pm.expect(body.entitlements).to.include("core.discovery");
+          pm.expect(body.entitlements).to.include("ai.copilot.garden_review");
+      });

@@ -1,0 +1,60 @@
+$kind: http-request
+name: '1 - Webhook Completes Checkout'
+description: |-
+  A completed Pro checkout, which moves the caller from Free to Pro.
+method: POST
+url: '{{baseUrl}}/billing/webhook'
+order: 2000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "id": "evt_ci_tier_{{$guid}}",
+      "type": "checkout.session.completed",
+      "created": {{$timestamp}},
+      "data": {
+        "object": {
+          "id": "cs_{{tierSubscriptionId}}",
+          "customer": "cus_{{tierSubscriptionId}}",
+          "subscription": "{{tierSubscriptionId}}",
+          "metadata": {
+            "user_id": "{{tierUserId}}"
+          }
+        }
+      }
+    }
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const secret = pm.variables.get("stripeWebhookSecret");
+      if (!secret) {
+          console.log("stripeWebhookSecret not set; skipping the tier change flow.");
+          pm.execution.skipRequest();
+          return;
+      }
+
+      // The signature covers the exact bytes sent, so resolve the variables first.
+      const payload = pm.variables.replaceIn(pm.request.body.raw);
+      pm.request.body.update(payload);
+
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const digest = CryptoJS.HmacSHA256(`${timestamp}.${payload}`, secret).toString(CryptoJS.enc.Hex);
+      pm.request.headers.upsert({ key: "Stripe-Signature", value: `t=${timestamp},v1=${digest}` });
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Webhook applied the event", function () {
+          pm.expect(pm.response.code, pm.response.text()).to.eql(200);
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("received", true);
+          pm.expect(body).to.not.have.property("duplicate");
+      });

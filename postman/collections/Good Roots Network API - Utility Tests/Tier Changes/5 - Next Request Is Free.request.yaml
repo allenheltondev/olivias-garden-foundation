@@ -1,0 +1,30 @@
+$kind: http-request
+name: '5 - Next Request Is Free'
+description: |-
+  The first request after the downgrade, with the same token.
+method: GET
+url: '{{baseUrl}}/me/entitlements'
+order: 6000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          console.log("stripeWebhookSecret not set; skipping the tier change flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Entitlements are Free on the very next request", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("tier", "free");
+          pm.expect(body.entitlements).to.include("core.discovery");
+          pm.expect(body.entitlements).to.not.include("ai.copilot.garden_review");
+      });

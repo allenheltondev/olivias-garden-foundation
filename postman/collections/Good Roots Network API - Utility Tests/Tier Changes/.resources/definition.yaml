@@ -1,0 +1,14 @@
+$kind: collection
+name: Tier Changes
+description: |-
+  A tier the Stripe webhook writes applies to the very next request made with
+  the same token, in both directions: no new sign-in, and no waiting for a cached
+  authorizer policy to expire.
+
+  Runs as the free grower. Their token and Cognito groups say free throughout,
+  so Pro can only come from the database. The flow ends with them back on Free.
+
+  The webhook events are signed, so this folder runs only when
+  `stripeWebhookSecret` is supplied and matches the deployed stack's
+  StripeWebhookSecret. Without it every request here is skipped.
+order: 8000

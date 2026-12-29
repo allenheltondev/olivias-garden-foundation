@@ -1,0 +1,34 @@
+$kind: http-request
+name: '6 - Pro Feature Locks Again'
+description: |-
+  The Pro feature that was just open is refused straight after the downgrade.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 7000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          console.log("stripeWebhookSecret not set; skipping the tier change flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("The feature is locked again", function () {
+          pm.response.to.have.status(403);
+          pm.expect(pm.response.json()).to.have.property("error", "feature_locked");
+      });

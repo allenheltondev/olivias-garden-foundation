@@ -40,6 +40,12 @@ variables:
   - key: reminderId
     value: ''
     description: Captured reminder ID for idempotency tests
+  - key: tierUserId
+    value: ''
+    description: User the tier change flow upgrades and downgrades
+  - key: tierSubscriptionId
+    value: ''
+    description: Stripe subscription ID linked to that user, unique per run
 auth:
   type: bearer
   credentials:

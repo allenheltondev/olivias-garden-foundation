@@ -1,0 +1,36 @@
+$kind: http-request
+name: '3 - Pro Feature Opens'
+description: |-
+  `/me/entitlements` reads the database itself, so on its own it cannot show that
+  the authorizer kept up. The garden review checks the tier in the authorizer's
+  context first: a policy cached while the caller was Free, or a tier read from
+  their Cognito groups, answers 403 here.
+method: POST
+url: '{{baseUrl}}/almanac/garden-review'
+order: 4000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("stripeWebhookSecret")) {
+          console.log("stripeWebhookSecret not set; skipping the tier change flow.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("The authorizer passes the new tier on", function () {
+          pm.expect(pm.response.code, pm.response.text()).to.eql(200);
+      });

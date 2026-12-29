@@ -230,6 +230,32 @@ mod tests {
         assert!(entitlements.contains(&"pro.analytics.read".to_string()));
     }
 
+    /// A label `users.tier` can hold but this config does not know falls back to
+    /// free, and `/me/entitlements` would then disagree with the tier the
+    /// authorizer read from the same column.
+    #[test]
+    fn every_database_tier_keeps_its_label() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        for tier in ["free", "supporter", "pro"] {
+            assert!(config.tiers.contains_key(tier), "{tier} is not configured");
+        }
+    }
+
+    #[test]
+    fn supporter_tier_has_the_same_entitlements_as_free() {
+        let Some(config) = config_or_skip() else {
+            return;
+        };
+
+        assert_eq!(
+            resolve_or_skip(config, "supporter"),
+            resolve_or_skip(config, "free")
+        );
+    }
+
     #[test]
     fn policy_flags_match_phase6_rules() {
         let Some(config) = config_or_skip() else {
