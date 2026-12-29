@@ -27,7 +27,7 @@ export function bearerKey(header) {
   return match ? match[1] : null;
 }
 
-// API Gateway may cache an allow policy for five minutes beyond the JWT expiry.
+// Lets an expired token be refused here, before grn-api is called with it.
 function tokenExpiryMs(token) {
   try {
     const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));

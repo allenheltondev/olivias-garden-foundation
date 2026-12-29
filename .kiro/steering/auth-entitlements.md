@@ -13,14 +13,15 @@ Design the system to support member tiers from day one, even if pro features are
 
 * Treat access control as **entitlements**, not hard-coded feature flags
 * The backend should be able to answer: "Does this principal have entitlement X in context Y?"
-* Source of truth for entitlements is the authenticated principal identity
+* The authenticated principal says who is asking; the `users.tier` column is the single source of truth for their tier
 * Entitlements are attached to the user and optionally scoped to an organization
 
-## JWT Claims and Propagation
+## Tier Resolution and Propagation
 
-* Propagate entitlements to the API layer via JWT claims so authorization checks are fast and consistent
-* Use Cognito groups or a custom claim to represent **tier**
-* Optionally include a compact `entitlements` list in the JWT for fine-grained access
+* The API authorizer reads `users.tier` on every request and passes it to handlers as the context `tier`; `middleware/entitlements` reads the same column
+* Never take **tier** from Cognito groups, JWT claims or user attributes
+* A tier change applies to the next request without a new login, so authorizer results are not cached (`ReauthorizeEvery: 0`)
+* An unknown or missing tier is `free`
 
 ## Tier Labels
 
@@ -32,12 +33,11 @@ Prefer a small, stable set of tier labels plus a flexible list of feature entitl
 ## Implementation Baseline
 
 ### Cognito Configuration
-* Use Cognito groups or a custom claim to represent tier
-* Optionally include a compact `entitlements` list in the JWT for fine-grained access
+* Cognito identifies the user and carries the `admin` group; it does not decide tier
 
 ### Rust API
 * The Rust API must include a single authorization module that evaluates required entitlements per route
-* Authorization checks read from JWT claims
+* Authorization checks read tier from the authorizer context or `middleware/entitlements`
 * Return 403 Forbidden when entitlements are insufficient
 
 ### Node.js Workers
@@ -47,8 +47,8 @@ Prefer a small, stable set of tier labels plus a flexible list of feature entitl
 
 ## Evolution Path
 
-When payments/subscriptions are introduced:
-* A billing system can update Cognito group membership and/or a tier claim
+As payments/subscriptions evolve:
+* The billing webhook updates `users.tier`
 * The rest of the system should not need to change
 * Entitlement checks remain the same
 * New entitlements can be added without code changes to authorization logic

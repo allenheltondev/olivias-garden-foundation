@@ -142,9 +142,7 @@ function tierToGroupName(tier) {
  *
  * The AWS SDK v3 returns PascalCase (`Groups` / `GroupName`). Reading the
  * snake_case shape instead silently yields an empty list, which makes the
- * seeder look successful while never demoting a user — so CI users keep a
- * tier group they were once given and every "free tier is blocked" assertion
- * fails against them.
+ * seeder look successful while CI users keep a tier group they were once given.
  */
 export function groupNamesFromListResponse(response) {
   return response?.Groups?.flatMap((group) => group.GroupName ?? []) ?? [];
@@ -152,9 +150,9 @@ export function groupNamesFromListResponse(response) {
 
 /**
  * Work out which tier groups to remove and whether the target group is
- * missing. Tier groups are mutually exclusive: the authorizer resolves a tier
- * by looking these up live, and pro wins over supporter over free, so a
- * leftover group silently upgrades the user.
+ * missing. Tier groups are mutually exclusive. They grant nothing in the GRN
+ * API, which reads `users.tier` (set by `upsertUser`); they are kept in step
+ * with it because the foundation site still displays a tier from them.
  */
 export function planTierGroupChanges(currentGroups, tier) {
   const targetGroup = tierToGroupName(tier);

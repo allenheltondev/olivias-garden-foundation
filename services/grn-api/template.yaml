@@ -237,6 +237,10 @@ Resources:
             Identity:
               Headers:
                 - Authorization
+              # Never reuse an authorizer result. It carries the caller's tier,
+              # and unset this defaults to 300: for five minutes after a Stripe
+              # upgrade or downgrade the same token would keep its old tier.
+              ReauthorizeEvery: 0
       MethodSettings:
         - MetricsEnabled: True
           ResourcePath: "/*"
@@ -273,10 +277,8 @@ Resources:
   #
   # It was switched on in a separate deploy from the one that first populated
   # FIRST_PARTY_API_KEY_VALUE, and any future change here should respect the
-  # same ordering. ReauthorizeEvery is unset, so API Gateway caches each policy
-  # for 300s keyed on the Authorization header; a policy cached from before the
-  # identifier existed carries none, and serving one of those against a
-  # key-requiring method is a 403 for that caller until the entry expires.
+  # same ordering: a policy without the identifier, served against a
+  # key-requiring method, is a 403 for that caller.
   #
   # Everything except the three public reads is a single `/{proxy+}` ANY
   # method — path dispatch happens inside the Rust router, so API Gateway has
@@ -542,14 +544,6 @@ Resources:
       Runtime: provided.al2023
       Policies:
         - AWSLambdaBasicExecutionRole
-        - Version: 2012-10-17
-          Statement:
-            - Effect: Allow
-              Action:
-                - cognito-idp:AdminListGroupsForUser
-              Resource: !Sub
-                - "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
-                - UserPoolId: !ImportValue OGF-UserPoolId
       Environment:
         Variables:
           DATABASE_URL: !Ref DatabaseUrl
@@ -700,10 +694,9 @@ Resources:
         # visitor, the exact audience a shared link has.
         #
         # Dropping that identity source was the alternative. It would also have
-        # disabled authorizer result caching, so every authenticated request
-        # would pay two Cognito calls and a database lookup instead of one per
-        # five minutes. Bypassing the authorizer for three GETs is cheaper and
-        # narrower.
+        # sent every request without a token to the authorizer, which API
+        # Gateway now refuses for free. Bypassing the authorizer for three GETs
+        # is cheaper and narrower.
         #
         # No ApiKeyRequired here at all, rather than an explicit false: SAM
         # rejects an event-level false unless the API declares one, and

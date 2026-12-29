@@ -71,7 +71,7 @@ When working on an issue:
 ## Backend standards (Rust API)
 
 - Centralize authorization checks in one module.
-- Read tier/entitlements from JWT claims; return 403 for insufficient access.
+- Read tier from the authorizer context or `middleware/entitlements`, both backed by `users.tier`; never from JWT claims or Cognito groups. Return 403 for insufficient access.
 - Keep handlers thin: validate -> authorize -> execute use-case -> emit event.
 - Use consistent error shapes and status codes.
 - Emit domain events only after successful state changes.

@@ -124,7 +124,7 @@ still checks the key on every tool call, so revoking it in the app takes
 effect immediately for tools. Only that cached check, which lets the server
 list its tools, can outlast a revocation, by up to a minute.
 
-MCP rejects expired tokens even during API Gateway's policy cache window.
+MCP refuses expired tokens itself, before calling the API.
 For unexpired Cognito tokens, MCP calls `GET /me` on every request. Only grn-api
 validates the token and determines the grower. MCP forwards the same token and
 correlation ID to the tool route. ID tokens are rejected. Staging runs
