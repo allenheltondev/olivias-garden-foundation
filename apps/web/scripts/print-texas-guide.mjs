@@ -108,6 +108,10 @@ const edges = data(join(web,art+'watercolor-edges.png'));
 function backdrop(second) {
   rect(0,0,612,792,'#fffdf8');
   content+='<g aria-hidden="true">';
+  if(second){
+    raster('tomato-vine',407,-4,212,52);
+    raster('monarch-meadow',-9,736,216,65);
+  }
   for (const x of [0,360]) {
     for (const y of [0,466]) {
       const left=x===0?0:126, top=y===0?0:163;
@@ -115,10 +119,6 @@ function backdrop(second) {
         <image x="${-left}" y="${-top}" width="252" height="326" href="data:image/png;base64,${edges}"/>
       </svg>`;
     }
-  }
-  if(second){
-    raster('tomato-vine',160,15,212,52);
-    raster('monarch-meadow',273,682,216,65);
   }
   content+='</g>';
 }
