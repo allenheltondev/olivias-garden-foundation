@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 792" font-family="'Trebuchet MS','Fira Sans',sans-serif" font-size="9" fill="#231b16">
+<title>Worksheet page 2 layout, in points</title>
+<rect width="612" height="792" fill="#fffdf8"/><rect x="43.2" y="43.2" width="525.6" height="705.6" fill="none" stroke="#c3b19f" stroke-dasharray="3 3"/>
+<rect x="43" y="43" width="526" height="232" rx="3" fill="#f7f2e7" stroke="#6f8f5f"/>
+<text x="50" y="57" font-weight="bold" font-size="11" fill="#4f3825">4. Plant it</text>
+<rect x="50" y="64" width="187" height="164" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="143.5" y="143.5" text-anchor="middle">bucket-cutaway</text>
+<text x="143.5" y="154.5" text-anchor="middle">labels at right</text>
+<rect x="245" y="64" width="187" height="164" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="338.5" y="143.5" text-anchor="middle">bed-cutaway</text>
+<text x="338.5" y="154.5" text-anchor="middle">labels at right</text>
+<rect x="440" y="64" width="122" height="164" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="501.0" y="132.5" text-anchor="middle">How deep?</text>
+<text x="501.0" y="143.5" text-anchor="middle">½ in, 1 in, 4 in</text>
+<text x="501.0" y="154.5" text-anchor="middle">one soil line,</text>
+<text x="501.0" y="165.5" text-anchor="middle">three seeds</text>
+<rect x="50" y="236" width="512" height="32" rx="3" fill="#f3dfa9" stroke="#ad8634"/>
+<text x="306.0" y="255.0" text-anchor="middle">I planted on: ____</text>
+<rect x="43" y="282" width="526" height="284" rx="3" fill="#f7f2e7" stroke="#6f8f5f"/>
+<text x="50" y="296" font-weight="bold" font-size="11" fill="#4f3825">5. Keep it alive</text>
+<rect x="50" y="303" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="89.5" y="345.5" text-anchor="middle">grow-1</text>
+<rect x="142" y="303" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="181.5" y="345.5" text-anchor="middle">grow-2</text>
+<rect x="234" y="303" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="273.5" y="345.5" text-anchor="middle">grow-3</text>
+<rect x="326" y="303" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="365.5" y="345.5" text-anchor="middle">grow-4</text>
+<rect x="50" y="385" width="86" height="26" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="93.0" y="395.5" text-anchor="middle">Sprout: keep</text>
+<text x="93.0" y="406.5" text-anchor="middle">soil damp</text>
+<rect x="142" y="385" width="86" height="26" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="185.0" y="395.5" text-anchor="middle">Crowded: snip</text>
+<text x="185.0" y="406.5" text-anchor="middle">extras</text>
+<rect x="234" y="385" width="86" height="26" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="277.0" y="395.5" text-anchor="middle">Growing: add</text>
+<text x="277.0" y="406.5" text-anchor="middle">straw</text>
+<rect x="326" y="385" width="86" height="26" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="369.0" y="395.5" text-anchor="middle">Flowers: food</text>
+<text x="369.0" y="406.5" text-anchor="middle">is coming</text>
+<rect x="438" y="303" width="108" height="81" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="492.0" y="346.5" text-anchor="middle">finger-test</text>
+<rect x="424" y="387" width="138" height="24" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="493.0" y="402.0" text-anchor="middle">Dry? Water. Damp? Wait.</text>
+<rect x="50" y="420" width="196" height="139" rx="3" fill="#f3dfa9" stroke="#ad8634"/>
+<text x="148.0" y="487.0" text-anchor="middle">Water drops</text>
+<text x="148.0" y="498.0" text-anchor="middle">8 weeks × 7 days</text>
+<text x="256" y="431" font-size="16" fill="#426b3f" font-weight="bold">Uh-oh</text>
+<rect x="258" y="438" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="297.5" y="480.5" text-anchor="middle">uhoh-yellow</text>
+<rect x="361" y="438" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="400.5" y="480.5" text-anchor="middle">uhoh-wilt</text>
+<rect x="464" y="438" width="79" height="79" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="503.5" y="480.5" text-anchor="middle">uhoh-holes</text>
+<rect x="254" y="520" width="99" height="39" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="303.5" y="531.5" text-anchor="middle">Yellow at the</text>
+<text x="303.5" y="542.5" text-anchor="middle">bottom? Water less.</text>
+<text x="303.5" y="553.5" text-anchor="middle">Then feed.</text>
+<rect x="357" y="520" width="99" height="39" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="406.5" y="537.0" text-anchor="middle">Droopy but wet?</text>
+<text x="406.5" y="548.0" text-anchor="middle">Add drain holes.</text>
+<rect x="460" y="520" width="99" height="39" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="509.5" y="531.5" text-anchor="middle">Holes? Look under</text>
+<text x="509.5" y="542.5" text-anchor="middle">leaves. Pick</text>
+<text x="509.5" y="553.5" text-anchor="middle">bugs off.</text>
+<rect x="43" y="573" width="526" height="105" rx="3" fill="#f7f2e7" stroke="#6f8f5f"/>
+<text x="50" y="587" font-weight="bold" font-size="11" fill="#4f3825">6. Pick it</text>
+<rect x="300" y="577" width="262" height="22" rx="3" fill="#f3dfa9" stroke="#ad8634"/>
+<text x="431.0" y="591.0" text-anchor="middle">My first harvest: ____</text>
+<rect x="49.0" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="80.0" y="624.0" text-anchor="middle">radish</text>
+<rect x="113.6" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="144.6" y="624.0" text-anchor="middle">lettuce</text>
+<rect x="178.2" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="209.2" y="624.0" text-anchor="middle">zucchini</text>
+<rect x="242.79999999999998" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="273.79999999999995" y="624.0" text-anchor="middle">okra</text>
+<rect x="307.4" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="338.4" y="624.0" text-anchor="middle">tomato</text>
+<rect x="372.0" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="403.0" y="624.0" text-anchor="middle">basil</text>
+<rect x="436.59999999999997" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="467.59999999999997" y="624.0" text-anchor="middle">potato</text>
+<rect x="501.19999999999993" y="604" width="62" height="34" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="532.1999999999999" y="624.0" text-anchor="middle">melon</text>
+<rect x="49.0" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="80.0" y="660.5" text-anchor="middle">label</text>
+<rect x="113.6" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="144.6" y="660.5" text-anchor="middle">label</text>
+<rect x="178.2" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="209.2" y="660.5" text-anchor="middle">label</text>
+<rect x="242.79999999999998" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="273.79999999999995" y="660.5" text-anchor="middle">label</text>
+<rect x="307.4" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="338.4" y="660.5" text-anchor="middle">label</text>
+<rect x="372.0" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="403.0" y="660.5" text-anchor="middle">label</text>
+<rect x="436.59999999999997" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="467.59999999999997" y="660.5" text-anchor="middle">label</text>
+<rect x="501.19999999999993" y="641" width="62" height="33" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="532.1999999999999" y="660.5" text-anchor="middle">label</text>
+<rect x="43" y="687" width="440" height="62" rx="3" fill="none" stroke="#c3b19f"/>
+<text x="263.0" y="721.0" text-anchor="middle">Get your exact dates: oliviasgarden.org/guides</text>
+<rect x="504" y="684" width="65" height="65" rx="3" fill="#dfe8d8" stroke="#426b3f"/>
+<text x="536.5" y="719.5" text-anchor="middle">QR</text>
+</svg>

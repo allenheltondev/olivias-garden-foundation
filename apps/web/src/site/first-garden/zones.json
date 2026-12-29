@@ -1,0 +1,68 @@
+[
+ {
+  "zone": 1,
+  "label": "Mid to late April",
+  "color": "#426b3f",
+  "ink": "#fffdf8",
+  "counties": 24,
+  "dateUsedDoy": 110,
+  "dateUsed": "Apr 20",
+  "fromDoy": 101,
+  "toDoy": 365
+ },
+ {
+  "zone": 2,
+  "label": "Early April",
+  "color": "#6f8f5f",
+  "ink": "#231b16",
+  "counties": 23,
+  "dateUsedDoy": 100,
+  "dateUsed": "Apr 10",
+  "fromDoy": 91,
+  "toDoy": 100
+ },
+ {
+  "zone": 3,
+  "label": "Late March",
+  "color": "#b3c79a",
+  "ink": "#231b16",
+  "counties": 84,
+  "dateUsedDoy": 90,
+  "dateUsed": "Mar 31",
+  "fromDoy": 75,
+  "toDoy": 90
+ },
+ {
+  "zone": 4,
+  "label": "Early to mid March",
+  "color": "#edcf7e",
+  "ink": "#231b16",
+  "counties": 70,
+  "dateUsedDoy": 74,
+  "dateUsed": "Mar 15",
+  "fromDoy": 60,
+  "toDoy": 74
+ },
+ {
+  "zone": 5,
+  "label": "Mid to late February",
+  "color": "#d8a741",
+  "ink": "#231b16",
+  "counties": 39,
+  "dateUsedDoy": 59,
+  "dateUsed": "Feb 28",
+  "fromDoy": 39,
+  "toDoy": 59
+ },
+ {
+  "zone": 6,
+  "label": "January to early February",
+  "color": "#b56b28",
+  "ink": "#fffdf8",
+  "counties": 14,
+  "dateUsedDoy": 38,
+  "dateUsed": "Feb 7",
+  "fromDoy": 1,
+  "toDoy": 38
+ }
+]
