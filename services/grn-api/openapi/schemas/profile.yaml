@@ -92,7 +92,7 @@ PublicUserResponse:
 
 SubscriptionMetadata:
   type: object
-  required: [tier, subscriptionStatus]
+  required: [tier, subscriptionStatus, cancelAtPeriodEnd]
   properties:
     tier:
       type: string
@@ -103,6 +103,11 @@ SubscriptionMetadata:
       type: string
       format: date-time
       nullable: true
+    cancelAtPeriodEnd:
+      type: boolean
+      description: |
+        The user has cancelled. The plan stays active until `proExpiresAt` and
+        then ends instead of renewing.
 
 GrowerProfile:
   type: object

@@ -1,0 +1,44 @@
+$kind: http-request
+name: Cancel Subscription
+description: |-
+  Schedule a subscription to end with its current period instead of renewing.
+
+  Needs a grower with a live Stripe test-mode subscription, which the CI users do
+  not have. Set `subscribedAuthToken` to that grower's token to run this and the
+  repeat after it; without one, both are skipped. The cancellation is real:
+  reverse it in the Stripe dashboard to use the subscription again.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1600
+# Its own auth: the collection's bearer {{authToken}} would override an
+# Authorization header.
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{subscribedAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("subscribedAuthToken")) {
+          console.log("subscribedAuthToken not set; skipping the live cancellation.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The subscription is scheduled to end with its period", function () {
+          const body = pm.response.json();
+          pm.expect(body).to.have.property("status", "cancel_scheduled");
+          pm.expect(body).to.have.property("cancelAtPeriodEnd", true);
+          pm.expect(body).to.have.property("currentPeriodEnd");
+          if (body.currentPeriodEnd !== null) {
+              pm.expect(Date.parse(body.currentPeriodEnd)).to.be.above(Date.now());
+          }
+          pm.collectionVariables.set("cancelSubscriptionSnapshot", JSON.stringify(body));
+      });

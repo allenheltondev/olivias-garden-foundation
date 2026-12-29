@@ -1,4 +1,4 @@
 $kind: collection
 name: 409 Conflict
-description: Quantity conflict detection asserting 409 responses when claims exceed available listing quantity.
+description: 409 responses when a claim exceeds the available listing quantity, and when a free-tier grower cancels a subscription they do not have.
 order: 7000

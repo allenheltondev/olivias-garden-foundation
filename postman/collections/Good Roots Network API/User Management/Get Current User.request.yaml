@@ -47,6 +47,7 @@ scripts:
               "incomplete_expired",
               "unpaid"
           ]);
+          pm.expect(user.subscription.cancelAtPeriodEnd).to.be.a("boolean");
       });
 
       pm.test("Free tier users have no active pro entitlement", function () {

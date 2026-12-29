@@ -74,6 +74,8 @@ paths:
     $ref: 'openapi/paths/profile.yaml#/~1users~1{userId}'
   /billing/checkout-session:
     $ref: 'openapi/paths/billing.yaml#/~1billing~1checkout-session'
+  /billing/cancel-subscription:
+    $ref: 'openapi/paths/billing.yaml#/~1billing~1cancel-subscription'
   /billing/webhook:
     $ref: 'openapi/paths/billing.yaml#/~1billing~1webhook'
   /crops:

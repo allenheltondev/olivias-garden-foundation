@@ -1,0 +1,24 @@
+$kind: http-request
+name: Cancel Subscription - Nothing To Cancel
+description: |-
+  A grower without a Stripe subscription gets 409 before Stripe is contacted, so
+  this holds whether or not the environment has a Stripe key. The CI contract
+  user is on the pro tier with no subscription behind it; the free tier is
+  covered in the utility collection's 409 Conflict folder.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1500
+headers:
+  - key: Authorization
+    value: 'Bearer {{authToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });
+
+      pm.test("Says there is no active subscription", function () {
+          pm.expect(pm.response.json()).to.eql({ error: "no_active_subscription" });
+      });

@@ -32,6 +32,8 @@ export const EXCLUDED = {
   adminListApiAccessRequests: 'admin only',
   adminApproveApiAccessRequest: 'admin only',
   adminDenyApiAccessRequest: 'admin only',
+  // The app asks for confirmation first, and nothing here could undo it.
+  cancelSubscription: 'cancelling a plan is confirmed in the app',
   // Not grower actions.
   handleStripeWebhook: 'called by Stripe only',
   trackProEvent: "the app's own usage analytics"

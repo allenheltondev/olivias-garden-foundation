@@ -1,0 +1,47 @@
+$kind: http-request
+name: Cancel Subscription - Repeat
+description: |-
+  Cancelling an already cancelled subscription returns the same result, and the
+  grower keeps their plan until the period ends.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 1700
+# Its own auth: the collection's bearer {{authToken}} would override an
+# Authorization header.
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{subscribedAuthToken}}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!pm.variables.get("subscribedAuthToken")) {
+          console.log("subscribedAuthToken not set; skipping the live cancellation.");
+          pm.execution.skipRequest();
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Returns the same result as the first call", function () {
+          const first = JSON.parse(pm.collectionVariables.get("cancelSubscriptionSnapshot"));
+          pm.expect(pm.response.json()).to.eql(first);
+      });
+
+      pm.sendRequest({
+          url: pm.variables.get("baseUrl") + "/me",
+          method: "GET",
+          header: { Authorization: "Bearer " + pm.variables.get("subscribedAuthToken") }
+      }, function (err, res) {
+          pm.test("The grower keeps their plan, marked as cancelled", function () {
+              pm.expect(err).to.equal(null);
+              const subscription = res.json().subscription;
+              pm.expect(subscription.tier).to.not.eql("free");
+              pm.expect(subscription.cancelAtPeriodEnd).to.eql(true);
+          });
+      });

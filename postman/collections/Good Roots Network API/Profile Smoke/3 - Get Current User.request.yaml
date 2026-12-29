@@ -224,6 +224,7 @@ scripts:
           pm.expect(jsonData.subscription).to.have.property("subscriptionStatus");
           pm.expect(jsonData.subscription.tier).to.be.oneOf(["free", "supporter", "pro"]);
           pm.expect(jsonData.subscription.subscriptionStatus).to.be.oneOf(["none", "trialing", "active", "past_due", "canceled"]);
+          pm.expect(jsonData.subscription.cancelAtPeriodEnd).to.be.a("boolean");
       });
 
       pm.test("Free tier users have correct defaults", function () {

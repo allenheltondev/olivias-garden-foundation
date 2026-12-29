@@ -19,6 +19,21 @@ CreateCheckoutSessionResponse:
     checkoutSessionId:
       type: string
 
+CancelSubscriptionResponse:
+  type: object
+  required: [status, cancelAtPeriodEnd, currentPeriodEnd]
+  properties:
+    status:
+      type: string
+      enum: [cancel_scheduled]
+    cancelAtPeriodEnd:
+      type: boolean
+    currentPeriodEnd:
+      type: string
+      format: date-time
+      nullable: true
+      description: When the plan ends. Null if Stripe did not report a date.
+
 WebhookAckResponse:
   type: object
   required: [received]

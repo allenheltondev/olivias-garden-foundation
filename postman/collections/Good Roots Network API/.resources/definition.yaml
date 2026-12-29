@@ -91,6 +91,12 @@ variables:
   - key: adminAuthToken
     value: ''
     description: JWT for a user in the admin group, used by the API Access review and decision requests
+  - key: subscribedAuthToken
+    value: ''
+    description: JWT for a grower with a live Stripe test-mode subscription; without it the live cancellation requests are skipped
+  - key: cancelSubscriptionSnapshot
+    value: ''
+    description: The first cancellation's response, compared with the repeat's
 auth:
   type: bearer
   credentials:

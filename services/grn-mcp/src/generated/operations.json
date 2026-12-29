@@ -119,6 +119,20 @@
       "body": null
     },
     {
+      "operationId": "cancelSubscription",
+      "method": "POST",
+      "path": "/billing/cancel-subscription",
+      "summary": "Cancel the current user's subscription at the end of the period",
+      "description": "Stops the Stripe subscription from renewing. The plan and its access stay\nas they are until `currentPeriodEnd`, which for a trial is the day the\ntrial ends. Calling it again returns the same result.",
+      "tags": [
+        "Billing",
+        "Idempotent"
+      ],
+      "public": false,
+      "parameters": [],
+      "body": null
+    },
+    {
       "operationId": "createAgentTask",
       "method": "POST",
       "path": "/agent-tasks",

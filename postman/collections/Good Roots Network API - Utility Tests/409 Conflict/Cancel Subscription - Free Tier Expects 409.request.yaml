@@ -1,0 +1,24 @@
+$kind: http-request
+name: 'Cancel Subscription - Free Tier Expects 409'
+description: |-
+  A free-tier grower has no subscription to cancel. The API answers 409 without
+  contacting Stripe.
+method: POST
+url: '{{baseUrl}}/billing/cancel-subscription'
+order: 4000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{freeAuthToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });
+
+      pm.test("Says there is no active subscription", function () {
+          pm.expect(pm.response.json()).to.eql({ error: "no_active_subscription" });
+      });

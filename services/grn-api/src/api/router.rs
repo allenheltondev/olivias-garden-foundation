@@ -133,13 +133,6 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
             handle(user::get_current_entitlements(event, &correlation_id).await)?
         }
 
-        ("POST", "/billing/checkout-session") => {
-            handle(billing::create_checkout_session(event, &correlation_id).await)?
-        }
-        ("POST", "/billing/webhook") => {
-            handle(billing::handle_webhook(event, &correlation_id).await)?
-        }
-
         ("POST", "/almanac/weekly-plan") => {
             handle(ai_copilot::generate_weekly_plan(event, &correlation_id).await)?
         }
@@ -190,6 +183,10 @@ pub async fn route_request(event: &Request) -> Result<Response<Body>, lambda_htt
         _ => {
             if let Some(path) = request_path.strip_prefix("/guidance/plans/") {
                 handle(Box::pin(guidance::route(event, &correlation_id, path)).await)?
+            } else if let Some(result) =
+                Box::pin(route_billing_request(event, &correlation_id, request_path)).await
+            {
+                handle(result)?
             } else if let Some(result) =
                 Box::pin(route_journal_request(event, &correlation_id, request_path)).await
             {
@@ -378,6 +375,25 @@ fn cors_preflight_response(
         add_cors_headers(response, request_origin),
         correlation_id,
     ))
+}
+
+/// Billing routes share a dispatch entry so the main route table stays within
+/// its line budget.
+async fn route_billing_request(
+    event: &Request,
+    correlation_id: &str,
+    request_path: &str,
+) -> Option<Result<Response<Body>, lambda_http::Error>> {
+    match (event.method().as_str(), request_path) {
+        ("POST", "/billing/checkout-session") => {
+            Some(billing::create_checkout_session(event, correlation_id).await)
+        }
+        ("POST", "/billing/cancel-subscription") => {
+            Some(billing::cancel_subscription(event, correlation_id).await)
+        }
+        ("POST", "/billing/webhook") => Some(billing::handle_webhook(event, correlation_id).await),
+        _ => None,
+    }
 }
 
 async fn route_journal_request(
