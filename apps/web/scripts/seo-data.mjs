@@ -223,7 +223,9 @@ export const seoRoutes = [
       <h2>${garden.sections[1]}</h2><p>Aim for 6+ hours of direct sun a day.</p>
       <h2>${garden.sections[2]}</h2><p>Pick 3 or 4. Start with Workhorse.</p>
       <ul>${crops.map(c=>`<li>${c.layer === "workhorse" ? "Workhorse · Start here · " : ""}${c.name} · ${c.buy}, ${c.containerGallons} gal</li>`).join('')}</ul>
-      <p>A garden to grow into. Add a layer each season.</p><h2>${garden.sections[3]}</h2><p>Use potting mix and drainage holes for buckets. Mix compost into beds.</p>
+      <p>A garden to grow into. Add a layer each season.</p>
+      <a href="/good-roots">Ready for more layers? Plan them in Good Roots.</a>
+      <h2>${garden.sections[3]}</h2><p>Use potting mix and drainage holes for buckets. Mix compost into beds.</p>
       <ul>${crops.map(c=>`<li>${c.name} · ${c.seedDepthInches ? c.seedDepthInches+' in deep' : 'Same depth as their pot'}</li>`).join('')}</ul>
       <h2>${garden.sections[4]}</h2><p>${garden.heat} Dry 1 in down? Water. Damp? Wait.</p>
       <h2>${garden.sections[5]}</h2><ul>${crops.map(c=>`<li>${c.name} · ${garden.harvest[c.id]}</li>`).join('')}</ul>

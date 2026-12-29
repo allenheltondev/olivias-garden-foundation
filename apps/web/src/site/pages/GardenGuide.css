@@ -466,6 +466,10 @@
   margin: 0.6in;
 }
 @media print {
+  html:has(#my-plan),
+  body:has(#my-plan) {
+    background: white;
+  }
   body:has(#my-plan) {
     page: garden-plan;
   }

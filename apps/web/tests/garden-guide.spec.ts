@@ -8,7 +8,12 @@ test('find, personalize and download the Texas checklist on a phone', async ({ p
   await page.getByRole('link', { name: guide.title }).click();
   const article = page.locator('article.garden-guide');
   await expect(article.getByRole('heading', { level: 1 })).toHaveText('My first Texas garden');
-  await expect(article.getByRole('link', { name: /Good Roots/ })).toHaveAttribute('href', '/good-roots');
+  const links = article.getByRole('link', { name: /Good Roots/ });
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveText('Ready for more layers? Plan them in Good Roots.');
+  for (const link of await links.all()) await expect(link).toHaveAttribute('href', '/good-roots');
+  const prompt = article.getByText('Choose a county above for planting dates.');
+  await expect(prompt).toBeVisible();
   for (const title of guide.sections)
     await expect(article.getByRole('heading', { name: title })).toBeVisible();
   for (const [i, row] of table.entries()) {
@@ -19,6 +24,7 @@ test('find, personalize and download the Texas checklist on a phone', async ({ p
   await expect(article.getByRole('combobox', { name: 'Texas county' })).toHaveValue('48141');
   await article.getByRole('combobox', { name: 'Texas county' }).selectOption('48085');
   await expect(article.getByRole('table')).toBeHidden();
+  await expect(prompt).toBeHidden();
   await expect(article.locator('.frost')).toContainText('March 17');
   for (const name of ['Tomatoes', 'Zucchini', 'Okra', 'Basil', 'Potatoes']) {
     await article.locator('.tier button').filter({ hasText: name }).click();
@@ -54,6 +60,7 @@ test('editing the frost date keeps the active Collin tomato season in the printe
   const plan = page.locator('#my-plan');
   await expect(frost).toHaveValue('2027-03-17');
   await expect(plan).toContainText('Plant now, through April 14, 2027');
+  await expect(page.getByText(/Plant now, through April 14, 2027/)).toHaveCount(2);
   await frost.fill('2027-03-18');
   await page.emulateMedia({ media: 'print' });
   await expect(plan).toContainText('Last frost March 18, 2027');
@@ -92,4 +99,28 @@ test('small phones fit every regional date and keep weekly soil checks usable', 
   expect(
     await drops.evaluateAll((items) => items.every((el) => el.clientWidth >= 44 && el.clientHeight >= 44)),
   ).toBe(true);
+});
+
+test('planner prepares its print fonts before print media and clears the site background', async ({ page }) => {
+  await page.goto(guide.path);
+  await expect(page.locator('#my-plan')).toBeAttached();
+  await expect.poll(() => page.evaluate(() =>
+    ['700 15pt Gelasio', '400 12pt "Fira Sans"', '600 12pt "Fira Sans"'].every(font => document.fonts.check(font))
+  )).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  for (const selector of ['html', 'body']) {
+    await expect(page.locator(selector)).toHaveCSS('background-image', 'none');
+    await expect(page.locator(selector)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  }
+  await expect(page.locator('article a[href="/good-roots"]:visible')).toHaveCount(0);
+});
+
+test('print button still prints when font loading fails', async ({ page }) => {
+  await page.addInitScript(() => {
+    document.fonts.load = () => Promise.reject(new Error('Font unavailable'));
+    window.print = () => { document.body.dataset.printed = 'true'; };
+  });
+  await page.goto(guide.path);
+  await page.getByRole('button', { name: 'Print my plan' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-printed', 'true');
 });

@@ -94,7 +94,25 @@ export function GardenGuide({ index = false }: { index?: boolean }) {
   return <Planner />;
 }
 
+function loadPrintFonts() {
+  return Promise.allSettled([
+    document.fonts.load('700 15pt Gelasio'),
+    document.fonts.load('400 12pt "Fira Sans"'),
+    document.fonts.load('600 12pt "Fira Sans"'),
+  ]);
+}
+
 function Planner() {
+  // Start early for browser-menu printing as well as the plan button.
+  useEffect(() => {
+    void loadPrintFonts();
+  }, []);
+
+  async function printPlan() {
+    await loadPrintFonts();
+    window.print();
+  }
+
   const [plan, set] = useState(() => {
     try {
       return { ...initial, ...JSON.parse(localStorage.getItem(key) || '{}') } as typeof initial;
@@ -367,13 +385,10 @@ function Planner() {
           </div>
         ))}
         <p>A garden to grow into. Add a layer each season.</p>
+        <a href="/good-roots">Ready for more layers? Plan them in Good Roots.</a>
         <div aria-live="polite">
           {limit && <p>4 is plenty for your first season.</p>}
-          {selected.map((c) => (
-            <p key={c.id}>
-              <b>{c.name}</b> · {timing(c)}
-            </p>
-          ))}
+          {!county && <p>Choose a county above for planting dates.</p>}
         </div>
       </section>
       <section>
@@ -526,7 +541,7 @@ function Planner() {
           ))}
         </div>
         <div className="actions">
-          <button onClick={() => window.print()}>Print my plan</button>
+          <button onClick={printPlan}>Print my plan</button>
           {download()}
           <button
             onClick={() => {
