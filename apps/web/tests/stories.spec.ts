@@ -77,7 +77,7 @@ test('impact separates foundation totals from published story counts', async ({ 
   await expect(totals).toContainText('US and Canada');
   await expect(page.getByRole('heading', { name: 'Additional program updates' })).toBeVisible();
   await expect(totals).not.toContainText('123');
-  await expect(totals).not.toContainText('States named in stories');
-  await expect(published).toContainText('States named in stories');
+  await expect(totals).not.toContainText('named in stories');
+  await expect(published.locator('dt')).toHaveText(['15', '9']);
   await expect(published).not.toContainText('Packets mailed');
 });
