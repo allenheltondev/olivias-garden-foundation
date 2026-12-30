@@ -202,7 +202,10 @@ export const seoRoutes = [
     seoImage: defaultImage,
     prerender: true,
     sitemap: { changefreq: 'monthly', priority: 0.7 },
-    bodyFallback: `<h1>Kitchen garden guides</h1><a href="${garden.path}">${garden.title}</a><p>${garden.description}</p>`,
+    bodyFallback: `<h1>Kitchen garden guides</h1><p>Short, practical help for growing food at home. Free, with no sign-up.</p>
+      <h2><a href="${garden.path}">${garden.title}</a></h2><p>${garden.description}</p>
+      <a href="${garden.path}.pdf" download>Print the worksheet (PDF)</a>
+${renderGuideListHtml(okraGuides)}`,
   },
   {
     path: garden.path,
