@@ -21,7 +21,8 @@ type Tile = {
 };
 
 const latestPublication = stories.map(s => s.publishedDate).sort().at(-1);
-const locations = new Set(stories.map(s => s.location).filter(Boolean));
+// Locations may include a town ("Carlinville, Illinois"); count only the state or province.
+const locations = new Set(stories.map(s => s.location?.split(', ').at(-1)).filter(Boolean));
 
 export function ImpactStats() {
   const [metrics, setMetrics] = useState<ImpactMetric[]>([]);
@@ -47,7 +48,7 @@ export function ImpactStats() {
 
   const storyTiles: Tile[] = [
     { key: 'stories', label: 'Grower stories', value: String(stories.length), caption: latestPublication },
-    { key: 'states', label: 'States named in stories', value: String(locations.size), caption: latestPublication },
+    { key: 'states', label: 'States and provinces named in stories', value: String(locations.size), caption: latestPublication },
   ];
   const manualTiles: Tile[] = metrics.map((metric) => ({
     key: metric.id,
