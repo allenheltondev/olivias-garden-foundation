@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listStoreOrders, setOrderFulfillment, type StoreOrder } from '../api';
 import { PendingContext } from '../services/pending';
@@ -128,6 +128,71 @@ describe('StoreOrdersPage', () => {
     // The order just shipped stays open so it can be undone.
     expect(screen.getByText('Saved. This order is now shipped.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back to unfulfilled' })).toBeTruthy();
+  });
+
+  it('ignores a refresh that answers after a newer change', async () => {
+    const [a, b, c] = ['aaaa-order', 'bbbb-order', 'cccc-order'].map((id) => order(id));
+    const oldest = order('oldest-order', { createdAt: '2020-01-01T00:00:00Z' });
+    type Page = { items: StoreOrder[]; total: number };
+    const refreshes: Array<(page: Page) => void> = [];
+    let loaded = false;
+    vi.mocked(listStoreOrders).mockImplementation((_token, filter) => {
+      if (!filter?.fulfillmentStatus) return Promise.resolve({ items: [], total: 0 });
+      if (!loaded) {
+        loaded = true;
+        return Promise.resolve({ items: [a, b, c], total: 501 });
+      }
+      return new Promise<Page>((resolve) => { refreshes.push(resolve); });
+    });
+    vi.mocked(setOrderFulfillment).mockImplementation(async (_token, id, fulfillmentStatus) =>
+      ({ ...[a, b, c].find((item) => item.id === id)!, fulfillmentStatus }));
+
+    open();
+    await screen.findByText('501 orders are waiting to be fulfilled.');
+    fireEvent.click(disclosure('aaaa-order'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark shipped' }));
+    await screen.findByText('Saved. This order is now shipped.');
+    fireEvent.click(disclosure('bbbb-order'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark shipped' }));
+    await screen.findByText('Saved. This order is now shipped.');
+    await waitFor(() => expect(refreshes).toHaveLength(2));
+
+    // The second refresh answers first; then the first, asked before B was shipped.
+    await act(async () => { refreshes[1]({ items: [c, oldest], total: 499 }); });
+    await act(async () => { refreshes[0]({ items: [b, c, oldest], total: 500 }); });
+
+    expect(screen.getByText('499 orders are waiting to be fulfilled.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to unfulfilled' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mark shipped' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '#aaaa-ord' })).toBeNull();
+    expect(disclosure('oldest-order')).toBeTruthy();
+  });
+
+  it('warns when the refresh fails, and reads the list again without saving twice', async () => {
+    const first = order('aaaa-order');
+    const oldest = order('oldest-order', { createdAt: '2020-01-01T00:00:00Z' });
+    let calls = 0;
+    vi.mocked(listStoreOrders).mockImplementation(async (_token, filter) => {
+      if (!filter?.fulfillmentStatus) return { items: [], total: 0 };
+      calls += 1;
+      if (calls === 1) return { items: [first], total: 501 };
+      if (calls === 2) throw new Error('down');
+      return { items: [oldest], total: 500 };
+    });
+    vi.mocked(setOrderFulfillment).mockResolvedValue({ ...first, fulfillmentStatus: 'shipped' });
+
+    open();
+    await screen.findByText('501 orders are waiting to be fulfilled.');
+    fireEvent.click(disclosure('aaaa-order'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark shipped' }));
+    expect(await screen.findByText(/Your change was saved, but the list of waiting orders could not be refreshed/)).toBeTruthy();
+    expect(screen.getByText('501 orders are waiting to be fulfilled.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh the list' }));
+    expect(await screen.findByText('500 orders are waiting to be fulfilled.')).toBeTruthy();
+    expect(disclosure('oldest-order')).toBeTruthy();
+    expect(screen.queryByText(/could not be refreshed/)).toBeNull();
+    expect(setOrderFulfillment).toHaveBeenCalledTimes(1);
   });
 
   it('shows a refused change inline and leaves the order as it was', async () => {

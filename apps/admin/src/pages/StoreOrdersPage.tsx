@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Button, EmptyState, FormFeedback, PageHeading } from '@olivias/ui';
 import { listStoreOrders, setOrderFulfillment, type StoreOrder } from '../api';
 import type { AdminSession } from '../auth/session';
@@ -164,9 +164,19 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
   const [showAll, setShowAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
+  // Every save and every reload starts a new generation. An answer from an
+  // older one is dropped: it may predate a change saved since it was asked for.
+  const generation = useRef(0);
+  const reloading = useRef(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
   useEffect(() => {
     let active = true;
+    const mine = ++generation.current;
+    const current = () => active && mine === generation.current;
+    reloading.current = true;
     setError(null);
+    setRefreshFailed(false);
     // Orders to fulfill are asked for on their own, so one older than the
     // newest 500 orders is still listed.
     Promise.all([
@@ -174,13 +184,16 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
       listStoreOrders(session.accessToken),
     ])
       .then(([toFulfill, recent]) => {
-        if (!active) return;
+        if (!current()) return;
+        reloading.current = false;
         const byId = new Map([...recent.items, ...toFulfill.items].map((order) => [order.id, order]));
         setOrders([...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
         setTotals({ waiting: toFulfill.total, waitingLoaded: toFulfill.items.length, all: recent.total });
       })
       .catch((err: Error) => {
-        if (active) setError(err.message || 'Unable to load orders.');
+        if (!current()) return;
+        reloading.current = false;
+        setError(err.message || 'Unable to load orders.');
       });
     return () => {
       active = false;
@@ -194,24 +207,37 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
   const waiting = truncated ? totals.waiting : loadedWaiting;
   // The open order stays listed after it is marked, so the result can be read or undone.
   const visible = (orders ?? []).filter((order) => showAll || needsFulfilling(order) || order.id === openId);
-  const update = (next: StoreOrder) => {
-    const keep = (current: StoreOrder[] | null) => current?.map((order) => (order.id === next.id ? next : order)) ?? null;
-    setOrders(keep);
-    if (!truncated) return;
-    // Some waiting orders were not loaded. Ask again, so the count is right and
-    // the next one comes into reach. The order just changed keeps its place.
+
+  // Reads the waiting orders again, without writing anything. `keepId` is an
+  // order just changed here, whose saved row is not replaced.
+  const refreshWaiting = (mine: number, keepId?: string) => {
+    setRefreshFailed(false);
     void listStoreOrders(session.accessToken, { status: 'paid', fulfillmentStatus: 'unfulfilled' })
       .then((toFulfill) => {
+        if (mine !== generation.current) return;
         setOrders((current) => {
           const byId = new Map((current ?? []).map((order) => [order.id, order]));
-          for (const order of toFulfill.items) if (order.id !== next.id) byId.set(order.id, order);
+          for (const order of toFulfill.items) if (order.id !== keepId) byId.set(order.id, order);
           return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         });
         setTotals((current) => ({ ...current, waiting: toFulfill.total, waitingLoaded: toFulfill.items.length }));
       })
       .catch(() => {
-        // The change itself was saved. Keep the last known count; Try again reloads.
+        if (mine === generation.current) setRefreshFailed(true);
       });
+  };
+
+  const update = (next: StoreOrder) => {
+    setOrders((current) => current?.map((order) => (order.id === next.id ? next : order)) ?? null);
+    const mine = ++generation.current;
+    if (reloading.current) {
+      // A full reload was under way and may predate this change: start it again.
+      setAttempt((value) => value + 1);
+      return;
+    }
+    // Some waiting orders were not loaded. Ask again, so the count is right and
+    // the next one comes into reach.
+    if (truncated) refreshWaiting(mine, next.id);
   };
 
   return (
@@ -224,6 +250,12 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
         <FormFeedback tone="error">
           {error}{' '}
           <Button size="sm" variant="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</Button>
+        </FormFeedback>
+      ) : null}
+      {refreshFailed ? (
+        <FormFeedback tone="error">
+          Your change was saved, but the list of waiting orders could not be refreshed, so the count may be out of date and some waiting orders may be missing.{' '}
+          <Button size="sm" variant="secondary" onClick={() => refreshWaiting(++generation.current)}>Refresh the list</Button>
         </FormFeedback>
       ) : null}
       {orders === null && !error ? <p role="status">Loading orders…</p> : null}
