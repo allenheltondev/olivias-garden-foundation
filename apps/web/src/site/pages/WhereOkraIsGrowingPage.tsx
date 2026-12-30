@@ -74,7 +74,7 @@ export function WhereOkraIsGrowingPage({ onNavigate }: { onNavigate?: Navigate }
     ['Gardens on the map', headline.gardens],
     ['Countries', headline.countries],
     ['Regions', headline.regions],
-    ['Seed packets mailed', headline.seedPacketsMailed],
+    ['Seed packets distributed', headline.seedPacketsDistributed],
     ['Photos shared', headline.photosShared],
   ];
 

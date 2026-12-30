@@ -1,0 +1,24 @@
+$kind: http-request
+name: Set Store Order Fulfillment - Invalid Status
+description: |-
+  An unknown fulfillment status is rejected before any lookup.
+method: PUT
+url: '{{baseUrl}}/store/admin/orders/00000000-0000-4000-8000-000000000000/fulfillment'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  mode: raw
+  raw: '{"fulfillmentStatus":"lost"}'
+order: 3102
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error explains the refusal", function () {
+          pm.expect(pm.response.json().error).to.contain("fulfillmentStatus must be one of");
+      });

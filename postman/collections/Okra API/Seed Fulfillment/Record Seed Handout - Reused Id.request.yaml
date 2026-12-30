@@ -1,0 +1,27 @@
+$kind: http-request
+name: Record Seed Handout - Reused Id
+description: An id already used for a different hand-out is refused.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts'
+order: 12810
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-reused
+body:
+  mode: raw
+  raw: '{ "id": "{{seedHandoutId}}", "handed_out_on": "2000-01-02", "packets": 4, "description": "Postman contract test" }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 409", function () {
+          pm.response.to.have.status(409);
+      });
+
+      pm.test("Error code is HANDOUT_ID_REUSED", function () {
+          pm.expect(pm.response.json().error.code).to.eql("HANDOUT_ID_REUSED");
+      });

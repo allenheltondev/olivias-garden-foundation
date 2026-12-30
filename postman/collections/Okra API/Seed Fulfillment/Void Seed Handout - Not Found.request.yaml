@@ -1,0 +1,27 @@
+$kind: http-request
+name: Void Seed Handout - Not Found
+description: An unknown hand-out cannot be voided.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts/00000000-0000-4000-8000-00000000dead/void'
+order: 12860
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-void-missing
+body:
+  mode: raw
+  raw: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 404", function () {
+          pm.response.to.have.status(404);
+      });
+
+      pm.test("Error code is NOT_FOUND", function () {
+          pm.expect(pm.response.json().error.code).to.eql("NOT_FOUND");
+      });

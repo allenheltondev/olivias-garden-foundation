@@ -1,0 +1,29 @@
+$kind: http-request
+name: Void Seed Handout - Replay
+description: Voiding again changes nothing.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts/{{seedHandoutId}}/void'
+order: 12855
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-void-replay
+body:
+  mode: raw
+  raw: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The hand-out is voided and kept", function () {
+          const handout = pm.response.json().handout;
+          pm.expect(handout.packets).to.eql(3);
+          pm.expect(handout.voidedAt).to.eql(pm.collectionVariables.get("seedHandoutVoidedAt"));
+      });

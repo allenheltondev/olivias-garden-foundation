@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Button, Card, EmptyState, FormFeedback, Input, PageHeading } from '@olivias/ui';
 import {
   getNewsletterOverview,
@@ -11,6 +10,7 @@ import {
   type NewsletterSubscriberSummary,
 } from '../api';
 import type { AdminSession } from '../auth/session';
+import './community-store.css';
 
 export interface NewsletterPageProps {
   session: AdminSession;
@@ -31,11 +31,6 @@ function formatCount(value: number | null | undefined): string {
 
 function formatRate(value: number | null | undefined): string {
   return typeof value === 'number' ? `${value.toFixed(1)}%` : '—';
-}
-
-function formatSignedCount(value: number): string {
-  if (value > 0) return `+${value.toLocaleString()}`;
-  return value.toLocaleString();
 }
 
 function formatDate(value: string | null): string {
@@ -95,125 +90,46 @@ function OverviewSection({ session }: { session: AdminSession }) {
 
   // A section the API could not load is "unavailable", never "empty".
   const isUnavailable = (section: NewsletterOverviewSection) => Boolean(overview?.unavailable.includes(section));
-  const tileValue = (value: string, section: NewsletterOverviewSection) =>
-    isLoading ? 'Loading…' : !overview || isUnavailable(section) ? 'Unavailable' : value;
   const retry = () => setAttempt((value) => value + 1);
-  const unavailableState = (title: string) => (
-    <EmptyState compact icon="journal" title={title} actions={(
-      <Button variant="secondary" size="sm" onClick={retry}>Try again</Button>
-    )}><p>The newsletter service didn&apos;t answer in time. This isn&apos;t the same as having no data.</p></EmptyState>
-  );
-  const growth = overview?.growth ?? null;
-  const engagement = overview?.engagement ?? null;
-  const health = overview?.health ?? null;
+  const retryButton = <Button variant="secondary" size="sm" onClick={retry}>Try again</Button>;
+
+  if (error) {
+    return <FormFeedback tone="error">{error} {retryButton}</FormFeedback>;
+  }
+  if (isLoading || !overview) {
+    return <p role="status">Loading newsletter stats…</p>;
+  }
+
+  const engagement = overview.engagement;
+  const engagementUnavailable = isUnavailable('engagement');
+  const countUnavailable = isUnavailable('totalSubscribers') || overview.totalSubscribers === null;
+  const summary = [
+    countUnavailable
+      ? 'Subscriber count unavailable'
+      : `${formatCount(overview.totalSubscribers)} ${overview.totalSubscribers === 1 ? 'subscriber' : 'subscribers'}`,
+    engagementUnavailable && 'open and click rates unavailable',
+    typeof engagement?.avgOpenRate === 'number' && `${formatRate(engagement.avgOpenRate)} average open rate`,
+    typeof engagement?.avgClickRate === 'number' && `${formatRate(engagement.avgClickRate)} average click rate`,
+  ].filter(Boolean).join(' · ');
   const recentIssues = engagement ? [...engagement.issues].reverse() : [];
-  const growthRows = growth?.points.map((point) => ({ label: `#${point.issueNumber}`, subscribers: point.subscribers })) ?? [];
 
   return (
     <>
-      {error ? (
-        <FormFeedback tone="error">
-          {error}{' '}
-          <Button variant="secondary" size="sm" onClick={retry}>Try again</Button>
-        </FormFeedback>
-      ) : null}
-      {overview && overview.unavailable.length > 0 ? (
-        <FormFeedback tone="info">
-          Some newsletter stats couldn&apos;t be loaded right now. Anything marked unavailable may not be zero.
-        </FormFeedback>
-      ) : null}
+      <p className="admin-newsletter__summary">
+        {summary} {countUnavailable ? retryButton : null}
+      </p>
 
-      <div className="admin-finance__totals" aria-busy={isLoading}>
-        <Card className="admin-finance__tile">
-          <p className="admin-finance__tile-label">Subscribers</p>
-          <p className="admin-finance__tile-value">{tileValue(formatCount(overview?.totalSubscribers), 'totalSubscribers')}</p>
-        </Card>
-        <Card className="admin-finance__tile">
-          <p className="admin-finance__tile-label">
-            Growth{growth && growth.points.length > 1 ? ` over ${growth.points.length} issues` : ''}
-          </p>
-          <p className="admin-finance__tile-value">
-            {tileValue(growth && growth.points.length > 1 ? formatSignedCount(growth.netChange) : '—', 'growth')}
-          </p>
-        </Card>
-        <Card className="admin-finance__tile">
-          <p className="admin-finance__tile-label">Average open rate</p>
-          <p className="admin-finance__tile-value">{tileValue(formatRate(engagement?.avgOpenRate), 'engagement')}</p>
-        </Card>
-        <Card className="admin-finance__tile">
-          <p className="admin-finance__tile-label">Average click rate</p>
-          <p className="admin-finance__tile-value">{tileValue(formatRate(engagement?.avgClickRate), 'engagement')}</p>
-        </Card>
-      </div>
-
-      {!isLoading && overview ? (
-        <div className="admin-newsletter__grid">
-          <Card className="admin-finance__chart-card">
-            <h2 className="admin-pif__table-title">List size by issue</h2>
-            {isUnavailable('growth') ? (
-              unavailableState('List size is unavailable')
-            ) : growthRows.length < 2 ? (
-              <EmptyState compact icon="journal" title="Not enough issues yet">
-                <p>List size is recorded each time an issue is sent. The chart appears after the second issue.</p>
-              </EmptyState>
-            ) : (
-              <ResponsiveContainer width="100%" height={240}>
-                <LineChart data={growthRows} margin={{ top: 12, right: 16, bottom: 4, left: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.1)" />
-                  <XAxis dataKey="label" />
-                  <YAxis allowDecimals={false} width={48} />
-                  <Tooltip formatter={(value: number) => [value.toLocaleString(), 'Subscribers']} />
-                  <Line type="monotone" dataKey="subscribers" stroke="#2a9d8f" strokeWidth={2} dot={{ r: 3 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            )}
-          </Card>
-
-          <Card className="admin-finance__chart-card">
-            <h2 className="admin-pif__table-title">Audience engagement</h2>
-            {isUnavailable('health') ? (
-              unavailableState('Engagement is unavailable')
-            ) : !health ? (
-              <EmptyState compact icon="journal" title="No engagement yet">
-                <p>Once an issue goes out, readers are grouped by how recently they opened or clicked.</p>
-              </EmptyState>
-            ) : health.bootstrap ? (
-              <EmptyState compact icon="journal" title="Still collecting">
-                <p>No opens or clicks have been recorded yet.</p>
-              </EmptyState>
-            ) : (
-              <ul className="admin-newsletter__cohorts">
-                {([
-                  ['Highly engaged', health.highlyEngaged, 'admin-newsletter__bar--high'],
-                  ['Occasional', health.occasional, 'admin-newsletter__bar--mid'],
-                  ['Dormant', health.dormant, 'admin-newsletter__bar--low'],
-                ] as const).map(([label, cohort, barClass]) => (
-                  <li key={label}>
-                    <div className="admin-newsletter__cohort-label">
-                      <span>{label}</span>
-                      <span>{cohort.count.toLocaleString()} ({cohort.percentage.toFixed(0)}%)</span>
-                    </div>
-                    <div className="admin-newsletter__bar-track" aria-hidden="true">
-                      <div className={`admin-newsletter__bar ${barClass}`} style={{ width: `${Math.min(100, Math.max(0, cohort.percentage))}%` }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      ) : null}
-
-      {!isLoading && overview && isUnavailable('engagement') ? (
-        <Card className="admin-finance__chart-card">
-          <h2 className="admin-pif__table-title">Recent issues</h2>
-          {unavailableState('Issue stats are unavailable')}
-        </Card>
-      ) : null}
-
-      {!isLoading && overview && !isUnavailable('engagement') && recentIssues.length > 0 ? (
-        <Card className="admin-finance__chart-card">
-          <h2 className="admin-pif__table-title" id="admin-newsletter-issues">Recent issues</h2>
+      <Card className="admin-finance__chart-card">
+        <h2 className="admin-pif__table-title" id="admin-newsletter-issues">Recent issues</h2>
+        {engagementUnavailable ? (
+          <EmptyState compact icon="journal" title="Issue stats are unavailable" actions={retryButton}>
+            <p>The newsletter service didn&apos;t answer in time. This isn&apos;t the same as having no data.</p>
+          </EmptyState>
+        ) : recentIssues.length === 0 ? (
+          <EmptyState compact icon="journal" title="No issues sent yet">
+            <p>Each issue&apos;s results show up here after it goes out.</p>
+          </EmptyState>
+        ) : (
           <div className="admin-table-scroll" role="region" aria-labelledby="admin-newsletter-issues" tabIndex={0}>
             <table className="admin-pif__table">
               <thead>
@@ -238,8 +154,8 @@ function OverviewSection({ session }: { session: AdminSession }) {
               </tbody>
             </table>
           </div>
-        </Card>
-      ) : null}
+        )}
+      </Card>
     </>
   );
 }

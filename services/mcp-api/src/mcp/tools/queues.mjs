@@ -17,6 +17,7 @@ import { wantsMapPin } from '../seed-pins.mjs';
 import { reviewSeedRequests } from '../seed-review.mjs';
 import { ACTIVE_BULK_MAIL_STATUSES } from './bulk-mail.mjs';
 import { pendingAcknowledgments } from './in-kind.mjs';
+import { pendingDonationAcknowledgments } from './offline-donations.mjs';
 
 const mapLocation = z.object({
   lat: z.number().min(-90).max(90),
@@ -175,7 +176,7 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin, scopes 
       title: "What's pending",
       description:
         'What needs the operator: pending donor bees, open seed requests, bulk mail batches in progress, okra photos awaiting review, API access requests awaiting a decision, ' +
-        'and, for a key with expenses access, in-kind donors of $250 or more still owed a written acknowledgment (mark with acknowledge_in_kind_contribution). ' +
+        'and, for a key with expenses access, in-kind and cash or check donors of $250 or more still owed a written acknowledgment (mark with acknowledge_in_kind_contribution or acknowledge_offline_donation). ' +
         'Counts plus the oldest few of each (the ones waiting longest). A service that cannot answer is reported, not fatal.',
       inputSchema: z.object({ preview: z.number().int().min(0).max(20).default(5).describe('Items of each kind to include.') }),
       annotations: READ
@@ -221,6 +222,9 @@ export function registerQueueTools(r, { backends, logger, locateSeedPin, scopes 
         // Donor names and emails are finance data: only for keys that may read the ledger.
         in_kind_acknowledgments: backends.has('admin') && seesFinance
           ? pendingAcknowledgments(backends, { preview })
+          : null,
+        offline_donation_acknowledgments: backends.has('admin') && seesFinance
+          ? pendingDonationAcknowledgments(backends, { preview })
           : null
       };
       const entries = Object.entries(checks).filter(([, p]) => p);

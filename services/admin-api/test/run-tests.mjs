@@ -425,6 +425,7 @@ function testAggregateRevenue() {
     totalCents: 0,
     donationOneTimeCents: 0,
     donationRecurringCents: 0,
+    donationOfflineCents: 0,
     merchandiseCents: 0
   });
   assert.deepEqual(empty.buckets, []);
@@ -441,13 +442,18 @@ function testAggregateRevenue() {
     merchRows: [
       { period_start: '2026-03-01T00:00:00Z', cents: 4000 },
       { period_start: '2026-05-01T00:00:00Z', cents: 1200 }
+    ],
+    offlineRows: [
+      { period_start: '2026-03-01T00:00:00Z', cents: '700' },
+      { period_start: '2026-06-01T00:00:00Z', cents: 300 }
     ]
   });
 
   assert.deepEqual(result.totals, {
-    totalCents: 5000 + 1500 + 2500 + 4000 + 1200,
+    totalCents: 5000 + 1500 + 2500 + 4000 + 1200 + 700 + 300,
     donationOneTimeCents: 5000 + 2500,
     donationRecurringCents: 1500,
+    donationOfflineCents: 700 + 300,
     merchandiseCents: 4000 + 1200
   });
 
@@ -456,7 +462,8 @@ function testAggregateRevenue() {
   assert.deepEqual(periods, [
     '2026-03-01T00:00:00.000Z',
     '2026-04-01T00:00:00.000Z',
-    '2026-05-01T00:00:00.000Z'
+    '2026-05-01T00:00:00.000Z',
+    '2026-06-01T00:00:00.000Z'
   ]);
 
   // March bucket merges donations + merch on the same date
@@ -464,7 +471,8 @@ function testAggregateRevenue() {
   assert.equal(march.donationOneTimeCents, 5000);
   assert.equal(march.donationRecurringCents, 1500);
   assert.equal(march.merchandiseCents, 4000);
-  assert.equal(march.totalCents, 5000 + 1500 + 4000);
+  assert.equal(march.donationOfflineCents, 700);
+  assert.equal(march.totalCents, 5000 + 1500 + 4000 + 700);
 
   // May bucket has merch only, no donations
   const may = result.buckets[2];
@@ -487,6 +495,9 @@ async function testGetRevenueSummary() {
         ]
       };
     }
+    if (/offline_donations/.test(sql)) {
+      return { rows: [{ period_start: '2026-04-01T00:00:00Z', cents: '1000' }] };
+    }
     return {
       rows: [
         { period_start: '2026-04-01T00:00:00Z', cents: '2500' }
@@ -501,8 +512,8 @@ async function testGetRevenueSummary() {
     queryFn
   });
 
-  assert.equal(calls.length, 2);
-  // Both queries get the from/to/granularity parameters in slots 1, 2, 3
+  assert.equal(calls.length, 3);
+  // Every query gets the from/to/granularity parameters in slots 1, 2, 3
   for (const { sql, params } of calls) {
     assert.ok(sql.includes("date_trunc($3,") && sql.includes(", 'America/Chicago') as period_start"));
     assert.equal(params[0].toISOString(), '2026-04-01T00:00:00.000Z');
@@ -512,7 +523,8 @@ async function testGetRevenueSummary() {
   assert.equal(result.range.granularity, 'week');
   assert.equal(result.range.from, '2026-04-01T00:00:00.000Z');
   assert.equal(result.range.to, '2026-04-30T00:00:00.000Z');
-  assert.equal(result.totals.totalCents, 7500);
+  assert.equal(result.totals.totalCents, 8500);
+  assert.equal(result.totals.donationOfflineCents, 1000);
   assert.equal(result.totals.donationOneTimeCents, 5000);
   assert.equal(result.totals.merchandiseCents, 2500);
   assert.equal(result.buckets.length, 1);
@@ -1101,5 +1113,6 @@ await testStoreImageHelpers();
 console.log('admin api tests passed');
 await import('./ledger.mjs');
 await import('./in-kind.mjs');
+await import('./offline-donations.mjs');
 await import('./partners.mjs');
 await import('./partners-db.mjs');

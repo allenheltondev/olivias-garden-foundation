@@ -11,7 +11,7 @@ const sub = (over = {}) => ({
 
 test('headline numbers default to 0 and never go negative', () => {
   const m = buildWhereOkraIsGrowing({ ...base, stats: { total_pins: 'x', country_count: -2, seed_packets_sent: 7 }, submissions: [] });
-  assert.deepEqual([m.headline.gardens, m.headline.countries, m.headline.seedPacketsMailed], [0, 0, 7]);
+  assert.deepEqual([m.headline.gardens, m.headline.countries, m.headline.seedPacketsDistributed], [0, 0, 7]);
 });
 
 test('by_region merges, filters, and sorts; non-empty array is exclusive', () => {

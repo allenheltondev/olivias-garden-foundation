@@ -1,0 +1,21 @@
+$kind: http-request
+name: Record Seed Handout - Unauthenticated
+description: Only admins can record a hand-out.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts'
+order: 12835
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-unauth
+body:
+  mode: raw
+  raw: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("POST /seed-handouts rejects unauthenticated requests", function () {
+          pm.expect(pm.response.code).to.be.oneOf([401, 403]);
+      });

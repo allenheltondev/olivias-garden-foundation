@@ -15,7 +15,8 @@ import {
   createCheckoutSession,
   getOrderByStripeSession,
   listAdminOrders,
-  listMyOrders
+  listMyOrders,
+  setOrderFulfillment
 } from '../services/orders.mjs';
 
 const logger = new Logger({ serviceName: 'store-api', logLevel: 'DEBUG' });
@@ -44,6 +45,11 @@ function matchProductBySlug(path) {
 
 function matchOrderBySession(path) {
   const match = path.match(/^\/orders\/by-session\/([^/]+)$/);
+  return match?.[1] ?? null;
+}
+
+function matchOrderFulfillment(path) {
+  const match = path.match(/^\/admin\/orders\/([^/]+)\/fulfillment$/);
   return match?.[1] ?? null;
 }
 
@@ -103,6 +109,19 @@ export async function handler(event) {
       logRouteHit('GET /admin/orders', normalizedEvent, correlationId);
       const result = await listAdminOrders(normalizedEvent);
       return jsonResponse(200, result, correlationId);
+    }
+
+    const fulfillmentOrderId = method === 'PUT' ? matchOrderFulfillment(path) : null;
+    if (fulfillmentOrderId) {
+      logRouteHit('PUT /admin/orders/:id/fulfillment', normalizedEvent, correlationId);
+      const payload = parseJsonBody(normalizedEvent);
+      const order = await setOrderFulfillment(normalizedEvent, fulfillmentOrderId, payload);
+      logger.info('Order fulfillment status set', {
+        correlationId,
+        orderId: order.id,
+        fulfillmentStatus: order.fulfillmentStatus
+      });
+      return jsonResponse(200, order, correlationId);
     }
 
     logger.warn('Route not matched', { correlationId, method, path });

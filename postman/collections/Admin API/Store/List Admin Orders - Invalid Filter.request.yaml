@@ -1,0 +1,18 @@
+$kind: http-request
+name: List Admin Orders - Invalid Filter
+description: |-
+  An unknown fulfillment status filter is rejected.
+method: GET
+url: '{{baseUrl}}/store/admin/orders?fulfillmentStatus=lost'
+order: 3099
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error explains the refusal", function () {
+          pm.expect(pm.response.json().error).to.contain("fulfillmentStatus must be one of");
+      });

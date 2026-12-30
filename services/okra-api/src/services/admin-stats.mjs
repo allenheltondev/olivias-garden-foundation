@@ -1,4 +1,5 @@
 import { listSeedRequests } from './seed-request-admin.mjs';
+import { getSeedPacketCounts } from './seed-handouts.mjs';
 import { readiness } from './seed-mailing.mjs';
 import {
   CognitoIdentityProviderClient,
@@ -67,7 +68,7 @@ export async function countPendingOkraSubmissions() {
 }
 
 export async function getAdminStats() {
-  const [userCount, open, pendingOkraCount] = await Promise.all([
+  const [userCount, open, pendingOkraCount, packets] = await Promise.all([
     getUserCount(),
     // Return null (not 0) on failure so the UI can show an unknown/errored
     // state. Reporting 0 here is indistinguishable from a real empty queue
@@ -87,11 +88,22 @@ export async function getAdminStats() {
         error: error instanceof Error ? error.message : String(error)
       }));
       return null;
+    }),
+    getSeedPacketCounts().catch((error) => {
+      console.warn(JSON.stringify({
+        level: 'warn',
+        message: 'Failed to read seed packet counts',
+        error: error instanceof Error ? error.message : String(error)
+      }));
+      return null;
     })
   ]);
 
   return {
     userCount, openSeedRequestCount: open?.length ?? null, pendingOkraCount,
+    // All time: done requests plus hand-outs, and the hand-out part on its own.
+    seedPacketsDistributed: packets?.distributed ?? null,
+    seedPacketsHandedOut: packets?.handedOut ?? null,
     seedMailTiers: open ? readiness(open).tiers : null,
   };
 }

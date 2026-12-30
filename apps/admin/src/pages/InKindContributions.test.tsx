@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError, acknowledgeContribution, listContributions, saveContribution, voidContribution, type InKindContribution } from '../api';
+import { PendingContext, type PendingWork } from '../services/pending';
 import { accountingRange } from './accounting-range';
 import { InKindContributions } from './InKindContributions';
 
@@ -10,6 +11,7 @@ vi.mock('../api', async (original) => ({
   acknowledgeContribution: vi.fn(), listContributions: vi.fn(), saveContribution: vi.fn(), voidContribution: vi.fn(),
 }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); });
+const pendingWork = { entries: {}, loading: false } as Omit<PendingWork, 'refresh'>;
 const props = { token: 'admin', from: '2026-01-01', to: '2026-12-01' };
 const base: InKindContribution = {
   id: 'a', receivedDate: '2026-03-01', donorName: 'Rio Farm Supply', donorEmail: 'rio@example.org', category: 'goods',
@@ -32,8 +34,7 @@ it('totals active contributions and counts $250+ donors still owed an acknowledg
     { ...base, id: 'd', donorName: 'Voided Donor', voidedAt: '2026-03-03T00:00:00Z', voidedBy: 'admin' },
   ] });
   render(<InKindContributions {...props} />);
-  expect(await screen.findByText('$620.00')).toBeTruthy();
-  expect(screen.getByText('Owed an acknowledgment ($250+)').nextElementSibling?.textContent).toBe('1');
+  expect((await screen.findByText(/Total value/)).textContent).toBe('Total value: $620.00 · Owed an acknowledgment ($250+): 1');
   expect(screen.getByText('Acknowledged 2026-03-02')).toBeTruthy();
   expect(screen.getByText(/Excluded from totals/)).toBeTruthy();
   expect(listContributions).toHaveBeenCalledWith('admin', props.from, props.to);
@@ -88,11 +89,14 @@ it('marks a donor acknowledged on the chosen date and voids after confirmation',
   vi.mocked(listContributions).mockResolvedValue({ contributions: [base] });
   vi.mocked(acknowledgeContribution).mockResolvedValue({ id: 'a', acknowledgedOn: '2026-03-04' });
   vi.mocked(voidContribution).mockResolvedValue({ id: 'a', voided: true });
-  render(<InKindContributions {...props} />);
+  const refresh = vi.fn();
+  render(<PendingContext value={{ ...pendingWork, refresh }}><InKindContributions {...props} /></PendingContext>);
   fireEvent.change(await screen.findByLabelText('Acknowledgment date for Rio Farm Supply'), { target: { value: '2026-03-04' } });
   fireEvent.click(screen.getByText('Mark acknowledged'));
   await screen.findByText('Marked Rio Farm Supply acknowledged.');
   expect(acknowledgeContribution).toHaveBeenCalledWith('admin', 'a', '2026-03-04');
+  expect(refresh).toHaveBeenCalledWith(['in-kind']);
+  refresh.mockClear();
 
   vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   fireEvent.click(await screen.findByText('Void contribution'));
@@ -100,6 +104,7 @@ it('marks a donor acknowledged on the chosen date and voids after confirmation',
   fireEvent.click(screen.getByText('Void contribution'));
   await waitFor(() => expect(voidContribution).toHaveBeenCalledWith('admin', 'a'));
   await screen.findByText(/Contribution voided/);
+  expect(refresh).toHaveBeenCalledWith(['in-kind']);
 });
 
 it('shows a service conflict and offers a retry when loading fails', async () => {

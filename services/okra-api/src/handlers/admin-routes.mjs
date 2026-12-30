@@ -16,6 +16,7 @@ import { getSponsorshipReport } from '../services/sponsorship-report.mjs';
 import { registerSeedRequestAdminRoutes } from './seed-request-admin-routes.mjs';
 import { registerBulkMailAdminRoutes } from './bulk-mail-admin-routes.mjs';
 import { registerSeedFulfillmentAdminRoutes } from './seed-fulfillment-admin-routes.mjs';
+import { registerSeedHandoutAdminRoutes } from './seed-handout-admin-routes.mjs';
 
 const s3 = new S3Client({});
 const eventBridge = new EventBridgeClient({});
@@ -129,6 +130,7 @@ export function registerAdminRoutes(app) {
   registerBulkMailAdminRoutes(app);
   registerSeedRequestAdminRoutes(app, { validateLimit, validatePage });
   registerSeedFulfillmentAdminRoutes(app);
+  registerSeedHandoutAdminRoutes(app);
 
   // ─── GET /submissions ───────────────────────────────────────────
   // Canonical REST listing. Omit `status` to return every submission. Pass

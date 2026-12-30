@@ -1,0 +1,20 @@
+$kind: http-request
+name: Reject future offline acknowledgment
+method: PUT
+url: '{{baseUrl}}/admin/finance/offline-donations'
+order: 3512
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30","action":"acknowledge","acknowledgedOn":"2999-01-01"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Reject future offline acknowledgment", function () {
+          pm.response.to.have.status(400);
+          pm.expect(pm.response.json().error).to.include("future");
+      });

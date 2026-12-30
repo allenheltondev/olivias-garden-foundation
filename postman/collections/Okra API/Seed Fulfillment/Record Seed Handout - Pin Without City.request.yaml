@@ -1,0 +1,27 @@
+$kind: http-request
+name: Record Seed Handout - Pin Without City
+description: A map location needs a city and country.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts'
+order: 12830
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-pin
+body:
+  mode: raw
+  raw: '{ "id": "{{seedHandoutId}}", "handed_out_on": "2000-01-02", "packets": 3, "description": "Postman contract test", "map_location": { "lat": 33.2, "lng": -96.6 } }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Error code is INVALID_HANDOUT", function () {
+          pm.expect(pm.response.json().error.code).to.eql("INVALID_HANDOUT");
+      });

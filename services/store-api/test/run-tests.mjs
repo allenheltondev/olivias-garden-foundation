@@ -9,8 +9,11 @@ import {
   createCheckoutSession,
   getAllowedRedirectOrigins,
   handleStripeEventBridgeEvent,
-  recordPaidOrder
+  recordPaidOrder,
+  setOrderFulfillment,
+  listAdminOrders
 } from '../src/services/orders.mjs';
+import { handler } from '../src/handlers/api.mjs';
 import { mapProduct } from '../src/services/products.mjs';
 import { StripeClient } from '../src/services/stripe.mjs';
 
@@ -676,6 +679,162 @@ async function testRecordPaidOrderHandlesMissingVariationMetadata() {
   const itemParams = fake.calls.inserts.items[0];
   assert.equal(itemParams[9], null);
 }
+
+const FULFILL_ORDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+function makeFulfillmentDb(order) {
+  const state = { order: order ? { ...order } : null, updates: 0 };
+  const client = {
+    async query(sql, params) {
+      if (sql.includes('update store_orders')) {
+        state.updates += 1;
+        state.order.fulfillment_status = params[1];
+        return { rows: [{ ...state.order }] };
+      }
+      return { rows: state.order && params[0] === state.order.id ? [{ ...state.order }] : [] };
+    }
+  };
+  const db = {
+    async query() {
+      return { rows: [] };
+    },
+    async withTransaction(fn) {
+      return fn(client);
+    }
+  };
+  return { db, state };
+}
+
+const paidOrderRow = {
+  id: FULFILL_ORDER_ID,
+  email: 'alice@example.com',
+  status: 'paid',
+  fulfillment_status: 'unfulfilled'
+};
+
+function setFulfillment(db, fulfillmentStatus, { id = FULFILL_ORDER_ID, verifyJwt = verifyJwtAsAdmin } = {}) {
+  return setOrderFulfillment(
+    { headers: { Authorization: 'Bearer signed.jwt' } },
+    id,
+    { fulfillmentStatus },
+    { db, authOptions: { verifyJwt } }
+  );
+}
+
+async function testSetOrderFulfillmentUpdatesAndIsIdempotent() {
+  const { db, state } = makeFulfillmentDb(paidOrderRow);
+  const first = await setFulfillment(db, 'shipped');
+  assert.equal(first.id, FULFILL_ORDER_ID);
+  assert.equal(first.fulfillmentStatus, 'shipped');
+  assert.deepEqual(first.items, []);
+  const second = await setFulfillment(db, 'shipped');
+  assert.deepEqual(second, first);
+  assert.equal(state.updates, 1);
+}
+
+async function testSetOrderFulfillmentUnknownOrder() {
+  const { db } = makeFulfillmentDb(null);
+  await assert.rejects(() => setFulfillment(db, 'shipped'), (error) => {
+    assert.equal(mapApiError(error, 'c').statusCode, 404);
+    return true;
+  });
+}
+
+async function testSetOrderFulfillmentRefusesUnpaid() {
+  for (const status of ['pending', 'failed', 'cancelled', 'refunded']) {
+    const { db, state } = makeFulfillmentDb({ ...paidOrderRow, status });
+    await assert.rejects(() => setFulfillment(db, 'fulfilled'), (error) => {
+      assert.equal(mapApiError(error, 'c').statusCode, 409);
+      return true;
+    });
+    assert.equal(state.updates, 0);
+    // Repeating the status it already has is not a change, so it succeeds.
+    assert.equal((await setFulfillment(db, 'unfulfilled')).fulfillmentStatus, 'unfulfilled');
+  }
+}
+
+async function testSetOrderFulfillmentValidates() {
+  const { db, state } = makeFulfillmentDb(paidOrderRow);
+  await assert.rejects(() => setFulfillment(db, 'lost'), /fulfillmentStatus must be one of/);
+  await assert.rejects(() => setFulfillment(db, undefined), /fulfillmentStatus must be one of/);
+  await assert.rejects(() => setFulfillment(db, 'shipped', { id: 'nope' }), /valid UUID/);
+  assert.equal(state.updates, 0);
+}
+
+async function testSetOrderFulfillmentRequiresAdmin() {
+  const { db, state } = makeFulfillmentDb(paidOrderRow);
+  await assert.rejects(
+    () => setFulfillment(db, 'shipped', { verifyJwt: verifyJwtAsUser }),
+    /Forbidden:/
+  );
+  assert.equal(state.updates, 0);
+}
+
+async function testSetOrderFulfillmentRoute() {
+  const call = (isAdmin, body) => handler({
+    httpMethod: 'PUT',
+    path: `/admin/orders/${FULFILL_ORDER_ID}/fulfillment`,
+    requestContext: { authorizer: { userId: 'u-1', isAdmin } },
+    body: JSON.stringify(body)
+  });
+  assert.equal((await call('false', { fulfillmentStatus: 'shipped' })).statusCode, 403);
+  assert.equal((await call('true', { fulfillmentStatus: 'lost' })).statusCode, 400);
+}
+
+// A fake orders table that applies the filters, order and limit in the SQL it is given.
+function makeOrdersTable(rows) {
+  return {
+    async query(sql, params = []) {
+      if (!sql.includes('from store_orders')) return { rows: [] };
+      const filters = [...sql.matchAll(/o\.(status|fulfillment_status) = \$(\d+)/g)];
+      const matching = rows.filter((row) => filters.every(([, column, n]) => row[column] === params[Number(n) - 1]));
+      if (sql.includes('count(*)')) return { rows: [{ total: matching.length }] };
+      const limit = Number(sql.match(/limit (\d+)/)[1]);
+      return { rows: [...matching].sort((a, b) => b.created_at - a.created_at).slice(0, limit) };
+    }
+  };
+}
+
+function listOrders(db, queryStringParameters, verifyJwt = verifyJwtAsAdmin) {
+  return listAdminOrders(
+    { headers: { Authorization: 'Bearer signed.jwt' }, queryStringParameters },
+    { db, authOptions: { verifyJwt } }
+  );
+}
+
+async function testAdminOrdersFindOutstandingOrderBehind500() {
+  const done = Array.from({ length: 500 }, (_, i) => ({
+    id: `done-${i}`, status: 'paid', fulfillment_status: 'delivered', created_at: 1000 + i
+  }));
+  const waiting = { id: 'waiting', status: 'paid', fulfillment_status: 'unfulfilled', created_at: 1 };
+  const db = makeOrdersTable([...done, waiting]);
+
+  const everything = await listOrders(db);
+  assert.equal(everything.items.length, 500);
+  assert.equal(everything.total, 501);
+  assert.ok(!everything.items.some((order) => order.id === 'waiting'));
+
+  const toFulfill = await listOrders(db, { status: 'paid', fulfillmentStatus: 'unfulfilled' });
+  assert.deepEqual(toFulfill.items.map((order) => order.id), ['waiting']);
+  assert.equal(toFulfill.total, 1);
+}
+
+async function testAdminOrdersValidateFiltersAndAdmin() {
+  const db = makeOrdersTable([]);
+  await assert.rejects(() => listOrders(db, { status: 'lost' }), /status must be one of/);
+  await assert.rejects(() => listOrders(db, { fulfillmentStatus: "x' or 1=1" }), /fulfillmentStatus must be one of/);
+  await assert.rejects(() => listOrders(db, undefined, verifyJwtAsUser), /Forbidden:/);
+  assert.deepEqual(await listOrders(db, { status: '' }), { items: [], total: 0 });
+}
+
+await testAdminOrdersFindOutstandingOrderBehind500();
+await testAdminOrdersValidateFiltersAndAdmin();
+await testSetOrderFulfillmentRoute();
+await testSetOrderFulfillmentUpdatesAndIsIdempotent();
+await testSetOrderFulfillmentUnknownOrder();
+await testSetOrderFulfillmentRefusesUnpaid();
+await testSetOrderFulfillmentValidates();
+await testSetOrderFulfillmentRequiresAdmin();
 
 await testResolveOptionalAuthContextAnonymous();
 await testResolveOptionalAuthContextUser();

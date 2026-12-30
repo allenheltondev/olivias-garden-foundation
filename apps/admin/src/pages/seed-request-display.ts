@@ -125,6 +125,8 @@ const WEAK_MATCH_ISSUES = new Set(['street_partial', 'low_score', 'unconfirmed',
  * position alone is common for real addresses.
  */
 export function addressNeedsAttention(request: SeedRequestQueueItem): boolean {
+  // The API mails an address that passed a later audit, whatever the first check said.
+  if (request.addressQuality?.status === 'verified') return false;
   const check = request.addressCheck;
   if (!check) return false;
   if (check.status === 'uncertain') return check.issues.some((issue) => WEAK_MATCH_ISSUES.has(issue));
@@ -165,4 +167,54 @@ const HEARD_ABOUT_US_LABELS: Record<string, string> = {
 export function describeHeardAboutUs(request: SeedRequestQueueItem): string | null {
   if (!request.heardAboutUs) return null;
   return HEARD_ABOUT_US_LABELS[request.heardAboutUs] ?? request.heardAboutUs;
+}
+
+/** City and region, plus the country outside the US. Null when nothing is recorded. */
+export function placeOf(request: SeedRequestQueueItem): string | null {
+  const address = pinAddressOf(request);
+  if (!address) return null;
+  const country = address.country?.toUpperCase() === 'US' && (address.city || address.region) ? null : address.country;
+  return [address.city, address.region, country].filter(Boolean).join(', ') || null;
+}
+
+/** "In person", or "Mail" with the API's mailing tier. */
+export function describeMethod(request: SeedRequestQueueItem): string {
+  if (request.fulfillmentMethod !== 'mail') return 'In person';
+  return request.batchTier ? `Mail · ${request.batchTier}` : 'Mail';
+}
+
+/** How long ago, in whole days: "today", "12 d". */
+export function ageOf(value: string | null, now = Date.now()): string {
+  if (!value) return '—';
+  const days = Math.floor((now - Date.parse(value)) / 86_400_000);
+  return days < 1 ? 'today' : `${days} d`;
+}
+
+export interface SeedRequestFlag {
+  label: string;
+  /** Someone should look before acting. False for plain information. */
+  attention: boolean;
+}
+
+export function flagsOf(request: SeedRequestQueueItem): SeedRequestFlag[] {
+  const waiting = request.requestStatus === 'open' || request.requestStatus === 'waitlisted';
+  const address = request.shippingAddress;
+  const audit = request.addressQuality?.status;
+  const flags: SeedRequestFlag[] = [];
+  const attention = (label: string) => flags.push({ label, attention: true });
+
+  if (waiting && request.fulfillmentMethod === 'mail' && !(address?.line1 && (address.city || address.postalCode))) {
+    attention('Address incomplete');
+  }
+  if (audit === 'bad' || audit === 'suspect') attention(`Address audit: ${audit}`);
+  else if (addressNeedsAttention(request)) attention('Check address');
+  if (request.duplicateOf) attention('Possible duplicate');
+  // Undo normally removes the pin; one still here is left over from a failed removal.
+  if (waiting && request.mapPin) attention('Pin still on map');
+  if (request.requestStatus === 'open' && request.bulkMailBatchId) flags.push({ label: 'In a mailing batch', attention: false });
+  return flags;
+}
+
+export function needsAttention(request: SeedRequestQueueItem): boolean {
+  return flagsOf(request).some((flag) => flag.attention);
 }

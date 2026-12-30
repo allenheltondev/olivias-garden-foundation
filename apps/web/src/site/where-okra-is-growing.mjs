@@ -115,7 +115,7 @@ function renderFallbackHtml(model) {
         <li>${formatNumber(headline.gardens)} gardens on the map</li>
         <li>${formatNumber(headline.countries)} countries</li>
         <li>${formatNumber(headline.regions)} regions</li>
-        <li>${formatNumber(headline.seedPacketsMailed)} seed packets mailed</li>
+        <li>${formatNumber(headline.seedPacketsDistributed)} seed packets distributed</li>
         <li>${formatNumber(headline.photosShared)} photos shared</li>
       </ul>
       <h2>Gardens by region</h2>
@@ -141,7 +141,7 @@ export function buildWhereOkraIsGrowing({ stats, submissions, asOf, siteUrl } = 
     gardens: count(safeStats.total_pins),
     countries: count(safeStats.country_count),
     regions: byRegion.length,
-    seedPacketsMailed: count(safeStats.seed_packets_sent),
+    seedPacketsDistributed: count(safeStats.seed_packets_sent),
     photosShared: counted.reduce((sum, s) => sum + photoUrlsOf(s).length, 0),
   };
   const links = { map: MAP_PATH, seedRequest: SEED_REQUEST_PATH };
@@ -160,14 +160,14 @@ export function buildWhereOkraIsGrowing({ stats, submissions, asOf, siteUrl } = 
       '@context': 'https://schema.org',
       '@type': 'Dataset',
       name: "Where okra is growing: Olivia's Garden Okra Project",
-      description: `Aggregate counts of gardens, countries, seed packets mailed, and photos shared in the Okra Project, as of ${asOfDate}. Locations are aggregated to country or region level.`,
+      description: `Aggregate counts of gardens, countries, seed packets distributed, and photos shared in the Okra Project, as of ${asOfDate}. Locations are aggregated to country or region level.`,
       url,
       creator: { '@type': 'Organization', name: "Olivia's Garden Foundation" },
       variableMeasured: [
         { '@type': 'PropertyValue', name: 'Gardens on the map', value: headline.gardens },
         { '@type': 'PropertyValue', name: 'Countries', value: headline.countries },
         { '@type': 'PropertyValue', name: 'Regions', value: headline.regions },
-        { '@type': 'PropertyValue', name: 'Seed packets mailed', value: headline.seedPacketsMailed },
+        { '@type': 'PropertyValue', name: 'Seed packets distributed', value: headline.seedPacketsDistributed },
         { '@type': 'PropertyValue', name: 'Photos shared', value: headline.photosShared },
       ],
     },

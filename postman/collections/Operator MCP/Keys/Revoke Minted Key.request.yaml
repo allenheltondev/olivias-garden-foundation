@@ -4,7 +4,7 @@ description: |-
   The admin revokes the key it minted.
 method: DELETE
 url: '{{mcpKeysUrl}}/{{mintedKeyId}}'
-order: 3080
+order: 3085
 headers:
   - key: Authorization
     value: 'Bearer {{adminAccessToken}}'

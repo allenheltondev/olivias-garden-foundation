@@ -1,0 +1,19 @@
+$kind: http-request
+name: Revenue includes offline donation
+method: GET
+url: '{{baseUrl}}/admin/finance/revenue?from=2026-01-05T06:00:00Z&to=2026-01-06T06:00:00Z&granularity=day'
+order: 3508
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Revenue includes offline donation", function () {
+          pm.response.to.have.status(200);
+          const totals = pm.response.json().totals;
+          pm.expect(totals.donationOfflineCents).to.be.a("number");
+          pm.expect(totals.totalCents).to.eql(totals.donationOneTimeCents + totals.donationRecurringCents + totals.donationOfflineCents + totals.merchandiseCents);
+          if (pm.variables.get("financeTestDatabase") === "true") {
+              pm.expect(totals.donationOfflineCents).to.be.at.least(25000);
+              pm.globals.set("offlineDonationCentsBeforeVoid", totals.donationOfflineCents);
+          }
+      });

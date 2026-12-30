@@ -7,6 +7,7 @@ import {
   type OkraSubmission,
 } from '../api';
 import type { AdminSession } from '../auth/session';
+import { usePending } from '../services/pending';
 
 const DENIAL_REASON_OPTIONS: Array<{ value: OkraDenialReason; label: string }> = [
   { value: 'spam', label: 'Spam' },
@@ -165,6 +166,7 @@ export interface OkraQueuePageProps {
 }
 
 export function OkraQueuePage({ session }: OkraQueuePageProps) {
+  const pending = usePending();
   const [queue, setQueue] = useState<OkraSubmission[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -255,13 +257,14 @@ export function OkraQueuePage({ session }: OkraQueuePageProps) {
     setDenyNotes((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== submissionId)));
     setDenyReasons((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== submissionId)));
     setTotal((current) => Math.max(0, current - 1));
+    pending.refresh(['okra-photos']);
   };
 
   return (
     <section className="admin-section">
       <div className="admin-section__header">
-        <PageHeading title={`Pending submissions (${total})`}>
-          <p>Approve new submissions and edits. Approved submissions stay live while proposed edits wait here.</p>
+        <PageHeading title={`Map review (${total})`}>
+          <p>Okra photos and edits waiting to go on the public map. Approved submissions stay live while proposed edits wait here.</p>
         </PageHeading>
         <Button
           className="admin-refresh-action"

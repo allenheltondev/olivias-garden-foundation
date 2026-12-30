@@ -1,0 +1,24 @@
+$kind: http-request
+name: Acknowledge offline donation
+method: PUT
+url: '{{baseUrl}}/admin/finance/offline-donations'
+order: 3509
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30","action":"acknowledge","acknowledgedOn":"2026-01-06"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Acknowledge offline donation", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json()).to.eql({id:"7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30", acknowledgedOn:"2026-01-06"});
+      });

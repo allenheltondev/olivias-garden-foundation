@@ -19,11 +19,9 @@ body {
 
 /* ── Admin shell layout ───────────────────────────────────────────── */
 /*
- * The admin shell uses body-level scrolling: header and footer are pinned,
- * the middle row (.admin-shell-body) fills the remaining viewport height,
- * and only .admin-shell-main scrolls. This lets the side nav span the full
- * height between header and footer at all times without driving extra
- * page scroll.
+ * The header is pinned, the row under it (.admin-shell-body) fills the rest
+ * of the viewport, and only .admin-shell-main scrolls. This lets the side nav
+ * span the full height at all times without driving extra page scroll.
  */
 
 .admin-app-shell {
@@ -273,6 +271,36 @@ body {
   display: none;
 }
 
+.admin-vertical-nav__badge {
+  flex: none;
+  min-width: 1.5rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--og-color-moss);
+  color: var(--og-color-paper);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* On the icon-only rail the count sits on the icon's corner. */
+@media (min-width: 800px) {
+  .admin-vertical-nav.is-collapsed .admin-vertical-nav__link {
+    position: relative;
+  }
+
+  .admin-vertical-nav.is-collapsed .admin-vertical-nav__badge {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.05rem;
+    min-width: 1.15rem;
+    padding: 0.05rem 0.25rem;
+    font-size: 0.65rem;
+  }
+}
+
 /* Collapse/expand handle: a small notch that grows out of the nav's right
    border at vertical center. Picks up the nav's own background + border so
    it reads as an extension of the rail, not a floating pill. Appears on
@@ -324,12 +352,17 @@ body {
 
 @media (max-width: 799px) {
   /* Drop the body-level scroll lock on phones so the page scrolls
-     normally and the footer sits at the document bottom — matching the
-     web app — instead of being pinned to the viewport. */
+     normally. */
   .admin-app-shell {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
+  }
+
+  /* The shared header hides this on phones because its own menu replaces it.
+     Here the avatar menu is the only way to log out. */
+  .admin-app-shell .og-site-header__utility {
+    display: flex;
   }
 
   .admin-shell-body {
@@ -468,52 +501,154 @@ body {
   gap: 1rem;
 }
 
-/* ── Dashboard stats ──────────────────────────────────────────────── */
+/* ── Section tabs ─────────────────────────────────────────────────── */
 
-.admin-stat-grid {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+.admin-section-tabs {
+  display: flex;
+  gap: 0.25rem;
+  min-width: 0;
+  /* As a scroller in a fixed-height grid it would otherwise shrink to nothing on long pages. */
+  min-height: calc(2.75rem + 1px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid rgba(79, 56, 37, 0.14);
 }
 
-.admin-stat {
-  padding: clamp(0.95rem, 3vw, 1.25rem) clamp(1rem, 3vw, 1.35rem);
-  display: grid;
-  gap: 0.35rem;
-}
-
-.admin-stat__label {
-  margin: 0;
-  color: var(--og-color-moss);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.admin-stat__value {
-  margin: 0;
-  font-family: var(--og-font-display);
-  font-size: clamp(2rem, 3.8vw, 2.75rem);
-  line-height: 1.05;
+.admin-section-tabs a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border-bottom: 3px solid transparent;
   color: var(--og-color-soil);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
 }
 
-.admin-stat__helper {
+.admin-section-tabs a:hover {
+  background: rgba(79, 56, 37, 0.06);
+}
+
+.admin-section-tabs a:focus-visible {
+  outline: 2px solid var(--og-color-moss);
+  outline-offset: -2px;
+}
+
+.admin-section-tabs a.active {
+  border-bottom-color: var(--og-color-moss);
+  color: var(--og-color-moss);
+}
+
+/* ── Today ────────────────────────────────────────────────────────── */
+
+.admin-today {
+  gap: 1.75rem;
+}
+
+.admin-today__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-today .og-section-heading-block__title {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.admin-queue {
+  overflow: hidden;
+  border: 1px solid rgba(79, 56, 37, 0.14);
+  border-radius: var(--og-radius-md);
+  background: var(--og-color-paper);
+}
+
+.admin-queue ul {
+  list-style: none;
   margin: 0;
-  color: rgba(79, 56, 37, 0.72);
+  padding: 0;
+}
+
+.admin-queue li + li,
+.admin-queue ul:not(:empty) ~ .admin-queue__quiet {
+  border-top: 1px solid rgba(79, 56, 37, 0.1);
+}
+
+.admin-queue__row {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.85rem;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  color: var(--og-color-soil);
+  text-decoration: none;
+}
+
+a.admin-queue__row::after {
+  content: '\203A' / '';
+  color: rgba(79, 56, 37, 0.6);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+a.admin-queue__row:hover {
+  background: rgba(66, 107, 63, 0.07);
+}
+
+a.admin-queue__row:focus-visible {
+  outline: 2px solid var(--og-color-moss);
+  outline-offset: -2px;
+}
+
+.admin-queue__count {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.admin-queue__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.75rem;
+  min-width: 0;
+}
+
+.admin-queue__label {
+  font-weight: 600;
+}
+
+.admin-queue__note,
+.admin-queue__quiet {
+  color: rgba(79, 56, 37, 0.8);
   font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.admin-queue__quiet {
+  margin: 0;
+  padding: 0.65rem 1rem;
+}
+
+.admin-queue .is-unavailable .admin-queue__count,
+.admin-queue .is-unavailable .admin-queue__label {
+  color: rgba(79, 56, 37, 0.8);
+  font-weight: 500;
 }
 
 /* ── Seed request + submission cards ──────────────────────────────── */
 
-.admin-request-card,
 .admin-submission-card {
   display: grid;
   gap: 0.85rem;
 }
 
-.admin-request-card__meta,
 .admin-submission-card__meta {
   display: flex;
   justify-content: space-between;
@@ -522,7 +657,6 @@ body {
   flex-wrap: wrap;
 }
 
-.admin-request-card__meta h3,
 .admin-submission-card__meta h3 {
   margin: 0;
   font-family: var(--og-font-display);
@@ -530,14 +664,12 @@ body {
   line-height: 1.2;
 }
 
-.admin-request-card__meta p,
 .admin-submission-card__meta p {
   margin: 0.15rem 0 0;
   color: rgba(79, 56, 37, 0.72);
   font-size: 0.9rem;
 }
 
-.admin-request-card__meta > span,
 .admin-submission-card__meta > span {
   color: rgba(79, 56, 37, 0.6);
   font-size: 0.85rem;
@@ -1290,20 +1422,13 @@ body {
     align-items: flex-start;
   }
 
-  /* Stat tiles: one per row on phones for readability. */
-  .admin-stat-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   /* Request / submission card meta: name on top, date below. */
-  .admin-request-card__meta,
   .admin-submission-card__meta {
     flex-direction: column;
     align-items: stretch;
     gap: 0.35rem;
   }
 
-  .admin-request-card__meta > span,
   .admin-submission-card__meta > span {
     white-space: normal;
   }
@@ -1366,102 +1491,42 @@ body {
   }
 }
 
-/* ── Store orders ─────────────────────────────────────────────────── */
-
-.admin-store-orders__summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 1rem;
-}
-
-.admin-store-orders__summary p {
-  margin: 0 0 0.25rem;
-}
-
-.admin-store-orders__summary strong {
-  font-size: 1.45rem;
-}
-
-.admin-store-orders {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.admin-store-orders__row {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.admin-store-orders__row-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
-.admin-store-orders__row-meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0.85rem;
-  font-size: 0.92rem;
-}
-
-.admin-store-orders__row-meta p {
-  margin: 0 0 0.2rem;
-}
-
-.admin-store-orders__row-meta small {
-  display: block;
-  color: var(--og-color-soil);
-}
-
-.admin-store-orders__items {
-  list-style: none;
-  margin: 0;
-  padding: 0.6rem 0 0;
-  border-top: 1px solid rgba(79, 56, 37, 0.1);
-  display: grid;
-  gap: 0.3rem;
-  font-size: 0.92rem;
-}
-
-.admin-store-orders__items li {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-}
-
-.admin-store-orders__items li > span:first-child {
-  flex: 1 1 60%;
-  min-width: 0;
-}
-
 /* Activity feed */
+.admin-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
 .admin-activity__filters {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0.5rem 0 1rem;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
 }
 
 .admin-activity__filter {
   appearance: none;
+  flex: none;
   background: rgba(79, 56, 37, 0.06);
   border: 1px solid rgba(79, 56, 37, 0.15);
   border-radius: 999px;
-  padding: 0.5rem 1rem;
-  min-height: 2.5rem;
-  font-size: 0.9rem;
+  padding: 0.3rem 0.8rem;
+  min-height: 2.25rem;
+  font: inherit;
+  font-size: 0.86rem;
   color: var(--og-color-soil);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .admin-activity__filter:hover {
   background: rgba(79, 56, 37, 0.1);
+}
+
+.admin-activity__filter:focus-visible {
+  outline: 2px solid var(--og-color-moss);
 }
 
 .admin-activity__filter.is-active {
@@ -1470,30 +1535,71 @@ body {
   border-color: var(--og-color-soil);
 }
 
+.admin-activity__loading {
+  margin: 0;
+}
+
 .admin-activity__list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 0.65rem;
+  overflow: hidden;
+  border: 1px solid rgba(79, 56, 37, 0.14);
+  border-radius: var(--og-radius-md);
+  background: var(--og-color-paper);
 }
 
-.admin-activity__card {
-  padding: 0.9rem 1rem;
-  display: grid;
-  gap: 0.7rem;
+.admin-activity__item + .admin-activity__item {
+  border-top: 1px solid rgba(79, 56, 37, 0.1);
 }
 
+/* The whole line opens the details. */
 .admin-activity__row {
-  display: flex;
-  justify-content: space-between;
+  appearance: none;
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr) auto 0.75rem;
   align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.35rem 1rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.admin-activity__row::after {
+  content: '\203A' / '';
+  color: rgba(79, 56, 37, 0.6);
+  font-size: 1.2rem;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.admin-activity__item.is-open .admin-activity__row::after {
+  transform: rotate(90deg);
+}
+
+.admin-activity__row:hover {
+  background: rgba(79, 56, 37, 0.05);
+}
+
+.admin-activity__row:focus-visible {
+  outline: 2px solid var(--og-color-moss);
+  outline-offset: -2px;
+}
+
+.admin-activity__details {
+  padding: 0.25rem 1rem 1rem;
 }
 
 .admin-activity__chip {
-  display: inline-block;
+  justify-self: start;
+  white-space: nowrap;
   padding: 0.15rem 0.55rem;
   border-radius: 999px;
   font-size: 0.78rem;
@@ -1510,27 +1616,43 @@ body {
 
 .admin-activity__time {
   font-size: 0.82rem;
-  color: var(--og-color-soil);
-  opacity: 0.8;
+  color: rgba(79, 56, 37, 0.85);
+  white-space: nowrap;
 }
 
 .admin-activity__summary {
-  margin: 0;
-  font-size: 0.95rem;
+  overflow: hidden;
+  font-size: 0.93rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.admin-activity__details-toggle {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  color: var(--og-color-soil);
-  font-size: 0.85rem;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 0.4rem 0;
-  min-height: 2.5rem;
-  touch-action: manipulation;
-  align-self: flex-start;
+.admin-activity__item.is-open .admin-activity__summary {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  /* Type and time on one line, the summary under them. */
+  .admin-activity__row {
+    grid-template-columns: auto minmax(0, 1fr) 0.75rem;
+    gap: 0.2rem 0.6rem;
+    padding: 0.55rem 0.85rem;
+  }
+
+  .admin-activity__summary {
+    grid-row: 2;
+    grid-column: 1 / 3;
+  }
+
+  .admin-activity__time {
+    justify-self: end;
+  }
+
+  .admin-activity__row::after {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
 }
 
 .admin-activity-detail {
@@ -1686,88 +1808,16 @@ body {
 }
 
 .admin-activity__pagination {
-  margin-top: 1rem;
   display: flex;
   justify-content: center;
 }
 
-/* Finance */
-.admin-finance__controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin: 0.5rem 0 1rem;
-}
-
-.admin-finance__control-group {
-  display: flex;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-
-.admin-finance__chip {
-  appearance: none;
-  background: rgba(79, 56, 37, 0.06);
-  border: 1px solid rgba(79, 56, 37, 0.15);
-  border-radius: 999px;
-  padding: 0.5rem 1rem;
-  min-height: 2.5rem;
-  font-size: 0.88rem;
-  color: var(--og-color-soil);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.admin-finance__chip.is-active {
-  background: var(--og-color-soil);
-  color: #fff;
-  border-color: var(--og-color-soil);
-}
-
-.admin-finance__totals {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.admin-finance__tile {
-  padding: 0.9rem 1rem;
-  display: grid;
-  gap: 0.3rem;
-}
-
-.admin-finance__tile-label {
-  margin: 0;
-  font-size: 0.82rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--og-color-soil);
-  opacity: 0.85;
-}
-
-.admin-finance__tile-value {
-  margin: 0;
-  font-size: 1.4rem;
-  font-weight: 600;
-}
+/* Cards and tables shared with the newsletter and seed settings */
 
 .admin-finance__chart-card {
   padding: 1rem;
 }
 
-/* Gifts after seed requests (#454) */
-.admin-pif {
-  display: grid;
-  gap: 1rem;
-  margin-top: 2rem;
-}
-
-.admin-pif .admin-finance__totals {
-  margin-bottom: 0;
-}
-
-.admin-pif__tile-note,
 .admin-pif__note {
   margin: 0;
   font-size: 0.85rem;
@@ -1776,23 +1826,6 @@ body {
 
 .admin-pif__note {
   margin-top: 0.75rem;
-}
-
-.admin-pif__money {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.75rem 1.25rem;
-  margin: 0;
-}
-
-.admin-pif__money dt {
-  font-size: 0.82rem;
-  color: var(--og-color-soil);
-}
-
-.admin-pif__money dd {
-  margin: 0.15rem 0 0;
-  font-weight: 600;
 }
 
 .admin-pif__table-title {
@@ -1822,30 +1855,6 @@ body {
   font-weight: 600;
   font-size: 0.82rem;
   color: rgba(79, 56, 37, 0.7);
-}
-
-/* ── Seed mailing costs (#455) ────────────────────────────────────── */
-
-.admin-seed-budget__thresholds {
-  margin: 0.75rem 0 0;
-  padding-left: 1.1rem;
-  font-size: 0.9rem;
-}
-
-.admin-seed-fulfillment__definitions {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0.75rem 0 0;
-  font-size: 0.85rem;
-}
-
-.admin-seed-fulfillment__definitions dt {
-  font-weight: 600;
-}
-
-.admin-seed-fulfillment__definitions dd {
-  margin: 0;
-  color: var(--og-color-soil);
 }
 
 .admin-fulfillment-settings {
@@ -2099,11 +2108,6 @@ body {
   font-size: 0.85rem;
 }
 
-/* Signups card */
-.admin-workshops__signups-card {
-  margin-top: 1.25rem;
-}
-
 .admin-workshops__signups-table {
   width: 100%;
   margin-top: 1rem;
@@ -2301,17 +2305,12 @@ body {
   margin-bottom: 1rem;
 }
 .admin-request-card__details dd,
-.admin-submission-card__story,
-.admin-store-orders__row-meta,
-.admin-activity__summary { overflow-wrap: anywhere; }
-.admin-finance__tile-value { overflow-wrap: anywhere; }
-.admin-finance__totals[aria-busy="true"] .admin-finance__tile-value { color: var(--og-color-soil); font-size: 1rem; }
+.admin-submission-card__story { overflow-wrap: anywhere; }
 .admin-store-layout__list-header, .admin-workshops__list-header { flex-wrap: wrap; }
 .admin-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; border-radius: var(--og-radius-md); }
 .admin-table-scroll:focus-visible { outline: 2px solid var(--og-color-moss); outline-offset: 3px; }
 .admin-workshops__signups-table { min-width: 44rem; }
 .admin-workshops__table-hint { font-size: 0.85rem; color: var(--og-color-soil); }
-.admin-workshops__signups-card, .admin-workshops__signups-card > .og-card-body { min-width: 0; }
 @media (min-width: 1000px) { .admin-workshops__table-hint { display: none; } }
 .admin-finance__chart-card .og-empty-state--compact { padding: 0; border: 0; background: transparent; box-shadow: none; }
 @media (max-width: 799px) {
@@ -2366,12 +2365,6 @@ body {
 }
 
 /* ── Newsletter (read-only view of the newsletter service) ─────────── */
-.admin-newsletter__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
 .admin-newsletter__subscribers { margin-top: 1.5rem; display: grid; gap: 0.75rem; min-width: 0; }
 .admin-newsletter__subscribers-header {
   display: flex;
@@ -2382,13 +2375,6 @@ body {
 }
 .admin-newsletter__subscribers-header h2 { margin: 0; font-size: 1.15rem; }
 .admin-newsletter__subscribers-header .og-input { min-width: min(100%, 18rem); }
-.admin-newsletter__cohorts { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
-.admin-newsletter__cohort-label { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.92rem; margin-bottom: 0.3rem; }
-.admin-newsletter__bar-track { height: 0.6rem; border-radius: 999px; background: rgba(79, 56, 37, 0.08); overflow: hidden; }
-.admin-newsletter__bar { height: 100%; border-radius: 999px; }
-.admin-newsletter__bar--high { background: #2a9d8f; }
-.admin-newsletter__bar--mid { background: #f4a261; }
-.admin-newsletter__bar--low { background: rgba(79, 56, 37, 0.45); }
 .admin-newsletter__count { margin: 0 0 0.5rem; font-size: 0.88rem; color: var(--og-color-soil); }
 .admin-newsletter__table td,
 .admin-newsletter__table th { text-align: left; }

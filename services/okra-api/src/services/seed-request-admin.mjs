@@ -262,7 +262,7 @@ async function requireSeedRequest(requestId) {
  * or null if every attempt failed (logged). Writes are version-guarded, so a
  * retry can't overwrite newer state.
  */
-async function projectPin(write, context) {
+export async function projectPin(write, context) {
   let lastError;
   for (let attempt = 1; attempt <= PIN_WRITE_ATTEMPTS; attempt++) {
     try {
@@ -278,11 +278,11 @@ async function projectPin(write, context) {
   return null;
 }
 
-function counterUpdate(delta, updatedAt) {
+export function packetCounterUpdate(delta, updatedAt, counterKey = SEED_PACKETS_SENT_COUNTER_KEY) {
   return {
     Update: {
       TableName: getSeedRequestsTableName(),
-      Key: { requestId: SEED_PACKETS_SENT_COUNTER_KEY },
+      Key: { requestId: counterKey },
       UpdateExpression: 'ADD #count :delta SET #entityType = if_not_exists(#entityType, :entityType), #updatedAt = :updatedAt',
       ExpressionAttributeNames: {
         '#count': 'count',
@@ -436,7 +436,7 @@ export async function markSeedRequestHandled(requestId, cognitoSub, reviewNotes,
       ...(recordActual ? { ':actualCost': actualCostCents } : {}),
     },
   });
-  await runTransition([update, counterUpdate(1, handledAt), ...await mailStatusWrites(current, 'handled')]);
+  await runTransition([update, packetCounterUpdate(1, handledAt), ...await mailStatusWrites(current, 'handled')]);
 
   // Derive the pin from the state we just committed, at its version.
   const pin = buildSeedShipmentPin(
@@ -558,7 +558,7 @@ export async function reopenSeedRequest(requestId, cognitoSub, reviewNotes) {
     },
   });
   const transactItems = [update, ...await mailStatusWrites(current, 'leftBatch')];
-  if (fromHandled) transactItems.push(counterUpdate(-1, reopenedAt));
+  if (fromHandled) transactItems.push(packetCounterUpdate(-1, reopenedAt));
   await runTransition(transactItems);
 
   // Always hide at the new version, even if no pin exists yet: the tombstone

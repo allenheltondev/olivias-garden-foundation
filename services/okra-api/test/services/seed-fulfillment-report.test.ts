@@ -384,3 +384,21 @@ describe('loadSeedDonations', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('hand-outs in the report', () => {
+  it('count on their own day in the budget time zone, inside the range only', () => {
+    const range = resolveFulfillmentRange({ from: '2026-12-01', to: '2026-12-15', granularity: 'week' }, TZ, NOW);
+    const report = buildSeedFulfillmentReport({
+      range, requests: [], settings: settings(), versions, donations: [], now: NOW,
+      handouts: [
+        { handedOutOn: '2026-11-30', packets: 1 },
+        { handedOutOn: '2026-12-01', packets: 10 },
+        { handedOutOn: '2026-12-07', packets: 20 }, // a Monday
+        { handedOutOn: '2026-12-15', packets: 100 },
+      ],
+    });
+    expect(report.totals.handedOut).toEqual({ handouts: 2, packets: 30 });
+    expect(report.buckets.map((b) => b.handedOut.packets)).toEqual([10, 20, 0]);
+    expect(report.totals).toMatchObject({ received: 0, fulfilled: 0, packetsDistributed: 30, incurred: { packets: 0, bestKnownCents: 0 } });
+  });
+});

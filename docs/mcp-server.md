@@ -5,7 +5,7 @@ server for the **site operator**: point an AI agent (Claude Code, Claude Desktop
 any MCP client) at it and run the back office in conversation — add or change
 store products and workshops, mark seed requests done, review okra photos and
 API access requests, edit the site's impact numbers, testimonials and site-wide
-announcement, manage expenses and receipts, track in-kind contributions, and read
+announcement, manage expenses and receipts, track in-kind contributions and cash or check donations, and read
 activity and revenue.
 
 It is modeled on kids-and-dragons' MCP server (`packages/server/src/mcp/` there):
@@ -150,7 +150,7 @@ the same way.
 ## Scopes
 
 A key is granted per area: `store`, `workshops`, `content`, `queues`, `reports`,
-`expenses` (which also covers in-kind gifts) and `partners`, each `:read` or `:write` (`all:read` / `all:write` grant every area). With
+`expenses` (which also covers in-kind gifts and offline donations) and `partners`, each `:read` or `:write` (`all:read` / `all:write` grant every area). With
 `<area>:write` a key gets every tool in that area; with `<area>:read` only the
 tools annotated `readOnlyHint`. A tool a key may not use is never registered: it
 is absent from `tools/list`, and calling it is an unknown-tool error.
@@ -162,7 +162,8 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `whoami` | every key | The key's label, scopes, expiry and its operator's email. |
 | `list_store_products` | `store:read` | Every product, drafts and archived included, as compact rows; filter by status or search. |
 | `get_store_product` | `store:read` | One product in full, by id or slug. |
-| `list_store_orders` | `store:read` | Recent orders (up to 500), filterable by payment and fulfillment status. |
+| `list_store_orders` | `store:read` | Orders, newest first (up to 500 returned), filtered by payment and fulfillment status before the limit; `total` counts every match. |
+| `set_store_order_fulfillment` | `store:write` | Mark a paid order fulfilled, shipped or delivered, or back to unfulfilled. Safe to repeat. |
 | `create_store_product` | `store:write` | Add a product (and its Stripe product and price). Starts as a draft. |
 | `update_store_product` | `store:write` | Change only the given fields; images, options and everything else are kept. |
 | `archive_store_product` | `store:write` | Take a product out of the store (archived, restorable). |
@@ -177,7 +178,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `set_site_announcement` | `content:write` | Turn it on or off and set its message (at most 280 characters) and optional link (a site path or https). Replaces the whole announcement; turning it off keeps the message. |
 | `list_donor_bees` | `queues:read` | List pending (default) or cut acrylic bee signs, oldest first. |
 | `set_donor_bee_status` | `queues:write` | Set a sign's status to `cut` or `pending` by ID. |
-| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. With `expenses:read` or `expenses:write` too, also in-kind donors of $250 or more still owed a written acknowledgment. |
+| `whats_pending` | `queues:read` | Pending donor bees, open seed requests, bulk mail batches in progress, okra photos to review, API access requests to decide: counts and the few waiting longest. With `expenses:read` or `expenses:write` too, also in-kind and cash or check donors of $250 or more still owed a written acknowledgment. |
 | `list_seed_requests` / `list_okra_submissions` / `list_api_access_requests` | `queues:read` | Each queue by status. Seed requests list newest first, or `order: "oldest"`. |
 | `review_seed_requests` | `queues:read` | Checks recent requests for fakes: failed address checks, the same email, address or IP on several requests, busy networks, disposable emails, bursts; plus where they came from. See "Verifying seed requests". |
 | `mark_seed_request_done` | `queues:write` | Seeds sent: counts the packet and, as the admin app does, pins it on the public map (see "Seed request pins"). Optional `actual_cost_cents` records what mailing it really cost. |
@@ -193,6 +194,9 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `cancel_bulk_mail_batch` | `queues:write` | Drop a batch not yet marked sent; its requests go back to the open queue. |
 | `add_seed_request_map_pin` | `queues:write` | Pin a done request that has none: one done before pins existed, or whose city could not be found. |
 | `cancel_seed_request` / `reopen_seed_request` | `queues:write` | Close an open or waitlisted request without sending; move back to open (undoing "done" un-counts it and removes the pin; one cancelled from the waitlist goes back to its place there). |
+| `list_seed_handouts` | `queues:read` | Packets handed out in person with no seed request, between two inclusive dates, with the active packet total. See "Seed hand-outs". |
+| `record_seed_handout` | `queues:write` | Record packets handed out in person (market table, event, neighbour): counts them and, with a city, pins it on the public map. |
+| `void_seed_handout` | `queues:write` | Void a hand-out while keeping its history: un-counts its packets and removes its pin. |
 | `review_okra_submission` | `queues:write` | Approve onto the map, or deny with a reason. |
 | `decide_api_access_request` | `queues:write` | Approve or deny Good Roots Network API access. |
 | `list_expenses` | `expenses:read` | List expenses between two inclusive dates, with the active total in cents. |
@@ -204,6 +208,10 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `record_in_kind_contribution` | `expenses:write` | Save donated goods, services or use of facilities at fair market value, with how the value was determined. |
 | `acknowledge_in_kind_contribution` | `expenses:write` | Record the date the donor was sent a written acknowledgment (once per contribution). |
 | `void_in_kind_contribution` | `expenses:write` | Void a contribution while keeping its history. |
+| `list_offline_donations` | `expenses:read` | Cash, check and other money gifts received by hand or in the mail between two inclusive dates, with the active total in cents; `unacknowledged_only` lists named donors still owed a written acknowledgment. |
+| `record_offline_donation` | `expenses:write` | Save a money gift received by hand or in the mail. It counts as donation income in `get_revenue`. |
+| `acknowledge_offline_donation` | `expenses:write` | Record the date the donor was sent a written acknowledgment (once per donation). |
+| `void_offline_donation` | `expenses:write` | Void a donation while keeping its history. |
 | `list_partners` / `search_partners` / `get_partner` | `partners:read` | Partners by type, status, source or follow-up due; find one; everything about one, private contact details included. See "Partners". |
 | `get_partner_report` | `partners:read` | Counts by status and type, packs, signs, listings verified both ways, active satellite growers and follow-ups due. |
 | `create_partner` / `update_partner` | `partners:write` | Add a partner (refused if it may be a duplicate, unless `allow_duplicate`); change only the given fields. |
@@ -212,7 +220,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `record_partner_pack` / `record_partner_sign` / `record_partner_listing` | `partners:write` | Seed packs with their contents; the garden sign; website listings each way. |
 | `record_satellite_commitment` | `partners:write` | What a satellite grower agreed to grow in a year, and what came back. |
 | `set_partner_public_permission` | `partners:write` | The public name, text and map pin a partner approved, or taking them down. |
-| `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month. |
+| `get_dashboard_stats` / `list_activity` / `get_revenue` | `reports:read` | Dashboard numbers, the activity feed, revenue by day, week or month (cash and check gifts separately, as `donationOfflineCents`). |
 | `get_pay_it_forward_report` | `reports:read` | The gift asked for after a seed request: eligible requests (a gift ref was issued; not proof it was seen), requests that opened checkout, eligible-request conversion, checkout completion, average gift, gross and net (refunds and Stripe fees off; estimated fees labelled), revenue per request, by self-reported channel. Cohort (by request date) and settlement (by payment date) totals. Aggregates only. |
 | `get_sponsorship_report` | `reports:read` | Seed program sponsorships (#456) apart from request-associated and ordinary gifts, so nothing is counted twice: settled gross, refunds, fees (estimated ones labelled), net, counts by status, pending delayed gifts, individual vs organization, anonymous and recognition-consent counts, backend checkout completion, and estimated funded packet equivalents at the current packet cost (an estimate, not people or families helped). Sponsorship is a reporting category, not a restricted fund. Aggregates only. |
 | `get_seed_fulfillment_report` | `reports:read` | Seed mailing costs (#455): received, fulfilled, outstanding and waitlisted requests; estimated incurred cost (actuals where recorded), outstanding committed and waitlisted (uncommitted) cost; net seed program revenue (pay it forward plus sponsorships, split by kind; ordinary donations excluded), coverage and funding gap; the current budget month with a labelled projection, remaining budget and thresholds. By day, week or month in the budget time zone. Aggregates only. |
@@ -267,8 +275,8 @@ fails, retry that step with the replacement UUID.
 
 In-kind contributions are non-cash gifts: **goods** (items), **services**
 (donated professional work), **facilities** (use of space or equipment) or
-**other**. Cash and card donations are not recorded here; they come from the
-payment systems. The tools belong to the `expenses` area (**Expenses, receipts
+**other**. Money is not recorded here: card donations come from the payment
+systems, and cash and checks go in `record_offline_donation`. The tools belong to the `expenses` area (**Expenses, receipts
 and in-kind gifts** in the admin app), so any key with `expenses:read` can list
 them and `expenses:write` can record, acknowledge and void them. In the admin
 app they are on the **Finance** page, under the manual ledger.
@@ -297,6 +305,41 @@ carries donor names and emails. The date is set once; repeating it succeeds, a d
 
 The admin API endpoint is `GET /admin/finance/in-kind?from=&to=` (returns
 `{ contributions }`) and `PUT /admin/finance/in-kind` with a contribution, or
+`{ id, action: "acknowledge", acknowledgedOn }`, or `{ id, action: "void" }`.
+
+### Offline donations
+
+Offline donations are money given by hand or in the mail: `cash`, `check` or
+`other`. Donations made online by card are recorded automatically, so never enter
+them here. The tools belong to the `expenses` area, like in-kind gifts.
+
+For example, “Pat Example mailed a $250 check, number 1042, on March 1” uses
+`record_offline_donation`:
+
+```json
+{"id":"7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30","received_date":"2026-03-01","amount_cents":25000,"method":"check","check_number":"1042","donor_name":"Pat Example","donor_email":"pat@example.org"}
+```
+
+`check_number`, `donor_name`, `donor_email` and `note` are optional; leave out
+`donor_name` for an anonymous gift. The date cannot be in the future. Records are
+immutable: retry with the same UUID and identical fields, and correct one by
+voiding it with `void_offline_donation` and recording a new UUID.
+
+`get_revenue` counts active offline donations in `donationOfflineCents`, apart
+from online gifts (`donationOneTimeCents`, `donationRecurringCents`), and in
+`totalCents`, on the Central-time day they were received. Income typed into the
+admin app's manual ledger is not in that report and the Finance page adds it on
+top, so record each gift in one place only. Offline donations carry no Stripe fee
+and are not in the pay-it-forward, sponsorship or seed fulfillment reports.
+
+Named donors of $250 or more need a written acknowledgment, tracked as for
+in-kind gifts: `unacknowledged_only`, `acknowledge_offline_donation`, and
+`offline_donation_acknowledgments` in `whats_pending` (for keys that also have
+expenses access). Anonymous gifts are never listed as owed one.
+
+The admin API endpoint is `GET /admin/finance/offline-donations?from=&to=`
+(returns `{ donations, totalCents }`, voided donations listed but not totalled)
+and `PUT /admin/finance/offline-donations` with a donation, or
 `{ id, action: "acknowledge", acknowledgedOn }`, or `{ id, action: "void" }`.
 
 ### Partners
@@ -369,6 +412,38 @@ later, with a lookup or a given `map_location`.
 The okra API lists seed requests newest first. For `whats_pending` and
 `order: "oldest"`, the tools read the total and fetch the last pages, so the
 requests waiting longest come first.
+
+### Seed hand-outs
+
+Packets the operator gives out in person, with no seed request behind them, are
+recorded with `record_seed_handout`. For example, "I handed out 40 packets at
+the McKinney farmers market on December 5":
+
+```json
+{"id":"8f1c2a4e-6b3d-4c9f-8a21-5d7e9b0c3f16","handed_out_on":"2026-12-05","packets":40,"description":"Farmers market table, McKinney","city":"McKinney","region":"TX"}
+```
+
+Never record recipients' names or contact details. If the person filed a seed
+request, use `mark_seed_request_done` instead, or the packet is counted twice.
+Like expenses, a hand-out is immutable: retry with the same UUID and identical
+fields, and correct one by voiding it and recording a new UUID.
+
+| Figure | Hand-outs |
+|---|---|
+| Public "seed packets sent" (`seed_packets_sent` in `GET /okra/stats`) | Included |
+| `get_dashboard_stats` | In `seedPacketsDistributed`; on their own in `seedPacketsHandedOut` |
+| `get_seed_fulfillment_report` | On their own in `handedOut` and added to `packetsDistributed`. Not in received, fulfilled, incurred cost, budget or projection |
+| `get_pay_it_forward_report`, `get_sponsorship_report`, `estimate_seed_mailing_cost` | Not included: they are about requests, gifts and mailing capacity |
+| `get_impact_metrics` | Not included: those numbers are typed in by hand |
+
+With a city, the hand-out gets the same anonymous city-level pin an in-person
+request can have, looked up as described under "Seed request pins". If the
+lookup or the pin fails, the packets still count and `map_pin` says so; repeat
+the call with the same UUID to add the pin.
+
+The okra admin API endpoints are `GET /admin/seed-handouts?from=&to=`,
+`POST /admin/seed-handouts` and `POST /admin/seed-handouts/{id}/void`
+(`services/okra-api/openapi.yaml`). Deploy okra-api before mcp-api.
 
 ## Mailing seeds in bulk
 
@@ -529,7 +604,7 @@ key and `queues:read`. Lists of products and workshops return compact rows.
 
 ## Deploying
 
-Apply admin-api migrations `0041_expense_receipts.sql` and `0042_in_kind_contributions.sql` before deploying the updated admin API, then deploy the admin app and MCP server.
+Apply admin-api migrations `0041_expense_receipts.sql`, `0042_in_kind_contributions.sql` and `0044_offline_donations.sql` before deploying the updated admin API, then deploy the admin app and MCP server.
 
 `services/mcp-api/scripts/deploy.sh` reads the four function ARNs from their
 stacks' outputs and deploys `ogf-mcp-<env>`, so it runs after them: the

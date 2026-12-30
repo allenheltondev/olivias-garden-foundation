@@ -12,6 +12,8 @@ const { query, withTransaction } = defaultDb;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const FULFILLMENT_STATUSES = ['unfulfilled', 'fulfilled', 'shipped', 'delivered'];
+
 const ORDER_SELECT_COLUMNS = `
   o.id, o.user_id, o.email, o.customer_name,
   o.stripe_checkout_session_id, o.stripe_payment_intent_id, o.stripe_customer_id,
@@ -131,10 +133,10 @@ function mapOrder(orderRow, items) {
   };
 }
 
-async function loadOrdersWithItems(rows) {
+async function loadOrdersWithItems(rows, run = query) {
   if (rows.length === 0) return [];
   const orderIds = rows.map((row) => row.id);
-  const itemsResult = await query(
+  const itemsResult = await run(
     `select ${ORDER_ITEM_SELECT_COLUMNS}
        from store_order_items i
       where i.order_id = any($1::uuid[])
@@ -564,14 +566,97 @@ export async function listMyOrders(event, options = {}) {
   return { items: await loadOrdersWithItems(result.rows) };
 }
 
+const ORDER_STATUSES = ['pending', 'paid', 'failed', 'cancelled', 'refunded'];
+const ADMIN_ORDER_LIMIT = 500;
+
+// Filters apply before the limit, so an old order still waiting to be fulfilled
+// is never hidden behind newer finished ones. `total` counts every match.
 export async function listAdminOrders(event, options = {}) {
   await requireAdminContext(event, options.authOptions);
 
-  const result = await query(
-    `select ${ORDER_SELECT_COLUMNS}
-       from store_orders o
-      order by o.created_at desc
-      limit 500`
-  );
-  return { items: await loadOrdersWithItems(result.rows) };
+  const params = event?.queryStringParameters ?? {};
+  const filters = [
+    ['status', 'o.status', 'store_order_status', ORDER_STATUSES],
+    ['fulfillmentStatus', 'o.fulfillment_status', 'store_order_fulfillment_status', FULFILLMENT_STATUSES]
+  ];
+  const where = [];
+  const values = [];
+  for (const [name, column, type, allowed] of filters) {
+    const value = params[name];
+    if (value === undefined || value === null || value === '') continue;
+    if (!allowed.includes(value)) {
+      throw new Error(`Validation: ${name} must be one of ${allowed.join(', ')}`);
+    }
+    values.push(value);
+    where.push(`${column} = $${values.length}::${type}`);
+  }
+  const condition = where.length ? `where ${where.join(' and ')}` : '';
+
+  const run = options.db?.query ?? query;
+  const [result, count] = await Promise.all([
+    run(
+      `select ${ORDER_SELECT_COLUMNS}
+         from store_orders o
+        ${condition}
+        order by o.created_at desc
+        limit ${ADMIN_ORDER_LIMIT}`,
+      values
+    ),
+    run(`select count(*)::int as total from store_orders o ${condition}`, values)
+  ]);
+  return {
+    items: await loadOrdersWithItems(result.rows, run),
+    total: count.rows[0]?.total ?? result.rows.length
+  };
+}
+
+// Sets where a paid order is in fulfillment. Any status can follow any other so
+// mistakes can be corrected; repeating the current status changes nothing.
+export async function setOrderFulfillment(event, orderId, payload, options = {}) {
+  await requireAdminContext(event, options.authOptions);
+
+  if (!UUID_PATTERN.test(orderId ?? '')) {
+    throw new Error('Validation: order id must be a valid UUID');
+  }
+  const fulfillmentStatus = payload?.fulfillmentStatus;
+  if (!FULFILLMENT_STATUSES.includes(fulfillmentStatus)) {
+    throw new Error(
+      `Validation: fulfillmentStatus must be one of ${FULFILLMENT_STATUSES.join(', ')}`
+    );
+  }
+
+  const db = options.db ?? { query, withTransaction };
+  const row = await db.withTransaction(async (client) => {
+    const existing = await client.query(
+      `select ${ORDER_SELECT_COLUMNS}
+         from store_orders o
+        where o.id = $1
+          for update`,
+      [orderId]
+    );
+    const current = existing.rows[0];
+    if (!current) {
+      throw new Error('Order not found');
+    }
+    if (current.fulfillment_status === fulfillmentStatus) {
+      return current;
+    }
+    if (fulfillmentStatus !== 'unfulfilled' && current.status !== 'paid') {
+      throw new Error(
+        `Conflict: only paid orders can be fulfilled (this order is ${current.status})`
+      );
+    }
+    const updated = await client.query(
+      `update store_orders as o
+          set fulfillment_status = $2::store_order_fulfillment_status,
+              updated_at = now()
+        where o.id = $1
+        returning ${ORDER_SELECT_COLUMNS}`,
+      [orderId, fulfillmentStatus]
+    );
+    return updated.rows[0];
+  });
+
+  const [order] = await loadOrdersWithItems([row], db.query);
+  return order;
 }

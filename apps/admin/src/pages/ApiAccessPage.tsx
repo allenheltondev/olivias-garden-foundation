@@ -6,6 +6,7 @@ import {
   type ApiAccessRequestQueueItem,
 } from '../api';
 import type { AdminSession } from '../auth/session';
+import { usePending } from '../services/pending';
 
 export interface ApiAccessPageProps {
   session: AdminSession;
@@ -38,6 +39,7 @@ export function ApiAccessPage({ session }: ApiAccessPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const { refresh } = usePending();
 
   // Switching tabs starts a new load without cancelling the old one, and the
   // slower of the two can land last. Only the most recent load may write to
@@ -77,6 +79,7 @@ export function ApiAccessPage({ session }: ApiAccessPageProps) {
         decision,
         notes[request.id]
       );
+      refresh(['api-requests']);
       setNotes((current) => {
         const next = { ...current };
         delete next[request.id];

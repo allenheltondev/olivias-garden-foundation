@@ -224,7 +224,7 @@ export function OkraExperience({
             </div>
             <div className="ok-stats__item">
               <span className="ok-stats__value">{stats!.seed_packets_sent.toLocaleString()}</span>
-              <span className="ok-stats__label">seed packets sent</span>
+              <span className="ok-stats__label">seed packets distributed</span>
             </div>
           </div>
         ) : null}

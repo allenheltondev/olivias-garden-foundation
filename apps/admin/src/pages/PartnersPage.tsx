@@ -40,7 +40,7 @@ function Attention({ report }: { report: PartnerReport }) {
     ['Due this week', report.followUpsDueThisWeek, 'this_week'],
   ];
   return <nav aria-label="Follow-ups" className="admin-partners__attention">
-    {items.map(([label, count, filter]) => <Link key={filter} to={`/partners?followUp=${filter}`}
+    {items.map(([label, count, filter]) => <Link key={filter} to={`/community/partners?followUp=${filter}`}
       className={filter === 'overdue' && count ? 'is-overdue' : undefined}>
       <strong>{count}</strong> {label}
     </Link>)}
@@ -58,7 +58,7 @@ function Report({ report }: { report: PartnerReport }) {
   const counts = (filter: string, labels: Record<string, string>, values: Record<string, number>) => {
     const present = Object.entries(labels).filter(([id]) => values[id]);
     return present.length ? <ul>{present.map(([id, label]) => <li key={id}>
-      <Link to={`/partners?${filter}=${id}`}>{label} <strong>{values[id]}</strong></Link>
+      <Link to={`/community/partners?${filter}=${id}`}>{label} <strong>{values[id]}</strong></Link>
     </li>)}</ul> : <p>None yet</p>;
   };
   return <details className="admin-partners__panel">
@@ -94,7 +94,7 @@ function NewPartner({ token, onCancel }: { token: string; onCancel: () => void }
         try {
           const { partner } = await createPartner(token, body);
           // Not if they have already gone somewhere else.
-          if (open.current) navigate(`/partners/${partner.id}`);
+          if (open.current) navigate(`/community/partners/${partner.id}`);
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 409 && err.message.startsWith('Possible duplicate'))) throw err;
           setDuplicate(err.message.split(' Nothing was saved')[0].replace(/, id [0-9a-f-]{36}/g, ''));
@@ -119,7 +119,7 @@ function Row({ partner }: { partner: PartnerSummary }) {
   return <li className={`admin-partners__row ${partner.followUpOverdue ? 'is-overdue' : ''}`.trim()}>
     <div>
       <p className="admin-partners__title">
-        <Link to={`/partners/${partner.id}`}>{partner.orgName}</Link>
+        <Link to={`/community/partners/${partner.id}`}>{partner.orgName}</Link>
         <span className="admin-partners__pill">{PARTNER_STATUSES[partner.status]}</span>
       </p>
       <p>{[PARTNER_SOURCES[partner.source], PARTNER_TYPES[partner.primaryType], ...partner.tags.map((tag) => PARTNER_TYPES[tag]), place].filter(Boolean).join(' · ')}</p>

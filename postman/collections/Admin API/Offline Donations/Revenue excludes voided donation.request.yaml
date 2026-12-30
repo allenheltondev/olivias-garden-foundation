@@ -1,0 +1,21 @@
+$kind: http-request
+name: Revenue excludes voided donation
+method: GET
+url: '{{baseUrl}}/admin/finance/revenue?from=2026-01-05T06:00:00Z&to=2026-01-06T06:00:00Z&granularity=day'
+order: 3515
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Revenue excludes voided donation", function () {
+          pm.response.to.have.status(200);
+          const totals = pm.response.json().totals;
+          pm.expect(totals.donationOfflineCents).to.be.a("number");
+          pm.expect(totals.totalCents).to.eql(totals.donationOneTimeCents + totals.donationRecurringCents + totals.donationOfflineCents + totals.merchandiseCents);
+          pm.expect(totals.donationOfflineCents).to.eql(Number(pm.globals.get("offlineDonationCentsBeforeVoid")) - 25000);
+          pm.globals.unset("offlineDonationCentsBeforeVoid");
+      });

@@ -1,0 +1,94 @@
+/* Money section */
+.admin-money > * { min-width: 0; }
+
+.money-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.money-range label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.money-range select {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--og-color-soil);
+  border-radius: var(--og-radius-md);
+  background: var(--og-color-paper);
+  color: var(--og-color-soil);
+  font: inherit;
+  font-weight: 400;
+}
+
+.money-range p { margin: 0; font-size: 0.9rem; color: var(--og-color-soil); }
+
+.money-unavailable { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+
+.money-card { padding: 1rem; min-width: 0; }
+.money-card > .og-card-body { min-width: 0; }
+.money-card__title { margin: 0 0 0.5rem; font-size: 1.15rem; }
+.money-card__subtitle { margin: 1.25rem 0 0.25rem; font-size: 1rem; }
+.money-card .og-empty-state--compact { padding: 0; border: 0; background: transparent; box-shadow: none; }
+
+.money-verdict { margin: 0 0 0.75rem; font-weight: 600; }
+
+/* Label on the left, value on the right, on every screen. */
+.money-facts { max-width: 34rem; margin: 0; }
+.money-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid rgba(79, 56, 37, 0.1);
+}
+.money-facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.money-table-wrap { border: 1px solid rgba(79, 56, 37, 0.14); background: var(--og-color-paper); }
+
+.money-table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+.money-table--overview { min-width: 52rem; }
+
+.money-table th,
+.money-table td {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid rgba(79, 56, 37, 0.1);
+  text-align: right;
+}
+.money-table td { white-space: nowrap; }
+.money-table thead th { vertical-align: bottom; font-size: 0.82rem; }
+.money-table tfoot th,
+.money-table tfoot td { border-top: 2px solid var(--og-color-soil); border-bottom: 0; font-weight: 700; }
+
+/* The row name stays put while the figures scroll on a phone. */
+.money-table tr > th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--og-color-paper);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.money-definitions { font-size: 0.9rem; overflow-wrap: anywhere; }
+.money-definitions summary { min-height: 2.75rem; cursor: pointer; align-content: center; }
+.money-definitions dl { display: grid; gap: 0.5rem; margin: 0; }
+.money-definitions dt { font-weight: 600; }
+.money-definitions dd { margin: 0; }
+
+.admin-money .admin-in-kind { margin-top: 0; }

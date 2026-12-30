@@ -1,0 +1,28 @@
+$kind: http-request
+name: List Seed Handouts - After Void
+description: The voided hand-out stays in history and leaves the total.
+method: GET
+url: '{{okraAdminBaseUrl}}/seed-handouts?from=2000-01-02&to=2000-01-02'
+order: 12865
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-list-voided
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+      const mine = body.data.find(function (h) { return h.id === pm.collectionVariables.get("seedHandoutId"); });
+
+      pm.test("Keeps the voided hand-out but not its packets", function () {
+          pm.expect(mine.voidedAt).to.be.a("string");
+          const active = body.data.filter(function (h) { return !h.voidedAt; });
+          pm.expect(body.activeHandouts).to.eql(active.length);
+          pm.expect(body.activePackets).to.eql(active.reduce(function (sum, h) { return sum + h.packets; }, 0));
+      });

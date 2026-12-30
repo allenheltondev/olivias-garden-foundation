@@ -30,6 +30,7 @@ import {
   uploadWorkshopImage,
 } from '../api';
 import type { AdminSession } from '../auth/session';
+import './community-store.css';
 
 export interface WorkshopsPageProps {
   session: AdminSession;
@@ -114,8 +115,7 @@ function formatDate(iso: string | null): string {
 
 export function WorkshopsPage({ session }: WorkshopsPageProps) {
   const [workshops, setWorkshops] = useState<AdminWorkshop[]>([]);
-  const [signups, setSignups] = useState<AdminWorkshopSignup[]>([]);
-  const [signupsWorkshopId, setSignupsWorkshopId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingWorkshops, setLoadingWorkshops] = useState(true);
   const [info, setInfo] = useState<string | null>(null);
@@ -176,21 +176,6 @@ export function WorkshopsPage({ session }: WorkshopsPageProps) {
     await refresh();
   };
 
-  const handleViewSignups = async (workshopId: string) => {
-    setSignupsWorkshopId(workshopId);
-    setError(null);
-    try {
-      const next = await listAdminWorkshopSignups(session.accessToken, workshopId);
-      setSignups(next);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load signups.');
-    }
-  };
-
-  const signupsWorkshop = signupsWorkshopId
-    ? workshops.find((workshop) => workshop.id === signupsWorkshopId) ?? null
-    : null;
-
   return (
     <section className="admin-section">
       <PageHeading title="Hands-on workshops">
@@ -215,130 +200,62 @@ export function WorkshopsPage({ session }: WorkshopsPageProps) {
           {loadingWorkshops ? <p role="status">Loading workshops…</p> : !error && workshops.length === 0 ? (
             <EmptyState compact icon="tools" title="No workshops yet"><p>Choose New workshop to prepare a session before publishing it.</p></EmptyState>
           ) : (
-            workshops.map((workshop) => (
-              <div
-                key={workshop.id}
-                className={`admin-workshops__row${workshop.id === signupsWorkshopId ? ' is-active' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="admin-workshops__row-body"
-                  onClick={() => openEditModal(workshop)}
-                >
-                  <span className="admin-workshops__row-title">
-                    <strong>{workshop.title}</strong>
-                    <small>{workshop.slug}</small>
-                  </span>
-                  <span className="admin-workshops__row-meta">
-                    <strong>{formatStatus(workshop.status)}</strong>
-                    <small>
-                      {formatDate(workshop.workshop_date)}
-                      {' · '}
-                      {workshop.is_paid
-                        ? formatMoney(workshop.price_cents, workshop.currency)
-                        : 'Free'}
-                    </small>
-                  </span>
-                  <span className="admin-workshops__row-counts">
-                    <strong>
-                      R {workshop.signup_counts.registered}
-                      {' · '}W {workshop.signup_counts.waitlisted}
-                      {' · '}I {workshop.signup_counts.interested}
-                    </strong>
-                    <small>signups</small>
-                  </span>
-                </button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleViewSignups(workshop.id)}
-                >
-                  Signups
-                </Button>
-              </div>
-            ))
+            workshops.map((workshop) => {
+              const open = workshop.id === openId;
+              const panelId = `signups-${workshop.id}`;
+              const counts = workshop.signup_counts;
+              const total = counts.registered + counts.waitlisted + counts.interested;
+              return (
+                <div key={workshop.id} className="admin-workshops__item">
+                  <div className={`admin-workshops__row${open ? ' is-active' : ''}`}>
+                    <button
+                      type="button"
+                      className="admin-workshops__row-body"
+                      aria-expanded={open}
+                      aria-controls={open ? panelId : undefined}
+                      onClick={() => setOpenId(open ? null : workshop.id)}
+                    >
+                      <span className="admin-workshops__row-title">
+                        <strong>{workshop.title}</strong>
+                        <small>{workshop.slug}</small>
+                      </span>
+                      <span className="admin-workshops__row-meta">
+                        <strong>{formatStatus(workshop.status)}</strong>
+                        <small>
+                          {formatDate(workshop.workshop_date)}
+                          {' · '}
+                          {workshop.is_paid
+                            ? formatMoney(workshop.price_cents, workshop.currency)
+                            : 'Free'}
+                        </small>
+                      </span>
+                      <span className="admin-workshops__row-counts">
+                        <strong>{total} {total === 1 ? 'sign-up' : 'sign-ups'}</strong>
+                        <small>
+                          {counts.registered} registered · {counts.waitlisted} waitlist · {counts.interested} interested
+                        </small>
+                      </span>
+                    </button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`Edit ${workshop.title}`}
+                      onClick={() => openEditModal(workshop)}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                  {open ? (
+                    <div id={panelId} className="admin-workshops__panel">
+                      <WorkshopSignups accessToken={session.accessToken} workshopId={workshop.id} />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })
           )}
         </div>
       </Card>
-
-      {signupsWorkshopId && signupsWorkshop ? (
-        <Card className="admin-workshops__signups-card">
-          <div className="admin-workshops__list-header">
-            <div>
-              <p className="og-section-label">Signups</p>
-              <h3>{signupsWorkshop.title}</h3>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSignupsWorkshopId(null);
-                setSignups([]);
-              }}
-            >
-              Close
-            </Button>
-          </div>
-          <p className="admin-workshops__table-hint">On smaller screens, scroll the table to see all sign-up details.</p>
-          <div className="admin-table-scroll" role="region" aria-label="Workshop sign-ups" tabIndex={0}>
-          <table className="admin-workshops__signups-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Status</th>
-                <th>Payment</th>
-                <th>Amount</th>
-                <th>Signed up at</th>
-                <th>Cancelled</th>
-              </tr>
-            </thead>
-            <tbody>
-              {signups.map((signup) => {
-                const isCancelled = signup.cancelled_at !== null;
-                // Cancelled paid rows are the audit trail for "user paid
-                // and asked to cancel — admin still needs to refund."
-                // Surface them dimmed, but rely on the explicit
-                // "Cancelled X — refund pending" copy in the last column
-                // to carry the state — not color alone.
-                return (
-                  <tr
-                    key={signup.id}
-                    className={isCancelled ? 'admin-workshops__signups-row--cancelled' : undefined}
-                    style={isCancelled ? { opacity: 0.7 } : undefined}
-                  >
-                    <td>{signup.user_name ?? '—'}</td>
-                    <td>{signup.user_email ?? '—'}</td>
-                    <td>{formatSignupKind(signup.kind)}</td>
-                    <td>
-                      {signup.payment_status === 'not_required'
-                        ? '—'
-                        : signup.payment_status === 'paid'
-                        ? `Paid ${signup.paid_at ? `(${formatDate(signup.paid_at)})` : ''}`.trim()
-                        : signup.payment_status === 'pending'
-                        ? 'Pending'
-                        : 'Refunded'}
-                    </td>
-                    <td>{formatMoney(signup.amount_cents, signup.currency)}</td>
-                    <td>{formatDate(signup.created_at)}</td>
-                    <td>
-                      {isCancelled
-                        ? signup.payment_status === 'paid'
-                          ? `Cancelled ${formatDate(signup.cancelled_at)} — refund pending`
-                          : `Cancelled ${formatDate(signup.cancelled_at)}`
-                        : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-              {signups.length === 0 ? (
-                <tr><td colSpan={7}>No signups yet.</td></tr>
-              ) : null}
-            </tbody>
-          </table>
-          </div>
-        </Card>
-      ) : null}
 
       <WorkshopFormModal
         accessToken={session.accessToken}
@@ -349,6 +266,102 @@ export function WorkshopsPage({ session }: WorkshopsPageProps) {
         onDeleted={handleDeleted}
       />
     </section>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Sign-ups for one workshop
+// ─────────────────────────────────────────────────────────────────────
+
+function WorkshopSignups({ accessToken, workshopId }: { accessToken: string; workshopId: string }) {
+  const [signups, setSignups] = useState<AdminWorkshopSignup[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    listAdminWorkshopSignups(accessToken, workshopId)
+      .then((next) => {
+        if (active) setSignups(next);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load signups.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, workshopId, attempt]);
+
+  if (error) {
+    return (
+      <FormFeedback tone="error">
+        {error}{' '}
+        <Button size="sm" variant="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</Button>
+      </FormFeedback>
+    );
+  }
+  if (!signups) return <p role="status">Loading sign-ups…</p>;
+  if (signups.length === 0) return <p className="admin-workshops__no-signups">No signups yet.</p>;
+
+  return (
+    <>
+      <p className="admin-workshops__table-hint">On smaller screens, scroll the table to see all sign-up details.</p>
+      <div className="admin-table-scroll" role="region" aria-label="Workshop sign-ups" tabIndex={0}>
+        <table className="admin-workshops__signups-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Status</th>
+              <th>Payment</th>
+              <th>Amount</th>
+              <th>Signed up at</th>
+              <th>Cancelled</th>
+            </tr>
+          </thead>
+          <tbody>
+            {signups.map((signup) => {
+              const isCancelled = signup.cancelled_at !== null;
+              // Cancelled paid rows are the audit trail for "user paid
+              // and asked to cancel — admin still needs to refund."
+              // Surface them dimmed, but rely on the explicit
+              // "Cancelled X — refund pending" copy in the last column
+              // to carry the state — not color alone.
+              return (
+                <tr
+                  key={signup.id}
+                  className={isCancelled ? 'admin-workshops__signups-row--cancelled' : undefined}
+                  style={isCancelled ? { opacity: 0.7 } : undefined}
+                >
+                  <td>{signup.user_name ?? '—'}</td>
+                  <td>{signup.user_email ?? '—'}</td>
+                  <td>{formatSignupKind(signup.kind)}</td>
+                  <td>
+                    {signup.payment_status === 'not_required'
+                      ? '—'
+                      : signup.payment_status === 'paid'
+                      ? `Paid ${signup.paid_at ? `(${formatDate(signup.paid_at)})` : ''}`.trim()
+                      : signup.payment_status === 'pending'
+                      ? 'Pending'
+                      : 'Refunded'}
+                  </td>
+                  <td>{formatMoney(signup.amount_cents, signup.currency)}</td>
+                  <td>{formatDate(signup.created_at)}</td>
+                  <td>
+                    {isCancelled
+                      ? signup.payment_status === 'paid'
+                        ? `Cancelled ${formatDate(signup.cancelled_at)} — refund pending`
+                        : `Cancelled ${formatDate(signup.cancelled_at)}`
+                      : '—'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

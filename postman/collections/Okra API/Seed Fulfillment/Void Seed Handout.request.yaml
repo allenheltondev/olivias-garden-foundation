@@ -1,0 +1,30 @@
+$kind: http-request
+name: Void Seed Handout
+description: Voids the hand-out, un-counts its packets and keeps the record.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts/{{seedHandoutId}}/void'
+order: 12850
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-void
+body:
+  mode: raw
+  raw: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("The hand-out is voided and kept", function () {
+          const handout = pm.response.json().handout;
+          pm.expect(handout.packets).to.eql(3);
+          pm.expect(handout.voidedAt).to.be.a("string");
+          pm.collectionVariables.set("seedHandoutVoidedAt", handout.voidedAt);
+      });

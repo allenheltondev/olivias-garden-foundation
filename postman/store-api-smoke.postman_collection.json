@@ -93,6 +93,28 @@
       ]
     },
     {
+      "name": "Setting order fulfillment requires authentication",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"fulfillmentStatus\":\"shipped\"}" },
+        "url": "{{baseUrl}}/admin/orders/00000000-0000-4000-8000-000000000000/fulfillment"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected status', () => pm.response.to.have.status(401));",
+              "pm.test('Error contract is stable', () => pm.expect(pm.response.json().error).to.be.a('string'));",
+              "pm.test('Correlation ID is returned', () => pm.expect(pm.response.headers.get('x-correlation-id')).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Unknown route stays 404",
       "request": {
         "method": "GET",

@@ -54,6 +54,15 @@ scripts:
           pm.expect(sum("fulfilled")).to.eql(body.totals.fulfilled);
       });
 
+      pm.test("Hand-outs are kept apart from requests and add up", function () {
+          [body.totals].concat(body.buckets).forEach(function (scope) {
+              pm.expect(scope.handedOut).to.have.all.keys("handouts", "packets");
+              pm.expect(scope.packetsDistributed).to.eql(scope.fulfilled + scope.handedOut.packets);
+          });
+          const packets = body.buckets.reduce(function (total, b) { return total + b.handedOut.packets; }, 0);
+          pm.expect(packets).to.eql(body.totals.handedOut.packets);
+      });
+
       pm.test("Budget month has a labelled projection and explicit boundaries", function () {
           const budget = body.budget;
           pm.expect(budget.period).to.include.keys("month", "start", "end", "timeZone", "daysInMonth", "elapsedDays", "remainingDays");

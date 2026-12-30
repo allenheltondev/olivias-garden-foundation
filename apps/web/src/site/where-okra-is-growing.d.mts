@@ -34,7 +34,7 @@ export interface WhereOkraIsGrowingModel {
     gardens: number;
     countries: number;
     regions: number;
-    seedPacketsMailed: number;
+    seedPacketsDistributed: number;
     photosShared: number;
   };
   byRegion: OkraRegionCount[];

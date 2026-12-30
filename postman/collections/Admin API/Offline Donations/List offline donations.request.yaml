@@ -1,0 +1,21 @@
+$kind: http-request
+name: List offline donations
+method: GET
+url: '{{baseUrl}}/admin/finance/offline-donations?from=2026-01-01&to=2026-01-31'
+order: 3507
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("List offline donations", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(body.donations).to.be.an("array");
+          const active = body.donations.filter(d => !d.voidedAt).reduce((sum, d) => sum + d.amountCents, 0);
+          pm.expect(body.totalCents).to.eql(active);
+          if (pm.variables.get("financeTestDatabase") === "true") {
+              const rows = body.donations.filter(d => d.id === "7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30");
+              pm.expect(rows).to.have.length(1);
+              pm.expect(rows[0]).to.include({receivedDate:"2026-01-05", amountCents:25000, method:"check", checkNumber:"1042", voidedAt:null});
+          }
+      });

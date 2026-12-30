@@ -18,6 +18,9 @@
  *   left out of committed and projected expense until an admin releases them.
  * - Only mailed requests cost money. In-person exchanges are counted but cost
  *   nothing to fulfill.
+ * - Packets handed out with no request behind them (seed-handouts.mjs) are
+ *   shown beside the request figures, never in them, and cost nothing. They
+ *   take no part in the budget or the projection.
  * - Incurred cost uses an actual cost recorded on the request when there is
  *   one, otherwise its estimate: the packet cost snapshotted when it was marked
  *   done, or for older requests the settings version in effect at handledAt.
@@ -38,6 +41,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { createDbClient } from '../../scripts/db-client.mjs';
+import { loadActiveHandouts } from './seed-handouts.mjs';
 import { moneyOf, toGift, GRANULARITIES } from './pay-it-forward-report.mjs';
 import {
   costPerPacketCents,
@@ -63,6 +67,8 @@ export const FORECAST_FORMULA =
 export const DEFINITIONS = {
   received: 'Seed requests made in the range, by the day they were made, whatever happened to them since.',
   fulfilled: 'Requests marked done (seeds sent) in the range, by the day they were marked done. A request that was undone is not counted.',
+  handedOut: 'Seed packets handed out in person with no seed request, by the day they were handed out: how many hand-outs were recorded and how many packets they covered. Voided ones are left out. Not requests, so not in received or fulfilled, and they cost nothing to mail.',
+  packetsDistributed: 'Packets that reached people in the range: one for each fulfilled request plus the packets handed out.',
   cancelled: 'Requests cancelled in the range.',
   enteredWaitlist: 'Requests made in the range that joined the waitlist because it was on.',
   releasedFromWaitlist: 'Waitlisted requests an admin released into the open queue in the range.',
@@ -337,13 +343,14 @@ function bucketLocator(starts) {
  * @param {object} input
  * @param {{from: Date, to: Date, granularity: string}} input.range
  * @param {Array} input.requests normalized requests (all of them)
+ * @param {Array<{handedOutOn: string, packets: number}>} [input.handouts] active hand-outs (all of them)
  * @param {object} input.settings current settings
  * @param {Array} input.versions every settings version
  * @param {Array|null} input.donations gifts (toGift shape) covering the range and this month, or null
  * @param {Date} input.now
  * @param {Map<number, object>} [input.alerts]
  */
-export function buildSeedFulfillmentReport({ range, requests, settings, versions, donations, now, alerts }) {
+export function buildSeedFulfillmentReport({ range, requests, handouts = [], settings, versions, donations, now, alerts }) {
   const timeZone = settings.budgetTimeZone;
   const { from, to, granularity } = range;
   const received = requests.filter((r) => within(r.createdAt, from, to));
@@ -351,16 +358,23 @@ export function buildSeedFulfillmentReport({ range, requests, settings, versions
   const cancelled = requests.filter((r) => r.status === 'cancelled' && within(r.cancelledAt, from, to));
   const enteredWaitlist = requests.filter((r) => within(r.waitlistedAt, from, to));
   const released = requests.filter((r) => within(r.releasedFromWaitlistAt, from, to));
+  // A hand-out has a day, not a time: it counts from local midnight.
+  const handedOut = handouts
+    .map((h) => ({ packets: h.packets, at: parseZonedDate(h.handedOutOn, timeZone).toISOString() }))
+    .filter((h) => within(h.at, from, to));
   const rangeDonations = donations ? donations.filter((gift) => within(gift.paidAt, from, to)) : null;
 
   const totalsFor = (subset) => {
     const costs = costTotals(subset.fulfilled, versions);
     const netDonationsCents = netOf(subset.donations);
+    const handedOutPackets = subset.handedOut.reduce((sum, h) => sum + h.packets, 0);
     return {
       received: subset.received.length,
       receivedMail: subset.received.filter((r) => r.fulfillmentMethod === 'mail').length,
       fulfilled: subset.fulfilled.length,
       fulfilledMail: costs.packets,
+      handedOut: { handouts: subset.handedOut.length, packets: handedOutPackets },
+      packetsDistributed: subset.fulfilled.length + handedOutPackets,
       cancelled: subset.cancelled.length,
       enteredWaitlist: subset.enteredWaitlist.length,
       releasedFromWaitlist: subset.released.length,
@@ -377,7 +391,7 @@ export function buildSeedFulfillmentReport({ range, requests, settings, versions
   // the work grows with events plus buckets, not events × buckets.
   const starts = bucketStarts(range, timeZone);
   const groups = starts.map(() => ({
-    received: [], fulfilled: [], cancelled: [], enteredWaitlist: [], released: [],
+    received: [], fulfilled: [], handedOut: [], cancelled: [], enteredWaitlist: [], released: [],
     donations: rangeDonations ? [] : null
   }));
   const locate = bucketLocator(starts);
@@ -389,6 +403,7 @@ export function buildSeedFulfillmentReport({ range, requests, settings, versions
   };
   group(received, 'received', (r) => r.createdAt);
   group(fulfilled, 'fulfilled', (r) => r.handledAt);
+  group(handedOut, 'handedOut', (h) => h.at);
   group(cancelled, 'cancelled', (r) => r.cancelledAt);
   group(enteredWaitlist, 'enteredWaitlist', (r) => r.waitlistedAt);
   group(released, 'released', (r) => r.releasedFromWaitlistAt);
@@ -412,7 +427,7 @@ export function buildSeedFulfillmentReport({ range, requests, settings, versions
       effectiveFrom: settings.effectiveFrom
     },
     donationsAvailable: donations !== null,
-    totals: totalsFor({ received, fulfilled, cancelled, enteredWaitlist, released, donations: rangeDonations }),
+    totals: totalsFor({ received, fulfilled, handedOut, cancelled, enteredWaitlist, released, donations: rangeDonations }),
     buckets,
     current: {
       asOf: now.toISOString(),
@@ -511,15 +526,17 @@ export async function loadSeedDonations({ from, to }, makeDbClient = createDbCli
 export async function getSeedFulfillmentReport(params, {
   now = new Date(),
   loadRequests = loadFulfillmentRequests,
+  loadHandouts = loadActiveHandouts,
   loadDonations = loadSeedDonations,
   loadAlerts = async () => new Map()
 } = {}) {
   const settings = await getCurrentSettings();
   const range = resolveFulfillmentRange(params, settings.budgetTimeZone, now);
   const month = monthPeriod(now, settings.budgetTimeZone);
-  const [versions, requests, alerts] = await Promise.all([
+  const [versions, requests, handouts, alerts] = await Promise.all([
     getSettingsHistory(settings),
     loadRequests(),
+    loadHandouts(),
     loadAlerts(month.key, settings.alertThresholdsPercent)
   ]);
   const donationWindow = {
@@ -527,5 +544,5 @@ export async function getSeedFulfillmentReport(params, {
     to: new Date(Math.max(range.to.getTime(), month.end.getTime()))
   };
   const donations = await loadDonations(donationWindow);
-  return buildSeedFulfillmentReport({ range, requests, settings, versions, donations, now, alerts });
+  return buildSeedFulfillmentReport({ range, requests, handouts, settings, versions, donations, now, alerts });
 }
