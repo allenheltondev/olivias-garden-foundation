@@ -341,7 +341,7 @@ function PartnerDetail({ id, token }: { id: string; token: string }) {
     setSaved(part);
   };
 
-  const back = <Link to="/partners">&larr; All partners</Link>;
+  const back = <Link to="/community/partners">&larr; All partners</Link>;
   if (loadError) {
     return <section className="admin-section">{back}<p role="alert">{loadError} <Button size="sm" onClick={() => setRefresh((n) => n + 1)}>Retry</Button></p></section>;
   }

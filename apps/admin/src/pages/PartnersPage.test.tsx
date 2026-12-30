@@ -44,8 +44,8 @@ const report = {
 } as PartnersApi.PartnerReport;
 
 const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><Navigator /><Routes>
-  <Route path="/partners" element={<PartnersPage session={session} />} />
-  <Route path="/partners/:id" element={<PartnerDetailPage session={session} />} />
+  <Route path="/community/partners" element={<PartnersPage session={session} />} />
+  <Route path="/community/partners/:id" element={<PartnerDetailPage session={session} />} />
 </Routes></MemoryRouter>);
 /** Browser history and links outside the page, without waiting for it. */
 let go: ReturnType<typeof useNavigate>;
@@ -69,18 +69,18 @@ describe('PartnersPage', () => {
   it('does not pull someone back when a slow add finishes after they left', async () => {
     let finish!: (value: PartnersApi.PartnerResult) => void;
     vi.mocked(createPartner).mockReturnValue(new Promise((done) => { finish = done; }));
-    open('/partners');
+    open('/community/partners');
     fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }));
     fireEvent.submit(screen.getByRole('form', { name: 'Add a partner' }));
     await waitFor(() => expect(createPartner).toHaveBeenCalled());
-    act(() => { void go('/partners/p2'); });
+    act(() => { void go('/community/partners/p2'); });
     await screen.findByRole('heading', { name: 'Example Test Garden' });
     await act(async () => finish({ partner }));
     expect(getPartner).not.toHaveBeenCalledWith('token', 'p1');
   });
 
   it('highlights only overdue follow-ups and shows the report', async () => {
-    open('/partners');
+    open('/community/partners');
     const row = (await screen.findByText('Example Test Garden')).closest('li')!;
     expect(row.className).toContain('is-overdue');
     expect(row.textContent).toContain('Overdue: Jan 2, 2020 (Tester)');
@@ -88,7 +88,7 @@ describe('PartnersPage', () => {
     expect(screen.getByText('Later Test School').closest('li')!.className).not.toContain('is-overdue');
     const followUps = await screen.findByRole('navigation', { name: 'Follow-ups' });
     expect(followUps.textContent).toBe('1 Overdue5 Due this week');
-    expect(within(followUps).getByRole('link', { name: '5 Due this week' }).getAttribute('href')).toBe('/partners?followUp=this_week');
+    expect(within(followUps).getByRole('link', { name: '5 Due this week' }).getAttribute('href')).toBe('/community/partners?followUp=this_week');
     fireEvent.click(screen.getByText('Report'));
     const totals = screen.getByRole('region', { name: 'Partner report' });
     expect(totals.textContent).toContain('Packs sent4');
@@ -101,7 +101,7 @@ describe('PartnersPage', () => {
   });
 
   it('sends every filter, the search and the sort', async () => {
-    open('/partners?offset=50');
+    open('/community/partners?offset=50');
     await screen.findByText('Example Test Garden');
     type('Type', 'school');
     type('Status', 'listed');
@@ -118,7 +118,7 @@ describe('PartnersPage', () => {
 
   it('tells apart no partners, no matches and a failure', async () => {
     vi.mocked(listPartners).mockResolvedValue({ partners: [], total: 0 });
-    open('/partners');
+    open('/community/partners');
     await screen.findByText('No partners yet. Add the first one.');
     vi.mocked(listPartners).mockRejectedValueOnce(new Error('down'));
     type('Type', 'school');
@@ -129,7 +129,7 @@ describe('PartnersPage', () => {
 
   it('exports what is filtered and says when it fails', async () => {
     vi.mocked(exportPartners).mockRejectedValue(new Error('Too many partners'));
-    open('/partners?type=school&offset=50');
+    open('/community/partners?type=school&offset=50');
     await screen.findByText('Example Test Garden');
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
     await screen.findByText('Too many partners');
@@ -138,7 +138,7 @@ describe('PartnersPage', () => {
 
   it('warns about a duplicate, then saves it on request with the same id', async () => {
     vi.mocked(createPartner).mockRejectedValueOnce(new ApiError('Possible duplicate of Example Test Garden (same email, id 00000000-0000-4000-8000-000000000001). Nothing was saved.', 409));
-    open('/partners');
+    open('/community/partners');
     fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }));
     const form = screen.getByRole('form', { name: 'Add a partner' });
     fireEvent.change(within(form).getByLabelText('Organization *'), { target: { value: 'Example Test Garden' } });
@@ -173,7 +173,7 @@ describe('PartnerDetailPage', () => {
   };
 
   it('sends only the details that changed', async () => {
-    open('/partners/p1');
+    open('/community/partners/p1');
     const details = await form('Details');
     fireEvent.change(within(details).getByLabelText('Contact name'), { target: { value: 'New Person' } });
     fireEvent.change(within(details).getByLabelText(/^Mailing: city/), { target: { value: 'Newtown' } });
@@ -186,7 +186,7 @@ describe('PartnerDetailPage', () => {
 
   it('logs outreach, and a retry after a failure keeps the same id', async () => {
     vi.mocked(savePartnerPart).mockRejectedValueOnce(new Error('Timed out'));
-    open('/partners/p1');
+    open('/community/partners/p1');
     const log = await openForm('Log outreach');
     fireEvent.change(within(log).getByLabelText('Direction *'), { target: { value: 'outbound' } });
     fireEvent.change(within(log).getByLabelText('Summary *'), { target: { value: 'They said yes' } });
@@ -204,7 +204,7 @@ describe('PartnerDetailPage', () => {
   });
 
   it('shows outreach and status changes in one timeline, and an overdue follow-up', async () => {
-    open('/partners/p1');
+    open('/community/partners/p1');
     const timeline = await screen.findByRole('list', { name: 'Timeline' });
     expect(timeline.textContent).toContain('Introduced the seed project');
     expect(timeline.textContent).toContain('Status: Prospect to Contacted');
@@ -212,7 +212,7 @@ describe('PartnerDetailPage', () => {
   });
 
   it('changes the status with a note', async () => {
-    open('/partners/p1');
+    open('/community/partners/p1');
     const status = await openForm('Change status');
     fireEvent.change(within(status).getByLabelText('Status *'), { target: { value: 'replied' } });
     fireEvent.change(within(status).getByLabelText('Note'), { target: { value: 'Wrote back' } });
@@ -222,7 +222,7 @@ describe('PartnerDetailPage', () => {
   });
 
   it('records a pack with its seeds', async () => {
-    open('/partners/p1');
+    open('/community/partners/p1');
     const pack = await openForm('Record a seed pack');
     fireEvent.click(within(pack).getByRole('button', { name: 'Add another seed' }));
     const seed = within(within(pack).getByRole('group', { name: 'Seed 2' }));
@@ -239,7 +239,7 @@ describe('PartnerDetailPage', () => {
 
   it('looks up a city pin from the public city only, and stops if it is not found', async () => {
     vi.mocked(findCityLocation).mockResolvedValueOnce(null).mockResolvedValueOnce({ lat: 30.1, lng: -97.2 });
-    open('/partners/p1');
+    open('/community/partners/p1');
     const profile = await form('Public profile');
     fireEvent.click(within(profile).getByLabelText('They agreed to be on the okra map'));
     fireEvent.click(within(profile).getByLabelText('They approved exactly the public text above'));
@@ -256,7 +256,7 @@ describe('PartnerDetailPage', () => {
   });
 
   it('asks for coordinates only for an exact pin', async () => {
-    open('/partners/p1');
+    open('/community/partners/p1');
     const profile = within(await form('Public profile'));
     expect(profile.queryByLabelText(/Pin location/)).toBeNull();
     fireEvent.click(profile.getByLabelText('They agreed to be on the okra map'));
@@ -268,7 +268,7 @@ describe('PartnerDetailPage', () => {
 
   it('offers no public profile to a for-profit resource sharer', async () => {
     vi.mocked(getPartner).mockResolvedValue({ partner: { ...partner, tags: ['for_profit_resource_sharer'] } });
-    open('/partners/p1');
+    open('/community/partners/p1');
     await screen.findByText(/never shown as partners/);
     expect(screen.queryByRole('form', { name: 'Public profile' })).toBeNull();
   });
@@ -277,10 +277,10 @@ describe('PartnerDetailPage', () => {
     const slow = later<PartnersApi.PartnerResult>();
     vi.mocked(setPartnerStatus).mockReturnValue(slow.promise);
     vi.mocked(getPartner).mockImplementation(async (_token, id) => ({ partner: { ...partner, id, orgName: id === 'p1' ? 'Partner A' : 'Partner B' } }));
-    open('/partners/p1');
+    open('/community/partners/p1');
     fireEvent.submit(await openForm('Change status'));
     await waitFor(() => expect(setPartnerStatus).toHaveBeenCalled());
-    act(() => { void go('/partners/p2'); });
+    act(() => { void go('/community/partners/p2'); });
     await screen.findByRole('heading', { name: 'Partner B' });
     await act(async () => slow.resolve({ partner: { ...partner, orgName: 'Partner A' } }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Partner B');
@@ -292,7 +292,7 @@ describe('PartnerDetailPage', () => {
     vi.mocked(setPartnerStatus).mockReturnValue(slow.promise);
     const replied = { ...partner, status: 'replied' as const };
     vi.mocked(updatePartner).mockResolvedValue({ partner: { ...replied, contactName: 'New Person' } });
-    open('/partners/p1');
+    open('/community/partners/p1');
     fireEvent.submit(await openForm('Change status'));
     const details = await form('Details');
     fireEvent.change(within(details).getByLabelText('Contact name'), { target: { value: 'New Person' } });
@@ -306,7 +306,7 @@ describe('PartnerDetailPage', () => {
 
   it('still saves after an earlier save fails', async () => {
     vi.mocked(setPartnerStatus).mockRejectedValue(new Error('Timed out'));
-    open('/partners/p1');
+    open('/community/partners/p1');
     fireEvent.submit(await openForm('Change status'));
     await screen.findByText('Timed out');
     fireEvent.submit(await form('Garden sign'));
@@ -315,7 +315,7 @@ describe('PartnerDetailPage', () => {
 
   it('says when a partner does not exist', async () => {
     vi.mocked(getPartner).mockRejectedValue(new ApiError('Partner not found', 404));
-    open('/partners/nope');
+    open('/community/partners/nope');
     await screen.findByText(/This partner was not found/);
   });
 });

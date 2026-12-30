@@ -613,6 +613,35 @@ export async function getAdminStats(accessToken: string): Promise<AdminStats> {
   );
 }
 
+/** Acrylic donor bee signs still to be laser cut. Only the count is read here. */
+export async function countPendingDonorBees(accessToken: string): Promise<number> {
+  const { total } = await requestJson<{ total: number }>(
+    `${getOkraAdminApiBaseUrl()}/donor-bees?status=pending&limit=1`,
+    accessToken
+  );
+  return total;
+}
+
+export interface BulkMailBatch {
+  id: string;
+  label: string | null;
+  status: 'preparing' | 'closing' | 'ready' | 'sending' | 'sent' | 'cancelled';
+  packetsPrepared: number;
+  envelopesPrepared: number;
+  requestCount: number;
+  /** A cancelled batch still handing its requests back to the open queue. */
+  releaseRemaining: number | null;
+}
+
+/** Every bulk mail batch, newest first, finished ones included. */
+export async function listBulkMailBatches(accessToken: string): Promise<BulkMailBatch[]> {
+  const { data } = await requestJson<{ data: BulkMailBatch[] }>(
+    `${getOkraAdminApiBaseUrl()}/requests/bulk-mail`,
+    accessToken
+  );
+  return data;
+}
+
 export async function listStoreOrders(accessToken: string): Promise<StoreOrder[]> {
   const response = await requestJson<{ items: StoreOrder[] }>(
     `${getStoreApiBaseUrl()}/admin/orders`,
