@@ -227,7 +227,7 @@ export const routes: AppRoute[] = [
   // Okra growing guides (/okra/<slug>), from src/site/okra-guides/content.
   ...okraGuideRoutes,
   { path: '/guides', label: 'Guides', title: 'Kitchen Garden Guides', description: garden.description, showInFooter: true, prerender: true },
-  { path: '/guides/texas-kitchen-garden-checklist', label: garden.title, title: garden.title, description: garden.description, ogType: 'article', prerender: true },
+  { path: '/guides/texas-kitchen-garden-checklist', label: garden.title, title: garden.title, description: garden.description, seoImage: garden.image, seoImageAlt: garden.imageAlt, ogType: 'article', prerender: true },
   ...storyRoutes,
 ];
 

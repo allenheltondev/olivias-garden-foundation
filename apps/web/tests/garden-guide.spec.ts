@@ -22,7 +22,7 @@ test('find the guide, walk every step and leave with a saved plan on a phone', a
   expect(await fits(page)).toBe(true);
   await page.getByRole('link', { name: guide.title }).click();
   const article = page.locator('article.garden-guide');
-  await expect(article.getByRole('heading', { level: 1 })).toHaveText('My first Texas garden');
+  await expect(article.getByRole('heading', { level: 1 })).toHaveText(guide.heading);
   await expect(article.getByRole('navigation', { name: 'Steps' }).getByRole('button')).toHaveCount(5);
   await expect(article.getByRole('heading', { name: guide.sections[0] })).toBeVisible();
 
@@ -74,6 +74,8 @@ test('find the guide, walk every step and leave with a saved plan on a phone', a
   const plan = article.locator('#my-plan');
   await expect(plan).toContainText('Collin County');
   await expect(plan).toContainText('5 gal buckets × 3');
+  await expect(plan).toContainText('Sow 1 in deep · 5 gal bucket');
+  await expect(plan.locator('.write-in')).toBeHidden();
   for (const title of guide.sections.slice(4))
     await expect(article.getByRole('heading', { name: title })).toBeVisible();
   await article.getByRole('checkbox').first().check();

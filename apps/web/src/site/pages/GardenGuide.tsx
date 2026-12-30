@@ -260,7 +260,7 @@ function Planner() {
     <article className="garden-guide planner">
       <header>
         <a href="/guides">← All guides</a>
-        <h1>My first Texas garden</h1>
+        <h1>{guide.heading}</h1>
         {step === 0 && <p>{guide.intro} Four quick questions. Skip any you’re unsure of.</p>}
       </header>
       <nav aria-label="Steps" className="stepper">
@@ -606,7 +606,9 @@ function Planner() {
         </div>
         <div className="plan-row">
           <p>
-            <b>My spot</b> {plan.spot || <span className="write-in" />} · {plan.bed ? 'Bed' : 'Buckets'}
+            <b>My spot</b> {plan.spot || <span className="write-in" />}
+            {plan.spot && ' · '}
+            <span className="where">{plan.bed ? 'Bed' : 'Buckets'}</span>
             {plan.sun.length > 0 && ' · ' + plan.sun.join(' · ')}
           </p>
           {edit(1, 'Change')}
@@ -621,7 +623,7 @@ function Planner() {
                 {c.seedDepthInches
                   ? 'Sow ' + c.seedDepthInches + ' in deep'
                   : 'Plant at the same depth as the pot'}{' '}
-                · {c.containerGallons} gal bucket
+                {!plan.bed && ' · ' + c.containerGallons + ' gal bucket'}
               </div>
               <div>
                 <b>Pick it</b> · {harvest[c.id]}
