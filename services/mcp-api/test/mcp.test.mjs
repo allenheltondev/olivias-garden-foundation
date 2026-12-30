@@ -423,6 +423,46 @@ describe('the endpoint', () => {
     assert.equal(body.name, 'Tee');
   });
 
+  it('sets an order\'s fulfillment status through the store API, safe to repeat', async () => {
+    const id = '0a0b0c0d-0000-4000-8000-000000000003';
+    responder = (_s, event) => ({ statusCode: 200, body: JSON.stringify({ id, ...JSON.parse(event.body) }) });
+    const key = await mint(['store:write']);
+    for (let i = 0; i < 2; i += 1) {
+      const result = await call(key, 'set_store_order_fulfillment', { id, fulfillment_status: 'shipped' });
+      assert.equal(result.isError, undefined);
+      assert.deepEqual(result.structuredContent.order, { id, fulfillmentStatus: 'shipped' });
+    }
+    const [{ service, event }] = fake.calls;
+    assert.equal(service, 'store');
+    assert.equal(event.httpMethod, 'PUT');
+    assert.equal(event.path, `/admin/orders/${id}/fulfillment`);
+    assert.deepEqual(JSON.parse(event.body), { fulfillmentStatus: 'shipped' });
+    assert.equal(event.requestContext.authorizer.isAdmin, 'true');
+  });
+
+  it('reports an unknown, unpaid or forbidden order change as a tool error', async () => {
+    const id = '0a0b0c0d-0000-4000-8000-000000000003';
+    const key = await mint(['store:write']);
+    for (const [statusCode, error] of [[404, 'Order not found'], [409, 'Conflict: only paid orders can be fulfilled'], [403, 'Forbidden: administrators only']]) {
+      responder = () => ({ statusCode, body: JSON.stringify({ error }) });
+      const result = await call(key, 'set_store_order_fulfillment', { id, fulfillment_status: 'fulfilled' });
+      assert.equal(result.isError, true);
+      assert.equal(result.content[0].text, `${statusCode}: ${error}`);
+    }
+  });
+
+  it('refuses a bad fulfillment status, and a read key, without calling the store API', async () => {
+    const id = '0a0b0c0d-0000-4000-8000-000000000003';
+    for (const [scope, fulfillment_status] of [['store:write', 'lost'], ['store:read', 'shipped']]) {
+      const result = await rpc(await mint([scope]), 'tools/call', {
+        name: 'set_store_order_fulfillment',
+        arguments: { id, fulfillment_status }
+      });
+      assert.ok(result.body.error || result.body.result.isError);
+    }
+    assert.equal(fake.calls.length, 0);
+  });
+
   it('passes a service\'s validation message back as a tool error', async () => {
     responder = () => ({ statusCode: 400, body: JSON.stringify({ error: 'slug must be lowercase kebab-case' }) });
     const result = await call(await mint(['store:write']), 'create_store_product', {
@@ -480,7 +520,7 @@ describe('the endpoint', () => {
   it('gives receipt and expense access only to the corresponding scopes', async () => {
     const reader = await mint(['expenses:read']);
     const writer = await mint(['expenses:write']);
-    assert.deepEqual(await toolNames(reader), ['get_expense_receipt', 'list_expenses', 'list_in_kind_contributions', 'whoami']);
+    assert.deepEqual(await toolNames(reader), ['get_expense_receipt', 'list_expenses', 'list_in_kind_contributions', 'list_offline_donations', 'whoami']);
     const tools = (await rpc(writer, 'tools/list')).body.result.tools;
     assert.equal(tools.find(t => t.name === 'void_expense').annotations.destructiveHint, true);
     assert.equal(tools.find(t => t.name === 'record_expense').annotations.idempotentHint, true);
@@ -739,9 +779,8 @@ describe('the endpoint', () => {
     assert.equal(fake.calls.some((c) => c.service === 'admin'), false);
 
     const out = (await call(await mint(['queues:read', 'expenses:read']), 'whats_pending', { preview: 5 })).structuredContent;
-    const admin = fake.calls.filter((c) => c.service === 'admin');
+    const admin = fake.calls.filter((c) => c.event.path === '/admin/finance/in-kind');
     assert.equal(admin.length, 1);
-    assert.equal(admin[0].event.path, '/admin/finance/in-kind');
     assert.deepEqual(admin[0].event.queryStringParameters, { from: since, to: today });
     assert.deepEqual(out.in_kind_acknowledgments, {
       since, owed: 2, under_threshold: 1,

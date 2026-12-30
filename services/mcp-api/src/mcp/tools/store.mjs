@@ -10,6 +10,7 @@ import { DESTRUCTIVE, READ, WRITE, ToolError, defined, guarded, idempotencyKey, 
 const STATUSES = ['draft', 'active', 'archived'];
 const KINDS = ['donation', 'merchandise', 'ticket', 'sponsorship', 'other'];
 const FULFILLMENT = ['none', 'digital', 'shipping', 'pickup'];
+const ORDER_FULFILLMENT = ['unfulfilled', 'fulfilled', 'shipped', 'delivered'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const variation = z.object({
@@ -272,7 +273,7 @@ export function registerStoreTools(r, { backends, logger }) {
       description: 'Recent store orders (newest first, up to 500): buyer, status, fulfillment, items, totals in cents, shipping address.',
       inputSchema: z.object({
         status: z.enum(['pending', 'paid', 'failed', 'cancelled', 'refunded']).optional(),
-        fulfillment_status: z.enum(['unfulfilled', 'fulfilled', 'shipped', 'delivered']).optional(),
+        fulfillment_status: z.enum(ORDER_FULFILLMENT).optional(),
         limit: z.number().int().min(1).max(500).default(50)
       }),
       annotations: READ
@@ -284,6 +285,29 @@ export function registerStoreTools(r, { backends, logger }) {
         .filter((o) => !fulfillment_status || o.fulfillmentStatus === fulfillment_status);
       return { total: matching.length, items: matching.slice(0, limit) };
     }, logger),
+    { backends, services: ['store'] }
+  );
+
+  r.register(
+    'set_store_order_fulfillment',
+    {
+      title: 'Set a store order\'s fulfillment status',
+      description:
+        'Mark an order fulfilled, shipped or delivered (or back to unfulfilled to correct a mistake). ' +
+        'Only paid orders can be fulfilled. Safe to repeat. Order ids come from list_store_orders.',
+      inputSchema: z.object({
+        id: uuid('order'),
+        fulfillment_status: z.enum(ORDER_FULFILLMENT)
+      }),
+      annotations: { ...WRITE, idempotentHint: true }
+    },
+    guarded(async ({ id, fulfillment_status }) => ({
+      order: await backends.request('store', {
+        method: 'PUT',
+        path: `/admin/orders/${id}/fulfillment`,
+        body: { fulfillmentStatus: fulfillment_status }
+      })
+    }), logger),
     { backends, services: ['store'] }
   );
 }

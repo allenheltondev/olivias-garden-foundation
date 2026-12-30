@@ -15,7 +15,8 @@ export function registerReportTools(r, { backends, logger }) {
     'get_dashboard_stats',
     {
       title: 'Get dashboard stats',
-      description: 'The admin dashboard numbers: okra submissions, gardens on the map, seed requests and packets sent.',
+      description: 'The admin dashboard numbers: users, okra photos awaiting review, open seed requests, and seed packets distributed ' +
+        'all time (seedPacketsDistributed: done requests plus in-person hand-outs; seedPacketsHandedOut is the hand-out part).',
       inputSchema: z.object({}),
       annotations: READ
     },
@@ -44,7 +45,9 @@ export function registerReportTools(r, { backends, logger }) {
     'get_revenue',
     {
       title: 'Get revenue',
-      description: 'Donation and store revenue in cents, totalled and bucketed by day, week or month. Defaults to the recent past.',
+      description: 'Donation and store revenue in cents, totalled and bucketed by day, week or month. Defaults to the recent past. ' +
+        'totalCents is the sum of donationOneTimeCents and donationRecurringCents (online, by card), donationOfflineCents ' +
+        '(cash and checks from record_offline_donation) and merchandiseCents. Income entered by hand in the admin ledger is not included.',
       inputSchema: z.object({
         from: day.optional(),
         to: day.optional(),
@@ -101,6 +104,7 @@ export function registerReportTools(r, { backends, logger }) {
     {
       title: 'Get seed fulfillment report',
       description: 'Seed mailing costs and budget: requests received, fulfilled, cancelled and waitlisted in the range, by day, week or month; ' +
+        'packets handed out in person with no request, kept apart from requests and cost (handedOut), and packetsDistributed, both together; ' +
         'estimated incurred fulfillment cost (actual cost where recorded, labelled), outstanding committed cost (open mailed requests) and ' +
         'waitlisted cost kept separate as uncommitted; net seed program revenue (pay-it-forward gifts plus seed program sponsorships, ' +
         'split in netDonationsByKind; ordinary donations excluded; attribution, not a restricted fund), revenue coverage and net funding gap. ' +

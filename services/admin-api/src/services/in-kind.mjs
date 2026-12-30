@@ -7,14 +7,14 @@ import { LedgerError, checkId, date } from './ledger.mjs';
 // succeed, a correction voids the original and records a new ID.
 export const CATEGORIES = ['goods', 'services', 'facilities', 'other'];
 
-function text(value, max, message) {
+export function text(value, max, message) {
   if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) {
     throw new LedgerError(message);
   }
   return value.trim();
 }
 
-function email(value) {
+export function email(value) {
   if (value == null || value === '') return null;
   if (typeof value !== 'string' || value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
     throw new LedgerError('Enter a valid donor email or leave it blank.');

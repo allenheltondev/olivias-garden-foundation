@@ -1,0 +1,36 @@
+$kind: http-request
+name: Record Seed Handout
+description: Records packets handed out in person with no request. Dated in 2000 and voided below, so it stays out of real reports and totals; no city, so no public pin.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts'
+order: 12800
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-record
+body:
+  mode: raw
+  raw: '{ "id": "{{seedHandoutId}}", "handed_out_on": "2000-01-02", "packets": 3, "description": "Postman contract test" }'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.collectionVariables.set("seedHandoutId", require("uuid").v4());
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+
+      pm.test("The hand-out is saved as sent, with no pin", function () {
+          const body = pm.response.json();
+          pm.expect(body.created).to.eql(true);
+          pm.expect(body.handout).to.include({
+              id: pm.collectionVariables.get("seedHandoutId"), handedOutOn: "2000-01-02", packets: 3,
+              description: "Postman contract test", notes: null, city: null, voidedAt: null, mapPin: null
+          });
+      });

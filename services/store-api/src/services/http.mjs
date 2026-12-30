@@ -110,6 +110,10 @@ export function mapApiError(error, correlationId) {
     return errorResponse(403, message, correlationId);
   }
 
+  if (message.startsWith('Conflict:')) {
+    return errorResponse(409, message, correlationId);
+  }
+
   if (message.includes('is not configured') || message.includes('Service not configured')) {
     return errorResponse(503, 'Service not configured in this environment', correlationId);
   }

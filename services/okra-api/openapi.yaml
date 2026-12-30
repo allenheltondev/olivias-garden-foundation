@@ -1690,7 +1690,9 @@ paths:
         (received, fulfilled, cancelled, waitlisted; estimated and actual
         incurred cost; net seed program revenue, which is pay-it-forward gifts
         plus seed program sponsorships with a `netDonationsByKind` split,
-        coverage and funding gap),
+        coverage and funding gap; `handedOut` packets given out in person with
+        no request, kept apart from requests and cost, and
+        `packetsDistributed`, fulfilled requests plus handed-out packets),
         current outstanding (committed) and waitlisted (uncommitted) cost, and
         the current budget month in the budget time zone with a labelled
         projection (formula in `definitions.projection`), remaining budget and
@@ -1725,6 +1727,165 @@ paths:
                   budget: { type: object }
         '400':
           description: Invalid range or granularity (INVALID_REPORT_RANGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/seed-handouts:
+    get:
+      operationId: listSeedHandouts
+      summary: Seed packets handed out in person with no request
+      description: >-
+        Hand-outs from `from` to `to` (inclusive dates), newest first, voided
+        ones included. activeHandouts and activePackets leave voided ones out.
+      tags:
+        - admin
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: The hand-outs and their active total
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, data, total, activeHandouts, activePackets]
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SeedHandout'
+                  total: { type: integer, description: Every hand-out listed, voided included }
+                  activeHandouts: { type: integer }
+                  activePackets: { type: integer }
+        '400':
+          description: Missing or invalid range (INVALID_RANGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: recordSeedHandout
+      summary: Record seed packets handed out in person with no request
+      description: >-
+        Counts the packets as distributed (`seed_packets_sent` in
+        GET /okra/stats). They are not a seed request and have no mailing cost.
+        `id` is a UUID the caller generates: replaying it with the same details
+        returns the saved record with 200 and `created: false`; with different
+        details it is a 409. A record can't be edited: void it and record a new
+        one. With city, country and map_location an anonymous city-level pin
+        goes on the public map. map_location is not one of the details, so a
+        replay can add a pin that is missing. Unknown fields are refused; don't
+        send recipients' personal details.
+      tags:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, handed_out_on, packets, description]
+              properties:
+                id: { type: string, format: uuid }
+                handed_out_on:
+                  type: string
+                  format: date
+                  description: Today or earlier, in the seed budget time zone.
+                packets: { type: integer, minimum: 1, maximum: 10000 }
+                description:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: Where the packets went, such as "Farmers market table, McKinney".
+                notes: { type: string, nullable: true, maxLength: 1000 }
+                city: { type: string, nullable: true, maxLength: 120, description: Needs country }
+                region: { type: string, nullable: true, maxLength: 120, description: Only with city }
+                country: { type: string, nullable: true, description: Two-letter code; only with city }
+                map_location:
+                  type: object
+                  nullable: true
+                  description: City-level location for the public pin. Only with city.
+                  required: [lat, lng]
+                  properties:
+                    lat: { type: number, minimum: -90, maximum: 90 }
+                    lng: { type: number, minimum: -180, maximum: 180 }
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedHandoutRecordResponse'
+        '200':
+          description: Already recorded with the same details; nothing more was counted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedHandoutRecordResponse'
+        '400':
+          description: Invalid input (INVALID_BODY, INVALID_HANDOUT, INVALID_MAP_LOCATION)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No admin user (FORBIDDEN)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The id is used by a different hand-out (HANDOUT_ID_REUSED), or the count was busy and nothing was saved (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/seed-handouts/{id}/void:
+    post:
+      operationId: voidSeedHandout
+      summary: Void a hand-out, keeping its history
+      description: >-
+        Un-counts the packets and removes the map pin. Permanent, and safe to
+        repeat: voiding again returns the record unchanged.
+      tags:
+        - admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Voided
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [handout]
+                properties:
+                  handout:
+                    $ref: '#/components/schemas/SeedHandout'
+        '403':
+          description: No admin user (FORBIDDEN)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No such hand-out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The count was busy and nothing was saved (CONFLICT)
           content:
             application/json:
               schema:
@@ -2017,6 +2178,34 @@ components:
         budgetTimeZone: { type: string }
         alertThresholdsPercent: { type: array, items: { type: integer } }
         waitlistEnabled: { type: boolean }
+    SeedHandout:
+      type: object
+      required: [id, handedOutOn, packets, description, notes, city, region, country, recordedAt, voidedAt]
+      properties:
+        id: { type: string, format: uuid }
+        handedOutOn: { type: string, format: date }
+        packets: { type: integer }
+        description: { type: string }
+        notes: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        region: { type: string, nullable: true }
+        country: { type: string, nullable: true }
+        recordedAt: { type: string, format: date-time }
+        voidedAt: { type: string, format: date-time, nullable: true }
+        mapPin:
+          type: object
+          nullable: true
+          description: The public pin, or null for none. Left out when the pin store can't be read.
+          properties:
+            locality: { type: string, nullable: true }
+            country: { type: string, nullable: true }
+    SeedHandoutRecordResponse:
+      type: object
+      required: [created, handout]
+      properties:
+        created: { type: boolean }
+        handout:
+          $ref: '#/components/schemas/SeedHandout'
     MapPin:
       type: object
       required:
@@ -2092,6 +2281,7 @@ components:
           type: integer
         seed_packets_sent:
           type: integer
+          description: Packets distributed all time, from done seed requests and in-person hand-outs.
         by_region:
           type: array
           description: >-

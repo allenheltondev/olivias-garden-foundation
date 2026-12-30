@@ -18,8 +18,10 @@ import { registerWorkshopTools } from './tools/workshops.mjs';
 import { registerContentTools } from './tools/content.mjs';
 import { registerQueueTools } from './tools/queues.mjs';
 import { registerBulkMailTools } from './tools/bulk-mail.mjs';
+import { registerSeedHandoutTools } from './tools/seed-handouts.mjs';
 import { registerExpenseTools } from './tools/expenses.mjs';
 import { registerInKindTools } from './tools/in-kind.mjs';
+import { registerOfflineDonationTools } from './tools/offline-donations.mjs';
 import { registerPartnerTools } from './tools/partners.mjs';
 import { registerReportTools } from './tools/reports.mjs';
 
@@ -28,14 +30,15 @@ export const SERVER_INFO = { name: 'olivias-garden-operator', version: '1.0.0' }
 const INSTRUCTIONS =
   "Operate Olivia's Garden Foundation's sites as the site operator. " +
   'Start with whats_pending for what needs attention (donor bees to laser cut, seed requests to send, okra photos to review, API access requests, ' +
-  'and with expenses access, in-kind donors owed an acknowledgment). ' +
+  'and with expenses access, in-kind, cash and check donors owed an acknowledgment). ' +
   'Store tools manage store products and list orders; workshop tools manage workshops and their signups; ' +
   'content tools edit the impact metrics and testimonials on the site; queue tools mark seed requests done and review submissions; ' +
   'bulk mail tools track a batch of seed mailings (packets and envelopes ready), then close it to export the oldest ' +
   'requests\' addresses, and mark it sent only when the operator says it went in the mail. ' +
+  'Seed packets handed out in person with no request are recorded with record_seed_handout. ' +
   'Expense tools list spending, show receipts, record and void expenses. Correct a confirmed void with a new entry ID. ' +
   'They also track in-kind gifts (donated goods, services, use of facilities) at fair market value, ' +
-  'and which donors have been sent a written acknowledgment. ' +
+  'and money donated by cash or check (offline donations), and which donors have been sent a written acknowledgment. ' +
   'Partner tools track partner organizations: outreach, follow-ups, seed packs, signs, website listings and satellite growers. ' +
   'Their contact details are private; only set_partner_public_permission publishes anything, and only text the partner approved. ' +
   'Report tools read activity, revenue and dashboard stats. Every change is made as the key\'s operator and recorded in the ' +
@@ -75,9 +78,11 @@ export function buildServer(key, deps) {
   registerContentTools(scoped(server, 'content', key.scopes), ctx);
   registerQueueTools(scoped(server, 'queues', key.scopes), ctx);
   registerBulkMailTools(scoped(server, 'queues', key.scopes), ctx);
+  registerSeedHandoutTools(scoped(server, 'queues', key.scopes), ctx);
   registerExpenseTools(scoped(server, 'expenses', key.scopes), ctx);
-  // In-kind gifts are part of the finance ledger, so they share its scope.
+  // In-kind gifts and offline donations are part of the finance ledger, so they share its scope.
   registerInKindTools(scoped(server, 'expenses', key.scopes), ctx);
+  registerOfflineDonationTools(scoped(server, 'expenses', key.scopes), ctx);
   registerPartnerTools(scoped(server, 'partners', key.scopes), ctx);
   registerReportTools(scoped(server, 'reports', key.scopes), ctx);
   return server;

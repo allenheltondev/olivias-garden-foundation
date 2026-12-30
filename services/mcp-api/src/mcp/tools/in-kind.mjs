@@ -3,7 +3,7 @@ import { DESTRUCTIVE, READ, WRITE, ToolError, guarded } from '../shared.mjs';
 
 const path = '/admin/finance/in-kind';
 const CATEGORIES = ['goods', 'services', 'facilities', 'other'];
-const day = (what) => z.iso.date().regex(/^[1-9]/).describe(`${what} (YYYY-MM-DD).`);
+export const day = (what) => z.iso.date().regex(/^[1-9]/).describe(`${what} (YYYY-MM-DD).`);
 const id = z.guid().describe('Contribution UUID from list_in_kind_contributions.');
 // Donors need a written acknowledgment for contributions of $250 or more.
 export const ACKNOWLEDGMENT_THRESHOLD_CENTS = 25000;
@@ -12,14 +12,19 @@ const chicagoDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'
 });
 
+/** January 1 of last year through today, in Chicago: covers last year's gifts through tax season. */
+export function acknowledgmentWindow(now) {
+  const to = chicagoDate.format(now);
+  return { from: `${Number(to.slice(0, 4)) - 1}-01-01`, to };
+}
+
 /**
  * Active contributions of $250 or more with no acknowledgment, received since
  * January 1 of last year (so last year's gifts stay visible through tax
  * season), oldest first. Compact rows only: no valuation detail.
  */
 export async function pendingAcknowledgments(backends, { preview, now = new Date() }) {
-  const to = chicagoDate.format(now);
-  const from = `${Number(to.slice(0, 4)) - 1}-01-01`;
+  const { from, to } = acknowledgmentWindow(now);
   const { contributions = [] } = await backends.request('admin', { path, query: { from, to } });
   const open = contributions.filter(row => !row.voidedAt && !row.acknowledgedOn);
   const owed = open
@@ -34,7 +39,7 @@ export async function pendingAcknowledgments(backends, { preview, now = new Date
   };
 }
 
-const words = (max) => z.string().trim().min(1).max(max).refine(value => !value.includes('\0'));
+export const words = (max) => z.string().trim().min(1).max(max).refine(value => !value.includes('\0'));
 
 export function registerInKindTools(r, { backends, logger }) {
   const admin = { backends, services: ['admin'] };
@@ -72,7 +77,7 @@ export function registerInKindTools(r, { backends, logger }) {
     title: 'Record an in-kind contribution',
     description: 'Record donated goods, services or use of facilities at fair market value. Generate a fresh UUID ' +
       'for each contribution and retry with the same UUID and identical details. Records are immutable: to correct ' +
-      'one, void it and record a new UUID. Do not record cash or card donations here.',
+      'one, void it and record a new UUID. Do not record money here: use record_offline_donation for cash and checks; card donations are recorded automatically.',
     inputSchema: z.strictObject({
       id: z.guid().describe('Fresh UUID per contribution. Reuse only for retries.'),
       received_date: day('Date the contribution was received'),

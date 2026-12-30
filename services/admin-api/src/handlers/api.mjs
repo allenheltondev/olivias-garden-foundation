@@ -22,6 +22,7 @@ import {
 import { listActivity } from '../services/activity.mjs';
 import { LedgerError, readEntries, saveEntry } from '../services/ledger.mjs';
 import { readContributions, saveContribution } from '../services/in-kind.mjs';
+import { readDonations, saveDonation } from '../services/offline-donations.mjs';
 import { getRevenueSummary } from '../services/finance.mjs';
 import {
   getNewsletterOverview,
@@ -371,6 +372,30 @@ async function inKindRoute({ event }) {
 
 app.get('/admin/finance/in-kind', inKindRoute);
 app.put('/admin/finance/in-kind', inKindRoute);
+
+async function offlineDonationRoute({ event }) {
+  const correlationId = getCorrelationId(event);
+  const method = event.requestContext?.http?.method ?? event.httpMethod;
+  logRouteHit(method + ' /admin/finance/offline-donations', event);
+  try {
+    const result = method === 'PUT'
+      ? await saveDonation(event, parseJsonBody(event))
+      : await readDonations(event);
+    const response = jsonResponse(200, result, correlationId);
+    response.headers['cache-control'] = 'private, no-store';
+    return response;
+  } catch (error) {
+    if (error instanceof LedgerError) return errorResponse(error.status, error.message, correlationId);
+    const response = mapApiError(error, correlationId);
+    if (response.statusCode !== 500) return response;
+    logger.error('Offline donation request failed', { correlationId, method, errorName: error.name });
+    return errorResponse(500, 'Unable to access offline donations.', correlationId);
+  }
+}
+
+app.get('/admin/finance/offline-donations', offlineDonationRoute);
+app.put('/admin/finance/offline-donations', offlineDonationRoute);
+
 app.get('/admin/finance/revenue', async ({ event }) => {
   const correlationId = getCorrelationId(event);
   logRouteHit('GET /admin/finance/revenue', event);

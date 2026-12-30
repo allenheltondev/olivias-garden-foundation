@@ -1,0 +1,24 @@
+$kind: http-request
+name: Replay offline donation void
+method: PUT
+url: '{{baseUrl}}/admin/finance/offline-donations'
+order: 3514
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30","action":"void"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Replay offline donation void", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().voided).to.eql(true);
+      });

@@ -67,6 +67,7 @@ function checkCondition(item: any, input: any): boolean {
   const vals = input.ExpressionAttributeValues ?? {};
   if (condition.includes('attribute_not_exists(bulkMailBatchId)') && item?.bulkMailBatchId) return false;
   if (condition === 'attribute_not_exists(requestId)') return item === undefined;
+  if (':voidedAt' in vals) return item !== undefined && item.voidedAt === undefined;
   if (':previous' in vals && condition.startsWith('mailSetting')) return JSON.stringify(item.mailSetting) === JSON.stringify(vals[':previous']);
   if (':handled' in vals && ':batch' in vals) return item?.bulkMailBatchId === vals[':batch'] && item.requestStatus === 'handled';
   if (':auditDate' in vals) return Boolean(item?.createdAt && !item.bulkMailBatchId && !(item.addressQuality?.date > vals[':auditDate']));

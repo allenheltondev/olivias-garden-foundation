@@ -1,0 +1,28 @@
+$kind: http-request
+name: List Seed Handouts
+description: Hand-outs in an inclusive date range, with the active packet total.
+method: GET
+url: '{{okraAdminBaseUrl}}/seed-handouts?from=2000-01-02&to=2000-01-02'
+order: 12840
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-list
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      const body = pm.response.json();
+      const mine = body.data.find(function (h) { return h.id === pm.collectionVariables.get("seedHandoutId"); });
+
+      pm.test("Lists the hand-out and totals active packets", function () {
+          pm.expect(mine.voidedAt).to.eql(null);
+          const active = body.data.filter(function (h) { return !h.voidedAt; });
+          pm.expect(body.activeHandouts).to.eql(active.length);
+          pm.expect(body.activePackets).to.eql(active.reduce(function (sum, h) { return sum + h.packets; }, 0));
+      });

@@ -1,0 +1,29 @@
+$kind: http-request
+name: Record Seed Handout - Replay
+description: The same id and details return the saved record and count nothing more.
+method: POST
+url: '{{okraAdminBaseUrl}}/seed-handouts'
+order: 12805
+headers:
+  - key: Authorization
+    value: 'Bearer {{okraAdminToken}}'
+  - key: Content-Type
+    value: application/json
+  - key: X-Correlation-Id
+    value: postman-okra-seed-handout-replay
+body:
+  mode: raw
+  raw: '{ "id": "{{seedHandoutId}}", "handed_out_on": "2000-01-02", "packets": 3, "description": "Postman contract test" }'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Nothing new is recorded", function () {
+          const body = pm.response.json();
+          pm.expect(body.created).to.eql(false);
+          pm.expect(body.handout.packets).to.eql(3);
+      });

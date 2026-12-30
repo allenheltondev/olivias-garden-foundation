@@ -1,0 +1,14 @@
+$kind: http-request
+name: List offline donations without a token
+method: GET
+url: '{{baseUrl}}/admin/finance/offline-donations?from=2026-01-01&to=2026-01-31'
+order: 3518
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("List offline donations without a token", function () {
+          pm.expect(pm.response.code).to.be.oneOf([401, 403]);
+      });

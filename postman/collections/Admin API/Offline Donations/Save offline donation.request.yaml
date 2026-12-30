@@ -1,0 +1,24 @@
+$kind: http-request
+name: Save offline donation
+method: PUT
+url: '{{baseUrl}}/admin/finance/offline-donations'
+order: 3500
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {"id":"7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30","receivedDate":"2026-01-05","amountCents":25000,"method":"check","checkNumber":"1042","donorName":"Postman fixture donor","donorEmail":"donor@example.org","note":"Postman fixture gift"}
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (pm.variables.get("financeTestDatabase") !== "true") pm.execution.skipRequest();
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Save offline donation", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().id).to.eql("7d1e8c52-93b4-4f0a-8e6d-2b5c9a7f1e30");
+      });
