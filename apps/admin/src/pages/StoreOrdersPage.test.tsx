@@ -37,7 +37,12 @@ const disclosure = (id: string) => screen.getByRole('button', { name: `#${id.sli
 afterEach(cleanup);
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(listStoreOrders).mockResolvedValue(orders);
+  vi.mocked(listStoreOrders).mockImplementation(async (_token, filter) => {
+    const items = filter?.fulfillmentStatus
+      ? orders.filter((order) => order.status === filter.status && order.fulfillmentStatus === filter.fulfillmentStatus)
+      : orders;
+    return { items, total: items.length };
+  });
 });
 
 describe('StoreOrdersPage', () => {
@@ -54,6 +59,17 @@ describe('StoreOrdersPage', () => {
     expect(disclosure('shipped-order')).toBeTruthy();
     expect(disclosure('pending-order')).toBeTruthy();
     expect(screen.getByText('account')).toBeTruthy();
+  });
+
+  it('lists an order still waiting even when it is older than the newest orders loaded', async () => {
+    const old = { ...orders[0], id: 'ancient-order-0001', createdAt: '2020-01-01T00:00:00Z' };
+    vi.mocked(listStoreOrders).mockImplementation(async (_token, filter) => (filter?.fulfillmentStatus
+      ? { items: [old], total: 1 }
+      : { items: orders.filter((order) => order.fulfillmentStatus !== 'unfulfilled'), total: 900 }));
+    open();
+    expect(await screen.findByText('1 order is waiting to be fulfilled.')).toBeTruthy();
+    expect(disclosure('ancient-order-0001')).toBeTruthy();
+    expect(listStoreOrders).toHaveBeenCalledWith('token', { status: 'paid', fulfillmentStatus: 'unfulfilled' });
   });
 
   it('expands a row in place with the email, address and line items', async () => {

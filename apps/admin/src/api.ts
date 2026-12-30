@@ -749,12 +749,25 @@ export async function exportBulkMailAddresses(accessToken: string, batchId: stri
   return list;
 }
 
-export async function listStoreOrders(accessToken: string): Promise<StoreOrder[]> {
-  const response = await requestJson<{ items: StoreOrder[] }>(
-    `${getStoreApiBaseUrl()}/admin/orders`,
+export interface StoreOrderFilter {
+  status?: StoreOrder['status'];
+  fulfillmentStatus?: StoreOrder['fulfillmentStatus'];
+}
+
+/**
+ * The newest 500 matching orders and how many match in all. The API filters
+ * before it limits, so an old order still waiting is not hidden by newer ones.
+ */
+export async function listStoreOrders(
+  accessToken: string,
+  filter: StoreOrderFilter = {}
+): Promise<{ items: StoreOrder[]; total: number }> {
+  const query = new URLSearchParams(Object.entries(filter).filter(([, value]) => value) as [string, string][]).toString();
+  const response = await requestJson<{ items: StoreOrder[]; total?: number }>(
+    `${getStoreApiBaseUrl()}/admin/orders${query ? `?${query}` : ''}`,
     accessToken
   );
-  return response.items;
+  return { items: response.items, total: response.total ?? response.items.length };
 }
 
 /** Only paid orders can be fulfilled (409); any status can be changed to any other. */
@@ -1683,6 +1696,24 @@ export function listContributions(token: string, from: string, to: string) {
 
 export function saveContribution(token: string, contribution: InKindDraft) {
   return requestJson<{ id: string }>(inKindUrl(), token, { method: 'PUT', body: JSON.stringify(contribution) });
+}
+
+/** A cash or cheque gift recorded by hand. Anonymous when `donorName` is empty. */
+export interface OfflineDonation {
+  id: string;
+  receivedDate: string;
+  amountCents: number;
+  method: 'cash' | 'check' | 'other';
+  donorName?: string | null;
+  acknowledgedOn?: string | null;
+  voidedAt?: string | null;
+}
+
+export function listOfflineDonations(token: string, from: string, to: string) {
+  const query = new URLSearchParams({ from, to });
+  return requestJson<{ donations: OfflineDonation[]; totalCents: number }>(
+    `${getAdminApiBaseUrl()}/admin/finance/offline-donations?${query}`, token
+  );
 }
 
 export function acknowledgeContribution(token: string, id: string, acknowledgedOn: string) {

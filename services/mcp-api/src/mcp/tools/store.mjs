@@ -270,7 +270,8 @@ export function registerStoreTools(r, { backends, logger }) {
     'list_store_orders',
     {
       title: 'List store orders',
-      description: 'Recent store orders (newest first, up to 500): buyer, status, fulfillment, items, totals in cents, shipping address.',
+      description: 'Store orders, newest first: buyer, status, fulfillment, items, totals in cents, shipping address. ' +
+        'Filters apply before the limit and total counts every match, so status paid with fulfillment_status unfulfilled finds every order still to send.',
       inputSchema: z.object({
         status: z.enum(['pending', 'paid', 'failed', 'cancelled', 'refunded']).optional(),
         fulfillment_status: z.enum(ORDER_FULFILLMENT).optional(),
@@ -279,11 +280,14 @@ export function registerStoreTools(r, { backends, logger }) {
       annotations: READ
     },
     guarded(async ({ status, fulfillment_status, limit }) => {
-      const out = await backends.request('store', { path: '/admin/orders' });
+      // The store filters before it limits, so an old order still waiting is not
+      // hidden behind newer finished ones, and `total` counts every match.
+      const query = { ...(status && { status }), ...(fulfillment_status && { fulfillmentStatus: fulfillment_status }) };
+      const out = await backends.request('store', { path: '/admin/orders', query });
       const matching = (out.items ?? [])
         .filter((o) => !status || o.status === status)
         .filter((o) => !fulfillment_status || o.fulfillmentStatus === fulfillment_status);
-      return { total: matching.length, items: matching.slice(0, limit) };
+      return { total: out.total ?? matching.length, items: matching.slice(0, limit) };
     }, logger),
     { backends, services: ['store'] }
   );

@@ -5,6 +5,7 @@ import {
   listApiAccessRequests,
   listBulkMailBatches,
   listContributions,
+  listOfflineDonations,
   listStoreOrders,
   type BulkMailBatch,
 } from '../api';
@@ -18,6 +19,7 @@ export type PendingId =
   | 'donor-bees'
   | 'store-orders'
   | 'in-kind'
+  | 'offline-donations'
   | 'partner-follow-ups'
   | 'api-requests';
 
@@ -94,8 +96,7 @@ const SOURCES: Source[] = [
     ids: ['store-orders'],
     load: async (token) => ({
       'store-orders': {
-        count: (await listStoreOrders(token))
-          .filter((order) => order.status === 'paid' && order.fulfillmentStatus === 'unfulfilled').length,
+        count: (await listStoreOrders(token, { status: 'paid', fulfillmentStatus: 'unfulfilled' })).total,
       },
     }),
   },
@@ -110,6 +111,23 @@ const SOURCES: Source[] = [
         'in-kind': {
           count: contributions.filter((row) =>
             !row.voidedAt && !row.acknowledgedOn && row.valueCents >= ACKNOWLEDGMENT_THRESHOLD_CENTS).length,
+        },
+      };
+    },
+  },
+  {
+    ids: ['offline-donations'],
+    load: async (token) => {
+      // The assistant's rule for cash and cheque gifts: the same window and
+      // threshold as in-kind, and only named donors, since an anonymous donor
+      // cannot be sent a letter.
+      const { last } = accountingRange(1);
+      const { donations } = await listOfflineDonations(token, `${Number(last.slice(0, 4)) - 1}-01-01`, last);
+      return {
+        'offline-donations': {
+          count: donations.filter((row) =>
+            !row.voidedAt && !row.acknowledgedOn && Boolean(row.donorName)
+            && row.amountCents >= ACKNOWLEDGMENT_THRESHOLD_CENTS).length,
         },
       };
     },

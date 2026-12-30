@@ -48,7 +48,7 @@ export const MONEY: AdminSection = {
     { to: '/money/in-kind', label: 'In-kind' },
     { to: '/money/seed-program', label: 'Seed program' },
   ],
-  pending: ['in-kind'],
+  pending: ['in-kind', 'offline-donations'],
 };
 
 export const COMMUNITY: AdminSection = {

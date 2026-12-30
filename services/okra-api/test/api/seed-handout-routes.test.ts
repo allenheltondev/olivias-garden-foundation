@@ -22,6 +22,8 @@ const query = vi.hoisted(() => async (sql: string, params: any[] = []) => {
     pins.rows.set(id, { request_id: id, first_name, locality, country, lat, lng, sent_at, source_version, precision, visible: true });
     return { rows: [], rowCount: 1 };
   }
+  // The public stats page's garden counts; only its packet total matters here.
+  if (sql.includes('COUNT(*)')) return { rows: [{ total_pins: 0, country_count: 0, contributor_count: 0 }], rowCount: 1 };
   if (sql.includes('ANY($1)')) return { rows: params[0].map((id: string) => pins.rows.get(id)).filter((p: any) => p?.visible) };
   return { rows: [], rowCount: 0 };
 });
@@ -44,6 +46,20 @@ vi.mock('@aws-sdk/client-eventbridge', () => ({
 }));
 
 import { handler } from '../../src/handlers/admin-api.mjs';
+import { handler as publicHandler } from '../../src/handlers/api.mjs';
+
+/** The packet total the public site shows, from GET /okra/stats. */
+async function publicPacketTotal() {
+  const path = '/okra/stats';
+  const res: any = await publicHandler({
+    resource: '/{proxy+}', path, httpMethod: 'GET', headers: {}, multiValueHeaders: {},
+    queryStringParameters: null, multiValueQueryStringParameters: null, pathParameters: null, stageVariables: null,
+    requestContext: { requestId: 'req-stats', path, stage: 'api', identity: { sourceIp: '127.0.0.1', userAgent: 'vitest' } },
+    body: null, isBase64Encoded: false,
+  } as any, {} as any);
+  expect(res.statusCode).toBe(200);
+  return JSON.parse(res.body).seed_packets_sent;
+}
 
 async function call(method: string, path: string, { query: qs = null as Record<string, string> | null, body = undefined as unknown, sub = 'admin-sub' } = {}) {
   const res: any = await handler({
@@ -193,6 +209,18 @@ describe('voiding a hand-out', () => {
     expect(replay.body).toEqual(res.body);
     expect(counted()).toEqual([5, 5]);
     expect(table.current.store.get(KEY)).toMatchObject({ voidedByCognitoSub: 'admin-sub', recordedByCognitoSub: 'admin-sub' });
+  });
+
+  it('moves the packet total the public site shows up when recorded and back when voided', async () => {
+    expect(await publicPacketTotal()).toBe(0);
+    await record({ ...market, packets: 100 });
+    expect(await publicPacketTotal()).toBe(100);
+    await record({ ...market, packets: 100 });
+    expect(await publicPacketTotal()).toBe(100);
+    await voidIt();
+    expect(await publicPacketTotal()).toBe(0);
+    await voidIt();
+    expect(await publicPacketTotal()).toBe(0);
   });
 
   it('does not count a voided hand-out again when it is replayed', async () => {

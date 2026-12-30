@@ -10,7 +10,8 @@ import {
   getAllowedRedirectOrigins,
   handleStripeEventBridgeEvent,
   recordPaidOrder,
-  setOrderFulfillment
+  setOrderFulfillment,
+  listAdminOrders
 } from '../src/services/orders.mjs';
 import { handler } from '../src/handlers/api.mjs';
 import { mapProduct } from '../src/services/products.mjs';
@@ -780,6 +781,54 @@ async function testSetOrderFulfillmentRoute() {
   assert.equal((await call('true', { fulfillmentStatus: 'lost' })).statusCode, 400);
 }
 
+// A fake orders table that applies the filters, order and limit in the SQL it is given.
+function makeOrdersTable(rows) {
+  return {
+    async query(sql, params = []) {
+      if (!sql.includes('from store_orders')) return { rows: [] };
+      const filters = [...sql.matchAll(/o\.(status|fulfillment_status) = \$(\d+)/g)];
+      const matching = rows.filter((row) => filters.every(([, column, n]) => row[column] === params[Number(n) - 1]));
+      if (sql.includes('count(*)')) return { rows: [{ total: matching.length }] };
+      const limit = Number(sql.match(/limit (\d+)/)[1]);
+      return { rows: [...matching].sort((a, b) => b.created_at - a.created_at).slice(0, limit) };
+    }
+  };
+}
+
+function listOrders(db, queryStringParameters, verifyJwt = verifyJwtAsAdmin) {
+  return listAdminOrders(
+    { headers: { Authorization: 'Bearer signed.jwt' }, queryStringParameters },
+    { db, authOptions: { verifyJwt } }
+  );
+}
+
+async function testAdminOrdersFindOutstandingOrderBehind500() {
+  const done = Array.from({ length: 500 }, (_, i) => ({
+    id: `done-${i}`, status: 'paid', fulfillment_status: 'delivered', created_at: 1000 + i
+  }));
+  const waiting = { id: 'waiting', status: 'paid', fulfillment_status: 'unfulfilled', created_at: 1 };
+  const db = makeOrdersTable([...done, waiting]);
+
+  const everything = await listOrders(db);
+  assert.equal(everything.items.length, 500);
+  assert.equal(everything.total, 501);
+  assert.ok(!everything.items.some((order) => order.id === 'waiting'));
+
+  const toFulfill = await listOrders(db, { status: 'paid', fulfillmentStatus: 'unfulfilled' });
+  assert.deepEqual(toFulfill.items.map((order) => order.id), ['waiting']);
+  assert.equal(toFulfill.total, 1);
+}
+
+async function testAdminOrdersValidateFiltersAndAdmin() {
+  const db = makeOrdersTable([]);
+  await assert.rejects(() => listOrders(db, { status: 'lost' }), /status must be one of/);
+  await assert.rejects(() => listOrders(db, { fulfillmentStatus: "x' or 1=1" }), /fulfillmentStatus must be one of/);
+  await assert.rejects(() => listOrders(db, undefined, verifyJwtAsUser), /Forbidden:/);
+  assert.deepEqual(await listOrders(db, { status: '' }), { items: [], total: 0 });
+}
+
+await testAdminOrdersFindOutstandingOrderBehind500();
+await testAdminOrdersValidateFiltersAndAdmin();
 await testSetOrderFulfillmentRoute();
 await testSetOrderFulfillmentUpdatesAndIsIdempotent();
 await testSetOrderFulfillmentUnknownOrder();

@@ -423,6 +423,17 @@ describe('the endpoint', () => {
     assert.equal(body.name, 'Tee');
   });
 
+  it('asks the store to filter orders, and reports its count of every match', async () => {
+    const waiting = { id: 'old', status: 'paid', fulfillmentStatus: 'unfulfilled' };
+    responder = () => ({ statusCode: 200, body: JSON.stringify({ items: [waiting], total: 1 }) });
+    const result = await call(await mint(['store:read']), 'list_store_orders', { status: 'paid', fulfillment_status: 'unfulfilled' });
+    assert.deepEqual(result.structuredContent, { total: 1, items: [waiting] });
+    const [{ service, event }] = fake.calls;
+    assert.equal(service, 'store');
+    assert.equal(event.path, '/admin/orders');
+    assert.deepEqual(event.queryStringParameters, { status: 'paid', fulfillmentStatus: 'unfulfilled' });
+  });
+
   it('sets an order\'s fulfillment status through the store API, safe to repeat', async () => {
     const id = '0a0b0c0d-0000-4000-8000-000000000003';
     responder = (_s, event) => ({ statusCode: 200, body: JSON.stringify({ id, ...JSON.parse(event.body) }) });

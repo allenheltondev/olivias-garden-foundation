@@ -18,6 +18,7 @@ const QUIET: Record<string, Reply> = {
   'okra/donor-bees': { total: 0, data: [] },
   'store/admin/orders': { items: [] },
   'admin/finance/in-kind': { contributions: [] },
+  'admin/finance/offline-donations': { donations: [] },
   'admin/partners/report': { followUpsOverdue: 0, followUpsDueThisWeek: 0, byStatus: {}, byType: {} },
   'grn/admin/api-access-requests': { items: [], total: 0 },
   'admin/activity': { items: [], nextCursor: null },
@@ -34,7 +35,7 @@ const BUSY: Record<string, Reply> = {
     { id: 'o1', status: 'paid', fulfillmentStatus: 'unfulfilled', items: [], totalCents: 0, currency: 'usd' },
     { id: 'o2', status: 'paid', fulfillmentStatus: 'shipped', items: [], totalCents: 0, currency: 'usd' },
     { id: 'o3', status: 'refunded', fulfillmentStatus: 'unfulfilled', items: [], totalCents: 0, currency: 'usd' },
-  ] },
+  ], total: 1 },
   'admin/finance/in-kind': { contributions: [
     { id: 'c1', valueCents: 25000 },
     { id: 'c2', valueCents: 24999 },
@@ -87,7 +88,7 @@ describe('navigation', () => {
     replies = {};
     open();
     const rail = await nav();
-    await waitFor(() => expect(screen.getAllByText('Unavailable right now')).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByText('Unavailable right now')).toHaveLength(9));
     expect(rail.getAllByRole('link').map((link) => link.getAttribute('aria-label')))
       .toEqual(['Today', 'Seeds', 'Money', 'Community', 'Store', 'Site & access']);
   });
@@ -148,8 +149,25 @@ describe('Today', () => {
       ['1In-kind donors to acknowledge in writingGifts of $250 or more.', '/money/in-kind'],
       ['6Partner follow-ups due1 overdue · 5 due this week', '/community/partners?followUp=week'],
     ]));
-    expect(screen.getByText('Nothing waiting in: donor bee signs to cut, API access requests.')).toBeTruthy();
+    expect(screen.getByText('Nothing waiting in: donor bee signs to cut, cash and cheque donors to acknowledge in writing, API access requests.')).toBeTruthy();
     expect(screen.queryByText(/registered users|4,321/i)).toBeNull();
+  });
+
+  it('counts a named cash or cheque gift of $250 or more that has no acknowledgment', async () => {
+    replies = { ...QUIET, 'admin/finance/offline-donations': { donations: [
+      { id: 'd1', amountCents: 30000, method: 'check', donorName: 'Ana Ruiz' },
+      { id: 'd2', amountCents: 30000, method: 'cash', donorName: null },
+      { id: 'd3', amountCents: 24999, method: 'cash', donorName: 'Bo' },
+      { id: 'd4', amountCents: 30000, method: 'check', donorName: 'Cy', acknowledgedOn: '2026-02-01' },
+      { id: 'd5', amountCents: 30000, method: 'check', donorName: 'Di', voidedAt: '2026-02-01' },
+    ] } };
+    open();
+    const list = await needsYou();
+    await waitFor(() => expect(list.getByText('Cash and cheque donors to acknowledge in writing')).toBeTruthy());
+    expect(list.getAllByRole('listitem')[0].textContent).toMatch(/^1Cash and cheque donors/);
+    expect(screen.queryByText('All clear')).toBeNull();
+    expect((await nav()).getByRole('link', { name: 'Money, 1 waiting' })).toBeTruthy();
+    expect(requested).toContain('admin/finance/offline-donations');
   });
 
   it('links donor bee signs to their page', async () => {

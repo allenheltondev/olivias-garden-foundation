@@ -1,0 +1,30 @@
+$kind: http-request
+name: List Admin Orders - To Fulfill
+description: |-
+  The filters apply before the 500-order limit, and total counts every match,
+  so an old order still waiting is never hidden behind newer finished ones.
+method: GET
+url: '{{baseUrl}}/store/admin/orders?status=paid&fulfillmentStatus=unfulfilled'
+order: 3098
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Every order is paid and unfulfilled", function () {
+          const body = pm.response.json();
+          pm.expect(body.items).to.be.an("array");
+          body.items.forEach(function (order) {
+              pm.expect(order.status).to.eql("paid");
+              pm.expect(order.fulfillmentStatus).to.eql("unfulfilled");
+          });
+      });
+
+      pm.test("Total counts every match", function () {
+          const body = pm.response.json();
+          pm.expect(body.total).to.be.a("number");
+          pm.expect(body.total).to.be.at.least(body.items.length);
+      });

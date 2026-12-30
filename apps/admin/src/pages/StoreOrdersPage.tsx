@@ -159,6 +159,7 @@ function OrderDetails({
 export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
   const [orders, setOrders] = useState<StoreOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [totals, setTotals] = useState({ waiting: 0, all: 0 });
   const [attempt, setAttempt] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -166,9 +167,17 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
   useEffect(() => {
     let active = true;
     setError(null);
-    listStoreOrders(session.accessToken)
-      .then((items) => {
-        if (active) setOrders(items);
+    // Orders to fulfill are asked for on their own, so one older than the
+    // newest 500 orders is still listed.
+    Promise.all([
+      listStoreOrders(session.accessToken, { status: 'paid', fulfillmentStatus: 'unfulfilled' }),
+      listStoreOrders(session.accessToken),
+    ])
+      .then(([toFulfill, recent]) => {
+        if (!active) return;
+        const byId = new Map([...recent.items, ...toFulfill.items].map((order) => [order.id, order]));
+        setOrders([...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+        setTotals({ waiting: toFulfill.total, all: recent.total });
       })
       .catch((err: Error) => {
         if (active) setError(err.message || 'Unable to load orders.');
@@ -178,7 +187,9 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
     };
   }, [session.accessToken, attempt]);
 
-  const waiting = orders?.filter(needsFulfilling).length ?? 0;
+  const loadedWaiting = orders?.filter(needsFulfilling).length ?? 0;
+  // Past 500 waiting orders only the newest are loaded; the server's count says how many there are.
+  const waiting = totals.waiting > 500 ? totals.waiting : loadedWaiting;
   // The open order stays listed after it is marked, so the result can be read or undone.
   const visible = (orders ?? []).filter((order) => showAll || needsFulfilling(order) || order.id === openId);
   const update = (next: StoreOrder) =>

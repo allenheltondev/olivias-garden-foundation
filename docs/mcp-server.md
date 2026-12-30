@@ -162,7 +162,7 @@ is absent from `tools/list`, and calling it is an unknown-tool error.
 | `whoami` | every key | The key's label, scopes, expiry and its operator's email. |
 | `list_store_products` | `store:read` | Every product, drafts and archived included, as compact rows; filter by status or search. |
 | `get_store_product` | `store:read` | One product in full, by id or slug. |
-| `list_store_orders` | `store:read` | Recent orders (up to 500), filterable by payment and fulfillment status. |
+| `list_store_orders` | `store:read` | Orders, newest first (up to 500 returned), filtered by payment and fulfillment status before the limit; `total` counts every match. |
 | `set_store_order_fulfillment` | `store:write` | Mark a paid order fulfilled, shipped or delivered, or back to unfulfilled. Safe to repeat. |
 | `create_store_product` | `store:write` | Add a product (and its Stripe product and price). Starts as a draft. |
 | `update_store_product` | `store:write` | Change only the given fields; images, options and everything else are kept. |
