@@ -1,7 +1,12 @@
 {
   "path": "/guides/texas-kitchen-garden-checklist",
-  "title": "Texas Kitchen Garden Checklist for Beginners",
-  "description": "Find spring planting dates by Texas ZIP code or county. Choose vegetables, plan your pots and print a personalized garden checklist with watering and harvest tips.",
+  "title": "When to Plant Vegetables in Texas: First Garden Planner",
+  "heading": "My first Texas vegetable garden",
+  "image": "/images/social/texas-first-garden.png",
+  "imageAlt": "A basket of homegrown melons, cucumbers, squash, peppers and tomatoes on grass, with the headline: When to plant in Texas.",
+  "datePublished": "2026-12-29",
+  "dateModified": "2026-12-30",
+  "description": "Enter your Texas ZIP code for spring planting dates for tomatoes, okra, lettuce and more. Pick 3 or 4 beginner crops and print a free plan and shopping list.",
   "intro": "Find your spring planting dates, pick up to four crops and print a plan for your garden.",
   "sections": [
     "When can I plant?", "Where will it grow?", "What will I grow?", "Plant it", "Keep it alive", "Pick it"

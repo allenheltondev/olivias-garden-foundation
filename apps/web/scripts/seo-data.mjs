@@ -202,18 +202,22 @@ export const seoRoutes = [
     seoImage: defaultImage,
     prerender: true,
     sitemap: { changefreq: 'monthly', priority: 0.7 },
-    bodyFallback: `<h1>Kitchen garden guides</h1><a href="${garden.path}">${garden.title}</a><p>${garden.description}</p>`,
+    bodyFallback: `<h1>Kitchen garden guides</h1><p>Short, practical help for growing food at home. Free, with no sign-up.</p>
+      <h2><a href="${garden.path}">${garden.title}</a></h2><p>${garden.description}</p>
+      <a href="${garden.path}.pdf" download>Print the worksheet (PDF)</a>
+${renderGuideListHtml(okraGuides)}`,
   },
   {
     path: garden.path,
     title: garden.title,
     description: garden.description,
-    seoImage: defaultImage,
+    seoImage: garden.image,
+    seoImageAlt: garden.imageAlt,
     ogType: 'article',
     prerender: true,
-    sitemap: { changefreq: 'monthly', priority: 0.8 },
+    sitemap: { changefreq: 'monthly', priority: 0.8, lastmod: garden.dateModified, images: [garden.image] },
     bodyFallback: `<article><a href="/guides">Kitchen garden guides</a>
-      <h1>My first Texas garden</h1><p>${garden.intro}</p>
+      <h1>${garden.heading}</h1><p>${garden.intro}</p>
       <a href="${garden.path}.pdf" download>Download the worksheet (PDF, 2 pages)</a>
       <h2>${garden.sections[0]}</h2>
       <img width="400" style="max-width:100%" src="/images/first-garden/texas-frost-zones-print.svg" alt="Six spring planting regions in Texas">
@@ -230,7 +234,21 @@ export const seoRoutes = [
       <h2>${garden.sections[4]}</h2><p>${garden.heat} Dry 1 in down? Water. Damp? Wait.</p>
       <h2>${garden.sections[5]}</h2><ul>${crops.map(c=>`<li>${c.name} · ${garden.harvest[c.id]}</li>`).join('')}</ul>
       <a href="/good-roots">Plan the whole garden in Good Roots</a></article>`,
-    extraJsonLd: [{ id: 'garden-guide', data: gardenSchema(siteUrl, defaultImage, garden) }],
+    extraJsonLd: [
+      { id: 'garden-guide', data: gardenSchema(siteUrl, garden.image, garden) },
+      {
+        id: 'garden-guide-breadcrumb',
+        data: {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: siteUrl + '/' },
+            { '@type': 'ListItem', position: 2, name: 'Guides', item: siteUrl + '/guides' },
+            { '@type': 'ListItem', position: 3, name: garden.title, item: siteUrl + garden.path },
+          ],
+        },
+      },
+    ],
   },
   ...storyRoutes.map(buildStoryRoute),
   {
@@ -260,7 +278,7 @@ export const seoRoutes = [
       <h2>What we do</h2>
       <ul>
         <li>Teach from real, ongoing work on the land &mdash; not classroom theory.</li>
-        <li>Make starting feel possible for first-time growers.</li>
+        <li>Make starting feel possible for first-time growers. <a href="${garden.path}">Plan your first Texas garden</a>.</li>
         <li>Stay honest about the messy reality of food-growing.</li>
         <li>Share what we learn so more people can start where they are.</li>
       </ul>

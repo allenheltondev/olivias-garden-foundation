@@ -2,31 +2,36 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  max-width: 68rem;
+  max-width: 60rem;
   margin: 2rem auto 4rem;
   padding: 0 1rem;
   color: #31251a;
-  font: 1.1rem/1.55 var(--site-body);
+  font: 1.05rem/1.55 var(--site-body);
   --leaf: #365d35;
   --line: #dcc8a5;
   --paper: #fffdf8;
+  --cream: #f6f0e2;
 }
 .garden-guide :is(h1, h2, h3) {
   font-family: var(--site-display);
-  line-height: 1.15;
+  line-height: 1.2;
+  letter-spacing: normal;
   color: #513720;
-  margin: 0 0 1rem;
+  margin: 0 0 0.75rem;
 }
 .garden-guide h1 {
-  font-size: clamp(2.1rem, 5vw, 3.65rem);
+  font-size: clamp(1.8rem, 4vw, 2.4rem);
   color: var(--leaf);
-  margin-top: 1rem;
 }
 .garden-guide h2 {
-  font-size: clamp(1.55rem, 3vw, 2.15rem);
-  display: flex;
-  gap: 0.7rem;
-  align-items: center;
+  font-size: clamp(1.4rem, 3vw, 1.75rem);
+}
+.garden-guide h3 {
+  font-size: 1.15rem;
+  margin-top: 1.75rem;
+}
+.garden-guide p {
+  margin: 0 0 1rem;
 }
 .garden-guide a {
   color: var(--leaf);
@@ -40,48 +45,135 @@
   max-width: 100%;
   object-fit: contain;
 }
-.garden-landscape {
-  width: 100%;
-  margin-bottom: 2rem;
+.garden-guide .garden-action {
+  color: white;
+  background: var(--leaf);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0.6rem 1.2rem;
+  border-radius: 999px;
+  box-sizing: border-box;
 }
-.planner {
+.garden-guide :focus-visible {
+  outline: 3px solid #934608;
+  outline-offset: 3px;
+}
+
+/* Guides list */
+.guide-list .lede {
+  font-size: 1.15rem;
+  max-width: 36rem;
+}
+.guide-feature {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: 1.5rem 2.5rem;
+  align-items: center;
   background: var(--paper);
-  padding: 0 clamp(1rem, 4vw, 3.5rem);
-  border-radius: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 6px 40px #4f382510;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  margin: 1.5rem 0 3rem;
+}
+.guide-feature img {
+  width: 100%;
+  height: auto;
+  max-height: 15rem;
+}
+.guide-feature h2 a {
+  text-decoration: none;
+  min-height: 0;
+  font-weight: 700;
+}
+.guide-feature ul {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.guide-feature li {
+  padding-left: 1.6rem;
+  position: relative;
+  margin: 0.3rem 0;
+}
+.guide-feature li::before {
+  content: '✓';
+  position: absolute;
+  left: 0;
+  color: var(--leaf);
+  font-weight: 700;
+}
+.guide-feature .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+.guide-cards {
+  list-style: none;
+  padding: 0;
+  margin: 1.25rem 0 0;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+}
+.guide-cards a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 1.1rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  text-decoration: none;
+}
+.guide-cards a:hover {
+  border-color: var(--leaf);
+}
+.guide-cards b {
+  font: 700 1.15rem/1.25 var(--site-display);
+}
+.guide-cards span {
+  color: #31251a;
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+/* Planner wizard */
+.planner {
+  max-width: 46rem;
+  background: var(--paper);
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: 24px;
+  border: 1px solid var(--line);
   box-shadow: 0 6px 40px #4f382510;
 }
-.planner :is(header, footer, section) {
-  padding: 2.5rem 0;
-  border-bottom: 1px solid var(--line);
-  scroll-margin-top: 7rem;
+.planner header p {
+  margin: 0;
 }
-.planner header {
-  background: url('/images/first-garden/tomato-vine.webp') no-repeat right top / min(40%, 380px) auto;
+.planner section,
+.planner footer {
+  padding: 1.5rem 0 0;
+}
+.planner section + section,
+.planner footer {
+  border-top: 1px solid var(--line);
+  margin-top: 2rem;
 }
 .planner footer {
   background: url('/images/first-garden/monarch-meadow.webp') no-repeat right bottom / 38% auto;
   padding-bottom: 4rem;
 }
-.planner header a + a {
-  margin-left: 1rem;
-}
-.planner h2 span,
-.planner th span {
-  display: inline-grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--leaf);
-  color: white;
-  font: 600 1.2rem var(--site-body);
-  width: 2.25rem;
-  height: 2.25rem;
-  flex: none;
-}
-.planner :is(input, select, button, .garden-action) {
+.planner :is(input, select, button) {
   font: inherit;
   color: inherit;
   min-height: 44px;
   max-width: 100%;
+  box-sizing: border-box;
   padding: 0.6rem 0.9rem;
   background: var(--paper);
   border: 1px solid #9c8869;
@@ -90,68 +182,214 @@
 .planner :is(button, summary, select, input[type='checkbox']) {
   cursor: pointer;
 }
-.planner :focus-visible {
-  outline: 3px solid #934608;
-  outline-offset: 3px;
-}
 .planner button:hover {
   border-color: var(--leaf);
   box-shadow: 0 0 0 1px var(--leaf);
-}
-.planner .garden-action,
-.planner .actions button:first-child {
-  color: white;
-  background: var(--leaf);
-  font-weight: 600;
-  text-decoration: none;
-  border-color: var(--leaf);
 }
 .planner button[aria-pressed='true'] {
   background: #e6efdd;
   box-shadow: inset 0 0 0 2px var(--leaf);
   border-color: var(--leaf);
 }
-.planner label {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  font-weight: 600;
-  min-height: 44px;
-}
-.planner :is(input, select) {
+.planner small {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.4;
   font-weight: 400;
 }
-.planner :is(.locations, .actions, .tier) {
+.planner .fine {
+  font-size: 1rem;
+  color: #5b4a39;
+}
+.planner .hint,
+.planner .notice {
+  background: var(--cream);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+.planner :is(.hint, .notice) button,
+.planner .edit,
+.planner .frost button {
+  border: 0;
+  background: none;
+  padding: 0 0.25rem;
+  color: var(--leaf);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.planner :is(.hint, .notice, .frost) button:hover,
+.planner .edit:hover {
+  box-shadow: none;
+  text-decoration-thickness: 2px;
+}
+.planner .verdict {
+  font-weight: 600;
+  color: var(--leaf);
+}
+
+/* Steps */
+.stepper ol {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: 1.25rem 0 0;
+  padding: 0 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.stepper button {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0;
+  border: 0;
+  background: none;
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+.stepper button:hover {
+  box-shadow: none;
+  text-decoration: underline;
+}
+.stepper span {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 2px solid #9c8869;
+  font-weight: 600;
+}
+.stepper .done span {
+  border-color: var(--leaf);
+  color: var(--leaf);
+  background: #e6efdd;
+}
+.stepper [aria-current] {
+  font-weight: 700;
+  color: var(--leaf);
+}
+.stepper [aria-current] span {
+  background: var(--leaf);
+  border-color: var(--leaf);
+  color: white;
+}
+.stepper i {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.stepper {
+  scroll-margin-top: 7rem;
+}
+.step-top {
+  outline: none;
+}
+.step-top .notice {
+  margin: 1rem 0 0;
+}
+.wizard-nav {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.wizard-nav button {
+  border-radius: 999px;
+  padding-inline: 1.4rem;
+  font-weight: 600;
+}
+.wizard-nav .next {
+  margin-left: auto;
+  background: var(--leaf);
+  border-color: var(--leaf);
+  color: white;
+}
+
+/* Fields */
+.planner .field {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+  margin: 1.25rem 0;
+  max-width: 22rem;
+}
+.planner .field span {
+  font-weight: 400;
+}
+.planner .field :is(input, select) {
+  width: 100%;
+  font-weight: 400;
+}
+.planner ::placeholder {
+  color: #8a7a66;
+}
+.planner .choices {
   display: flex;
   flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.planner .choices p {
+  width: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+.planner details.more {
+  margin: 1rem 0;
+}
+.planner summary {
+  font-weight: 600;
+  color: var(--leaf);
+  min-height: 44px;
+  display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem;
+  list-style: none;
 }
-.planner .locations label {
-  display: grid;
-  flex: 1;
-  min-width: min(14rem, 100%);
+.planner summary::-webkit-details-marker {
+  display: none;
 }
-.planner :is(.frost, #my-plan) {
-  background: #f6f0e2;
-  padding: 1.5rem;
+.planner summary::before {
+  content: '+';
+  font-size: 1.3rem;
+  width: 1rem;
+}
+.planner details[open] > summary::before {
+  content: '–';
+}
+.planner object,
+.planner .region-map {
+  display: block;
+  width: 100%;
+  max-width: 26rem;
+  aspect-ratio: 800/760;
+  margin: 0 auto 1rem;
+}
+.planner .frost {
+  background: var(--cream);
+  padding: 1.25rem;
   border-radius: 0.75rem;
   margin: 1rem 0;
 }
-.planner :is(.regional, .sun, .pair, .stages, .fixes, .shopping) {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 1.5rem 0;
+.planner .frost strong {
+  font: 700 1.25rem var(--site-display);
+  color: var(--leaf);
 }
-.planner .regional {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+.planner .frost p {
+  margin: 0.35rem 0;
+  font-size: 1.15rem;
+}
+.planner .frost label {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-}
-.planner object {
-  width: 100%;
-  aspect-ratio: 800/760;
+  gap: 0.6rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
 }
 .planner table {
   width: 100%;
@@ -174,218 +412,180 @@
 .planner tbody tr:nth-child(odd) {
   background: #f7f2e7;
 }
-.planner small {
-  display: block;
-  font-size: 1rem;
-  line-height: 1.4;
+.planner th span {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  font-weight: 600;
+  width: 2rem;
+  height: 2rem;
+}
+.planner .column-name,
+.planner .plan-brand {
+  display: none;
+}
+
+/* Sun, crops and planting */
+.planner :is(.sun, .pair, .stages, .fixes, .shopping) {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 1.25rem 0;
 }
 .planner :is(.sun, .fixes) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .planner :is(.sun, .stages, .fixes, .pair) img {
   display: block;
-  height: clamp(7rem, 15vw, 11rem);
-  margin: auto auto 0.7rem;
+  height: clamp(5rem, 14vw, 8.5rem);
+  margin: 0 auto 0.5rem;
+}
+.planner :is(.sun, .pair) button {
+  font-weight: 600;
+}
+.planner .count {
+  margin-bottom: 0.75rem;
+}
+.planner .picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+.planner .picked button {
+  border-radius: 999px;
+  padding: 0.3rem 0.9rem;
+  background: #e6efdd;
+  border-color: var(--leaf);
+  font-weight: 600;
+}
+/* Stepped like the Good Roots garden pyramid: widest layer at the base. */
+.planner .pyramid {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  margin: 0 0 1rem;
+}
+.planner .pyramid button {
+  --accent: #7a533c;
+  --ink: #fffdf8;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: 0.35rem;
+  line-height: 1.2;
+  color: #231b16;
+  background: color-mix(in srgb, var(--accent) 28%, #fffdf8);
+}
+.planner .pyramid .covered {
+  color: var(--ink);
+  background: var(--accent);
+}
+.planner .pyramid button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 5px #513720;
+  position: relative;
+}
+.planner .pyramid small {
+  font-size: 0.9rem;
+}
+.planner .pyramid [data-layer='joy'] {
+  --accent: #a3527e;
+  width: 34%;
+}
+.planner .pyramid [data-layer='flavor'] {
+  --accent: #d8a741;
+  --ink: #231b16;
+  width: 50%;
+}
+.planner .pyramid [data-layer='fresh'] {
+  --accent: #6f8f5f;
+  --ink: #231b16;
+  width: 67%;
+}
+.planner .pyramid [data-layer='workhorse'] {
+  --accent: #426b3f;
+  width: 84%;
 }
 .planner .tier {
-  gap: 0.4rem;
-  margin: 0.4rem auto;
-  padding: 0.45rem;
-  width: fit-content;
-  max-width: 100%;
-  border-radius: 0.7rem;
-  background: #ebded3;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12.5rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin: 0.6rem 0 1.25rem;
+  padding: 0.9rem;
+  border-radius: 0.9rem;
+  background: var(--cream);
+  border: 1px solid var(--line);
+}
+.planner .tier :is(strong, p) {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .planner .tier strong {
-  font-size: 1rem;
-  padding: 0.25rem;
+  font: 700 1.15rem var(--site-display);
+  color: #513720;
+}
+.planner .tier em {
+  font: 600 0.9rem var(--site-body);
+  background: var(--leaf);
+  color: white;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  margin-left: 0.6rem;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 .planner .tier button {
   display: flex;
   align-items: center;
   text-align: left;
-  gap: 0.4rem;
+  gap: 0.6rem;
   font-weight: 600;
-  padding: 0.45rem;
+  padding: 0.5rem 0.6rem;
 }
-.planner .tier small {
-  font-weight: 400;
-}
-.planner .joy {
-  background: #f0dce3;
-}
-.planner .flavor {
-  background: #f6e3b7;
-}
-.planner .fresh {
-  background: #e3e9d7;
-}
-.planner .workhorse {
-  background: #cadcc2;
-  border: 2px solid var(--leaf);
-}
-.planner .stages {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  text-align: center;
-}
-.planner .stages b {
-  display: block;
+.planner .tier .when {
   color: var(--leaf);
-}
-.planner .stages img[src$='.svg'] {
-  height: 4rem;
-}
-.planner .pair {
-  align-items: center;
-  text-align: center;
-}
-.planner .week {
-  display: grid;
-  grid-template-columns: 5rem repeat(7, 1fr);
-  align-items: center;
-  font-size: 1rem;
-}
-.planner .week button {
-  padding: 0;
-  border: 0;
-  display: grid;
-  place-items: center;
-}
-.planner .week button:before {
-  content: '';
-  border: 2px solid #406967;
-  width: 15px;
-  height: 15px;
-  border-radius: 0 50% 50%;
-  transform: rotate(45deg);
-}
-.planner .week button[aria-pressed='true']:before {
-  background: #406967;
-}
-.planner summary {
   font-weight: 600;
-  color: var(--leaf);
-  min-height: 44px;
 }
-.planner details {
-  padding: 1rem;
-  background: #f7f2e7;
-  border-radius: 0.8rem;
+.planner .depth {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.25rem 0;
 }
+.planner .depth img {
+  width: 40px;
+  height: 40px;
+}
+
+/* Plan */
 .planner #my-plan {
+  background: var(--cream);
+  padding: 1.25rem;
+  border-radius: 0.75rem;
+  margin-top: 1.25rem;
+  scroll-margin-top: 7rem;
   overflow-wrap: anywhere;
 }
-.planner .shopping {
-  gap: 0.2rem;
+.planner #my-plan + section {
+  border-top: 0;
 }
-.planner .shopping label {
-  cursor: pointer;
-  flex-wrap: nowrap;
-  font-weight: 400;
+.planner .plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
-.planner input[type='checkbox'] {
-  width: 1.3rem;
-  accent-color: var(--leaf);
+.planner .plan-row p {
+  margin: 0.4rem 0;
 }
-.planner .privacy {
-  font-size: 1rem;
-  margin-bottom: 0;
-}
-@media (max-width: 960px) {
-  .planner .regional,
-  .planner .pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .planner object {
-    max-width: 28rem;
-    margin: auto;
-  }
-  .planner .tier strong {
-    width: 100%;
-  }
-  .planner .tier {
-    width: 100%;
-  }
-  .planner .tier button {
-    flex: auto;
-  }
-}
-@media (max-width: 640px) {
-  .og-app-main:has(.planner) {
-    width: 100%;
-  }
-  .garden-guide {
-    margin: 0 auto;
-    font-size: 1rem;
-  }
-  .planner header {
-    background-size: 36%;
-  }
-  .planner header a + a {
-    margin-left: 0;
-  }
-  .planner footer {
-    padding-bottom: 6rem;
-    background-size: 65%;
-  }
-  .planner :is(.fixes, .shopping) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .planner .stages {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .planner .sun {
-    gap: 0.25rem;
-  }
-  .planner .sun button {
-    padding: 0.3rem 0.05rem;
-  }
-  .planner .sun img {
-    height: 5rem;
-  }
-  .planner .locations label {
-    flex-basis: 100%;
-    min-width: 0;
-  }
-  .planner .locations :is(select, input) {
-    min-width: 0;
-    width: 100%;
-  }
-  .planner .locations label {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .planner header a + a {
-    display: flex;
-  }
-  .planner .garden-action {
-    line-height: 1.35;
-  }
-  .planner .pair > div {
-    overflow: auto;
-  }
-  .planner .sun button {
-    overflow-wrap: anywhere;
-  }
-  .planner .week button {
-    min-width: 44px;
-  }
-  .planner :is(header, section) {
-    padding: 1.6rem 0;
-  }
-  .planner .tier button {
-    width: 100%;
-  }
-}
-.planner .week-nav,
-.planner .column-name,
-.planner .plan-brand {
-  display: none;
-}
-.planner .county-dates p {
-  margin: 0.55rem 0;
+.planner .edit {
+  flex: none;
 }
 .planner .write-in {
-  display: inline-block;
+  display: none;
   width: 42%;
   border-bottom: 1px solid #513720;
 }
@@ -402,7 +602,131 @@
 .planner .plan-crop b {
   color: var(--leaf);
 }
-@media screen and (max-width: 640px) {
+.planner .shopping {
+  gap: 0.2rem;
+}
+.planner .shopping label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.planner input[type='checkbox'] {
+  width: 1.3rem;
+  flex: none;
+  accent-color: var(--leaf);
+}
+.planner .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.planner .actions button {
+  border-radius: 999px;
+  padding-inline: 1.2rem;
+}
+.planner .actions button:first-child {
+  color: white;
+  background: var(--leaf);
+  border-color: var(--leaf);
+  font-weight: 600;
+}
+.planner .privacy {
+  font-size: 1rem;
+  margin: 1rem 0 0;
+}
+
+/* After planting */
+.planner .care {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+.planner .care img {
+  width: 9rem;
+  flex: none;
+}
+.planner .stages {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  text-align: center;
+}
+.planner :is(.stages, .fixes) b {
+  display: block;
+  color: var(--leaf);
+}
+.planner .stages img[src$='.svg'] {
+  height: 4rem;
+}
+.planner .fixes > div {
+  padding: 1rem;
+  background: #f7f2e7;
+  border-radius: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .og-app-main:has(.garden-guide) {
+    width: 100%;
+  }
+  .garden-guide {
+    margin: 1rem auto 2rem;
+    font-size: 1rem;
+  }
+  .planner {
+    border-radius: 0;
+    border-inline: 0;
+    margin: 0 auto;
+  }
+  .guide-feature {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-feature img {
+    max-height: 9rem;
+  }
+  .guide-feature .garden-action {
+    width: 100%;
+    justify-content: center;
+  }
+  .stepper button {
+    font-size: 0.8rem;
+  }
+  .planner .field {
+    max-width: none;
+  }
+  .planner :is(.fixes, .shopping, .pair) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planner .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .planner .sun {
+    gap: 0.35rem;
+  }
+  .planner .sun button {
+    padding: 0.4rem 0.1rem;
+    overflow-wrap: anywhere;
+  }
+  .planner .care {
+    flex-direction: column;
+    text-align: center;
+  }
+  .planner .plan-crop {
+    align-items: flex-start;
+  }
+  .planner footer {
+    padding-bottom: 6rem;
+    background-size: 65%;
+  }
+  .planner .wizard-nav {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+    padding-bottom: 0.75rem;
+    margin-inline: -0.25rem;
+    padding-inline: 0.25rem;
+  }
   .planner table,
   .planner caption,
   .planner tbody,
@@ -435,31 +759,6 @@
     text-align: left;
     font-weight: 600;
   }
-  .planner .pair > div:last-child {
-    margin-inline: -1rem;
-  }
-  .planner .week {
-    grid-template-columns: 4.5rem repeat(7, 1fr);
-  }
-}
-@media screen and (max-width: 379px) {
-  .planner .week:not(.active),
-  .planner .week span {
-    display: none;
-  }
-  .planner .week-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-around;
-    margin: 0.5rem auto;
-  }
-  .planner .week-nav button:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-  .planner .week {
-    grid-template-columns: repeat(7, 1fr);
-  }
 }
 @page garden-plan {
   size: letter;
@@ -477,7 +776,7 @@
   body:has(#my-plan) :is(body, #root, div, main, article) > :not(:has(#my-plan), #my-plan, #my-plan *) {
     display: none !important;
   }
-  body:has(#my-plan) :is(.actions, .privacy) {
+  body:has(#my-plan) :is(.actions, .privacy, .edit) {
     display: none !important;
   }
   body:has(#my-plan) :is(#root, .og-app-shell, .og-app-main, .planner, #my-plan) {
@@ -494,6 +793,10 @@
       12pt/1.3 'Fira Sans',
       sans-serif;
     color: #231b16;
+  }
+  .planner .write-in {
+    display: inline-block;
+    margin-right: 0.5em;
   }
   .planner .plan-brand {
     display: flex;

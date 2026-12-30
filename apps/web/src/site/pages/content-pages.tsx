@@ -118,7 +118,10 @@ export function HomePage({ onNavigate }: { onNavigate: (path: string) => void; }
                   <div className="home-teach-item__icon"><WorkIcon kind="tool" /></div>
                   <h3>Make starting feel possible</h3>
                 </div>
-                <p>This should feel within reach. The goal is to make getting started simpler.</p>
+                <p>
+                  This should feel within reach. The goal is to make getting started simpler.{' '}
+                  <a href="/guides/texas-kitchen-garden-checklist">Plan your first Texas garden</a>.
+                </p>
               </div>
             </article>
             <article className="home-teach-item">

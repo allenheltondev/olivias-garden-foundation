@@ -6,6 +6,7 @@ import zones from '../first-garden/zones.json';
 import { counties } from '../first-garden/texas-last-frost-by-county.json';
 import zipAreas from '../first-garden/zip-counties.json';
 import { schedule } from '../first-garden/calendar';
+import { okraGuides } from '../okra-guides';
 import '@fontsource/gelasio/latin-700.css';
 import '@fontsource/fira-sans/latin-400.css';
 import '@fontsource/fira-sans/latin-600.css';
@@ -22,9 +23,7 @@ const initial = {
   ids: [] as string[],
   bed: false,
   checked: [] as string[],
-  days: [] as string[],
-  planted: '',
-  picked: '',
+  placed: false,
 };
 const toggle = (items: string[], item: string) =>
   items.includes(item) ? items.filter((x) => x !== item) : [...items, item];
@@ -35,13 +34,20 @@ const date = (iso: string) =>
     day: 'numeric',
     year: 'numeric',
   });
+// The Good Roots garden pyramid, top to bottom. Names, descriptors, colors and
+// the one-line reasons match apps/grn/src/components/CropPlanner/gardenPyramid.ts.
 const layers = [
-  ['joy', 'Joy'],
-  ['flavor', 'Flavor'],
-  ['fresh', 'Fresh'],
-  ['workhorse', 'Workhorse · Start here'],
-  ['foundation', 'Foundation'],
+  ['joy', 'Joy', 'Fruit & treats', 'The crops you grow just for happy. Pure upside.'],
+  ['flavor', 'Flavor', 'Kitchen herbs', 'The seasoning that lifts every meal. A little space goes far.'],
+  ['fresh', 'Fresh', 'Fast-growing greens', 'Salad minutes after picking. Quick wins, sow often.'],
+  ['workhorse', 'Workhorse', 'Everyday vegetables', 'The crops that shrink your grocery bill. Steady pickings all season.'],
+  ['foundation', 'Foundation', 'Staples & storage crops', 'Calories that keep for months. Plant once, harvest big.'],
 ];
+const buying: Record<string, string> = {
+  seed: 'Grow from seed',
+  plant: 'Buy a young plant',
+  'seed potato': 'Buy seed potatoes',
+};
 const stages = [
   ['sprout', 'Sprout', 'Keep soil damp.'],
   ['thin', 'Crowded', 'Snip extras.'],
@@ -53,19 +59,30 @@ const problems = [
   ['wilt', 'Droopy but wet?', 'Check drainage. Clear blocked holes.'],
   ['holes', 'Holes in leaves?', 'Look under leaves. Remove caterpillars eating the leaves.'],
 ];
+const sunAdvice = [
+  'Not sure yet? Watch the spot for a day, then come back.',
+  'Look for a sunnier spot.',
+  'Good for lettuce and radishes. Try for more sun for the rest.',
+  'Great spot.',
+];
+const steps = [
+  ['dates', 'Dates'],
+  ['sun', 'Sun'],
+  ['crops', 'Crops'],
+  ['planting', 'Planting'],
+  ['my-plan', 'My plan'],
+];
+const last = steps.length - 1;
+const stepFromHash = () =>
+  Math.max(
+    0,
+    steps.findIndex(([id]) => '#' + id === window.location.hash),
+  );
 function picture(id: string, alt = '') {
-  return <img loading="lazy" src={art + id + '.webp'} alt={alt} />;
+  return <img src={art + id + '.webp'} alt={alt} />;
 }
 function cropIcon(id: string) {
   return <img width="56" height="56" src={art + 'crop-' + id + '.svg'} alt="" />;
-}
-function heading(i: number) {
-  return (
-    <h2>
-      <span>{i}</span>
-      {guide.sections[i - 1]}
-    </h2>
-  );
 }
 function download() {
   return (
@@ -78,17 +95,47 @@ function download() {
 export function GardenGuide({ index = false }: { index?: boolean }) {
   if (index)
     return (
-      <section className="garden-guide">
+      <section className="garden-guide guide-list">
         <h1>Kitchen garden guides</h1>
-        <img
-          className="garden-landscape"
-          src="/images/responsive/home/sunset-garden-768.avif"
-          alt="Raised garden beds at sunset"
-        />
-        <h2>
-          <a href={guide.path}>{guide.title}</a>
-        </h2>
-        <p>{guide.description}</p>
+        <p className="lede">Short, practical help for growing food at home. Free, with no sign-up.</p>
+        <div className="guide-feature">
+          <img src={art + 'bucket-cutaway.webp'} alt="" width="280" height="280" />
+          <div>
+            <h2>
+              <a href={guide.path}>{guide.title}</a>
+            </h2>
+            <p>Never grown food before? Answer four quick questions and leave with a plan.</p>
+            <ul>
+              <li>Planting dates for your county</li>
+              <li>3 or 4 crops that fit your space</li>
+              <li>A shopping list you can print</li>
+            </ul>
+            <div className="actions">
+              <a className="garden-action" href={guide.path} aria-label="Start my Texas garden plan">
+                Start my plan
+              </a>
+              <a href={guide.path + '.pdf'} download>
+                Or print the worksheet (PDF)
+              </a>
+            </div>
+          </div>
+        </div>
+        {okraGuides.length > 0 && (
+          <>
+            <h2>Okra growing guides</h2>
+            <p>Okra loves Texas heat. These cover it from seed to kitchen.</p>
+            <ul className="guide-cards">
+              {okraGuides.map((g) => (
+                <li key={g.slug}>
+                  <a href={'/okra/' + g.slug}>
+                    <b>{g.title}</b>
+                    <span>{g.description}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
     );
   return <Planner />;
@@ -120,10 +167,17 @@ function Planner() {
       return initial;
     }
   });
-  const [week, setWeek] = useState(0);
+  const [step, setStep] = useState(stepFromHash);
+  const [returning] = useState(() => !!plan.county && plan.ids.length > 0 && stepFromHash() === 0);
   const [limit, warn] = useState(false);
+  const [layer, setLayer] = useState('workhorse');
+  const [undo, setUndo] = useState<typeof initial | null>(null);
   const map = useRef<HTMLObjectElement>(null);
-  const update = (values: Partial<typeof initial>) => set((p) => ({ ...p, ...values }));
+  const top = useRef<HTMLDivElement>(null);
+  const update = (values: Partial<typeof initial>) => {
+    setUndo(null);
+    set((p) => ({ ...p, ...values }));
+  };
   const matches = (zipAreas as Record<string, string[]>)[plan.zip] || [];
   const county = counties.find((c) => c.fips === plan.county);
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' });
@@ -150,6 +204,7 @@ function Planner() {
     'Straw',
     ...(plan.ids.includes('tomato') ? ['Tomato cage'] : []),
   ];
+  const done = [!!county, plan.sun.length > 0, selected.length > 0, plan.placed || plan.bed, false];
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify(plan));
@@ -157,6 +212,25 @@ function Planner() {
       /* Storage is optional. */
     }
   }, [plan]);
+  // The browser's back and forward buttons move between steps.
+  useEffect(() => {
+    const sync = () => setStep(stepFromHash());
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
+  function go(i: number) {
+    window.history.pushState(null, '', '#' + steps[i][0]);
+    setStep(i);
+    warn(false);
+    requestAnimationFrame(() => {
+      top.current?.closest('article')?.querySelector('.stepper')?.scrollIntoView({ block: 'start' });
+      top.current?.focus({ preventScroll: true });
+    });
+  }
   const highlight = () => {
     map.current?.contentDocument?.querySelectorAll<SVGElement>('[data-county]').forEach((el) => {
       el.style.stroke = el.id === 'county-' + plan.county ? '#25150d' : '';
@@ -172,22 +246,71 @@ function Planner() {
     const { start, end } = schedule(c, frost, today);
     return (today >= start ? 'Plant now, through ' : 'Plant starting ' + date(start) + ' to ') + date(end);
   }
+  function pick(id: string) {
+    const ids = toggle(plan.ids, id);
+    warn(ids.length > 4);
+    if (ids.length <= 4) update({ ids });
+  }
+  const edit = (i: number, label: string) => (
+    <button className="edit" onClick={() => go(i)}>
+      {label}
+    </button>
+  );
   return (
     <article className="garden-guide planner">
       <header>
-        <a href="/guides">Kitchen garden guides</a>
-        <h1>My first Texas garden</h1>
-        <p>{guide.intro}</p>
-        {download()} <a href="#my-plan">My garden plan ↓</a>
+        <a href="/guides">← All guides</a>
+        <h1>{guide.heading}</h1>
+        {step === 0 && <p>{guide.intro} Four quick questions. Skip any you’re unsure of.</p>}
       </header>
-      <section>
-        {heading(1)}
-        <div className="locations">
-          <label>
+      <nav aria-label="Steps" className="stepper">
+        <ol>
+          {steps.map(([id, label], i) => (
+            <li key={id}>
+              <button
+                aria-current={i === step ? 'step' : undefined}
+                className={done[i] ? 'done' : undefined}
+                onClick={() => go(i)}
+              >
+                <span aria-hidden="true">{done[i] ? '✓' : i + 1}</span>
+                {label}
+                {done[i] && <i> (done)</i>}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div ref={top} tabIndex={-1} className="step-top" role="status">
+        {undo && (
+          <p className="notice">
+            Plan cleared.{' '}
+            <button
+              onClick={() => {
+                set(undo);
+                setUndo(null);
+                go(last);
+              }}
+            >
+              Undo
+            </button>
+          </p>
+        )}
+        {returning && step === 0 && !undo && (
+          <p className="notice">
+            Welcome back. Your plan is saved. <button onClick={() => go(last)}>See my plan</button>
+          </p>
+        )}
+      </div>
+      {step === 0 && (
+        <section>
+          <h2>{guide.sections[0]}</h2>
+          <p>It depends on your last spring frost. Tell us where you are and we’ll look it up.</p>
+          <label className="field">
             Texas ZIP code
             <input
               inputMode="numeric"
-              autoComplete="off"
+              autoComplete="postal-code"
+              placeholder="75069"
               maxLength={5}
               value={plan.zip}
               onChange={(e) => {
@@ -197,97 +320,98 @@ function Planner() {
               }}
             />
           </label>
-          <label>
-            Texas county
-            <select
-              value={plan.county}
-              onChange={(e) => {
-                const id = e.target.value;
-                if (matches.includes(id)) update({ county: id, frost: '' });
-                else choose(id);
-              }}
-            >
-              <option value="">Choose a county</option>
-              {matches.length > 1 && (
-                <optgroup label="Counties in this ZIP">
-                  {counties
-                    .filter((c) => matches.includes(c.fips))
-                    .map((c) => (
-                      <option key={c.fips} value={c.fips}>
-                        {c.county}
-                      </option>
-                    ))}
-                </optgroup>
-              )}
-              <optgroup label="Texas counties">
+          <div aria-live="polite">
+            {plan.zip.length === 5 && matches.length > 1 && (
+              <div className="choices">
+                <p>This ZIP covers {matches.length} counties. Which is yours?</p>
                 {counties
-                  .filter((c) => matches.length <= 1 || !matches.includes(c.fips))
+                  .filter((c) => matches.includes(c.fips))
                   .map((c) => (
-                    <option key={c.fips} value={c.fips}>
+                    <button
+                      key={c.fips}
+                      aria-pressed={plan.county === c.fips}
+                      onClick={() => update({ county: c.fips, frost: '' })}
+                    >
                       {c.county}
-                    </option>
+                    </button>
                   ))}
-              </optgroup>
+              </div>
+            )}
+            {plan.zip.length === 5 && !matches.length && (
+              <p className="hint">We couldn’t find that ZIP in Texas. Check it, or choose your county below.</p>
+            )}
+          </div>
+          <label className="field">
+            Or choose your county
+            <select value={plan.county} onChange={(e) => choose(e.target.value)}>
+              <option value="">Choose a county</option>
+              {counties.map((c) => (
+                <option key={c.fips} value={c.fips}>
+                  {c.county}
+                </option>
+              ))}
             </select>
           </label>
-        </div>
-        <div aria-live="polite">
-          {plan.zip.length === 5 && !county && (
-            <p>
-              {matches.length
-                ? 'This ZIP covers multiple counties. Choose yours above.'
-                : 'ZIP not found. Choose your Texas county instead.'}
-            </p>
-          )}
-          {county && (
-            <div className="frost">
-              <strong>
-                {county.county} County · Region {county.zone}
-              </strong>
-              <p>Average last frost: {date(frostYear + '-' + county.lastFrost)}</p>
-              <label>
-                Know your yard runs colder? Change it.
-                <input
-                  type="date"
-                  min={frostYear + '-01-01'}
-                  max={frostYear + '-12-31'}
-                  value={frostYear + '-' + frost}
-                  onChange={(e) => update({ frost: e.target.value.slice(-5) })}
-                />
-              </label>
-              <small>The month and day apply to each planting season.</small>
-            </div>
-          )}
-        </div>
-        <div className="regional">
-          <object
-            ref={map}
-            aria-label="Select a Texas county or use the county menu above"
-            type="image/svg+xml"
-            data={art + 'texas-counties-interactive.svg'}
-            onLoad={() => {
-              const doc = map.current?.contentDocument;
-              if (!doc) return;
-              highlight();
-              doc.onclick = (e) => {
-                const id = (e.target as Element).closest('[data-county]')?.id;
-                if (id) choose(id.slice(7));
-              };
-            }}
-          >
-            <img src={art + 'texas-frost-zones-print.svg'} alt="Texas spring planting regions" />
-          </object>
-          <div>
-            {county ? (
-              <div className="county-dates">
-                <h3>{county.county} County planting dates</h3>
-                {(selected.length ? selected : crops).map((crop) => (
-                  <p key={crop.id}>
-                    <b>{crop.name}</b> · {timing(crop)}
-                  </p>
-                ))}
+          <details className="more">
+            <summary>Pick my county on a map</summary>
+            <object
+              ref={map}
+              aria-label="Select a Texas county or use the county menu above"
+              type="image/svg+xml"
+              data={art + 'texas-counties-interactive.svg'}
+              onLoad={() => {
+                const doc = map.current?.contentDocument;
+                if (!doc) return;
+                highlight();
+                doc.onclick = (e) => {
+                  const id = (e.target as Element).closest('[data-county]')?.id;
+                  if (id) choose(id.slice(7));
+                };
+              }}
+            >
+              <img src={art + 'texas-frost-zones-print.svg'} alt="Texas spring planting regions" />
+            </object>
+          </details>
+          <div aria-live="polite">
+            {county && (
+              <div className="frost">
+                <strong>
+                  {county.county} County · Region {county.zone}
+                </strong>
+                <p>
+                  Average last frost: <b>{date(frostYear + '-' + frost)}</b>
+                </p>
+                <small>
+                  That’s the usual last freezing night of spring. Every planting date in your plan counts
+                  from it.
+                </small>
+                <details>
+                  <summary>My yard runs colder or warmer</summary>
+                  <label>
+                    My last frost date
+                    <input
+                      type="date"
+                      min={frostYear + '-01-01'}
+                      max={frostYear + '-12-31'}
+                      value={frostYear + '-' + frost}
+                      onChange={(e) => e.target.value && update({ frost: e.target.value.slice(-5) })}
+                    />
+                  </label>
+                  {plan.frost && plan.frost.slice(-5) !== county.lastFrost && (
+                    <button onClick={() => update({ frost: '' })}>Use the county average</button>
+                  )}
+                </details>
               </div>
-            ) : (
+            )}
+          </div>
+          {!county && (
+            <details className="more">
+              <summary>See dates for all of Texas</summary>
+              <img
+                className="region-map"
+                src={art + 'texas-frost-zones-print.svg'}
+                alt="Texas in six numbered planting regions, from 1 in the Panhandle to 6 at the southern tip"
+              />
               <table>
                 <caption>Approximate spring planting dates by region</caption>
                 <thead>
@@ -316,217 +440,204 @@ function Planner() {
                   ))}
                 </tbody>
               </table>
-            )}
-            <p>
-              Dates are averages. Mountains and low spots run colder. Check your forecast.{' '}
-              <b>Frost in the forecast? Wait.</b>
-            </p>
-            <small>{guide.source} ZIP areas from the 2020 U.S. Census.</small>
-          </div>
-        </div>
-      </section>
-      <section>
-        {heading(2)}
-        <p>Check for direct sun. Aim for 6+ hours a day.</p>
-        <div className="sun">
-          {['Morning', 'Noon', 'Afternoon'].map((time) => (
-            <button
-              key={time}
-              aria-pressed={plan.sun.includes(time)}
-              onClick={() => update({ sun: toggle(plan.sun, time) })}
-            >
-              {picture('study-' + time.toLowerCase())}
-              {time}
-            </button>
-          ))}
-        </div>
-        <p role="status">
-          {
-            [
-              'Look for a sunnier spot.',
-              'Look for a sunnier spot.',
-              'Good for lettuce and radishes. Try for more sun for the rest.',
-              'Great spot.',
-            ][plan.sun.length]
-          }
-        </p>
-        <label>
-          My spot
-          <input maxLength={64} value={plan.spot} onChange={(e) => update({ spot: e.target.value })} />
-        </label>
-      </section>
-      <section>
-        {heading(3)}
-        <p>Pick 3 or 4. Start with Workhorse.</p>
-        {layers.map(([id, name]) => (
-          <div key={id} className={'tier ' + id}>
-            <strong>{name}</strong>
-            {crops
-              .filter((c) => c.layer === id)
-              .map((c) => (
-                <button
-                  key={c.id}
-                  aria-pressed={plan.ids.includes(c.id)}
-                  onClick={() => {
-                    const ids = toggle(plan.ids, c.id);
-                    warn(ids.length > 4);
-                    if (ids.length <= 4) update({ ids });
-                  }}
-                >
-                  {cropIcon(c.id)}
-                  <span>
-                    {c.name}
-                    <small>
-                      {c.buy}, {c.containerGallons} gal
-                    </small>
-                  </span>
-                </button>
-              ))}
-          </div>
-        ))}
-        <p>A garden to grow into. Add a layer each season.</p>
-        <a href="/good-roots">Ready for more layers? Plan them in Good Roots.</a>
-        <div aria-live="polite">
-          {limit && <p>4 is plenty for your first season.</p>}
-          {!county && <p>Choose a county above for planting dates.</p>}
-        </div>
-      </section>
-      <section>
-        {heading(4)}
-        <div className="pair">
-          {['Bucket', 'Bed'].map((name, i) => (
-            <button key={name} aria-pressed={plan.bed === !!i} onClick={() => update({ bed: !!i })}>
-              {picture(name.toLowerCase() + '-cutaway')}
-              {name}
-              <small>{i ? 'Mix compost into your soil.' : 'Use potting mix and drainage holes.'}</small>
-            </button>
-          ))}
-        </div>
-        {!plan.bed && <p>Use a separate pot for each crop.</p>}
-        {!selected.length && <p>Choose crops above to see planting depths.</p>}
-        {selected.map((c) => (
-          <p key={c.id}>
-            <b>{c.name}</b> · {c.seedDepthInches ? c.seedDepthInches + ' in deep' : 'Same depth as their pot'}
+            </details>
+          )}
+          <p className="fine">
+            Dates are averages. Mountains and low spots run colder. Check your forecast.{' '}
+            <b>Frost in the forecast? Wait.</b>
           </p>
-        ))}
-        <label>
-          I planted on
-          <input type="date" value={plan.planted} onChange={(e) => update({ planted: e.target.value })} />
-        </label>
-      </section>
-      <section>
-        {heading(5)}
-        <p>{guide.heat}</p>
-        <div className="stages">
-          {stages.map(([id, title, job]) => (
-            <div key={id}>
-              {picture('study-' + id)}
-              <b>{title}</b>
-              {job}
-            </div>
-          ))}
-        </div>
-        <div className="pair">
-          <div>
-            {picture('soil-check', 'Dry soil compared with damp soil')}
-            <b>Dry 1 in down? Water. Damp? Wait.</b>
-          </div>
-          <div>
-            Check soil daily. Mark a drop.
-            <div className="week-nav">
-              <button disabled={!week} onClick={() => setWeek(week - 1)}>
-                Previous
+          <small className="fine">{guide.source} ZIP areas from the 2020 U.S. Census.</small>
+        </section>
+      )}
+      {step === 1 && (
+        <section>
+          <h2>{guide.sections[1]}</h2>
+          <p>Vegetables need direct sun, about 6 hours a day. Tap each time of day the sun hits your spot.</p>
+          <div className="sun">
+            {['Morning', 'Noon', 'Afternoon'].map((time) => (
+              <button
+                key={time}
+                aria-pressed={plan.sun.includes(time)}
+                onClick={() => update({ sun: toggle(plan.sun, time) })}
+              >
+                {picture('study-' + time.toLowerCase())}
+                {time}
               </button>
-              <b aria-live="polite">Week {week + 1}</b>
-              <button disabled={week === 7} onClick={() => setWeek(week + 1)}>
-                Next
-              </button>
-            </div>
-            {Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className={i === week ? 'week active' : 'week'}>
-                <span>Week {i + 1}</span>
-                {Array.from({ length: 7 }, (_, j) => {
-                  const day = 'Week ' + (i + 1) + ', day ' + (j + 1);
-                  return (
-                    <button
-                      key={day}
-                      aria-label={day}
-                      aria-pressed={plan.days.includes(day)}
-                      onClick={() => update({ days: toggle(plan.days, day) })}
-                    />
-                  );
-                })}
-              </div>
             ))}
           </div>
-        </div>
-        <div className="fixes">
-          {problems.map(([id, title, fix]) => (
-            <details key={id}>
-              <summary>
-                {picture('uhoh-' + id)}
-                {title}
-              </summary>
-              {fix}
-            </details>
-          ))}
-        </div>
-      </section>
-      <section>
-        {heading(6)}
-        {!selected.length && <p>Choose crops above to see when to harvest.</p>}
-        <div className="stages">
-          {selected.map((c) => {
-            const estimate = frost && schedule(c, frost, today).harvest;
-            return (
-              <div key={c.id}>
-                {cropIcon(c.id)}
-                <b>{c.name}</b>
-                {harvest[c.id]}
-                {estimate && (
-                  <small>First harvest around {date(estimate)} if planted at the start of the window.</small>
-                )}
+          <p role="status" className={plan.sun.length ? 'verdict' : 'hint'}>
+            {sunAdvice[plan.sun.length]}
+          </p>
+          <label className="field">
+            My spot <span>(optional)</span>
+            <input
+              maxLength={64}
+              placeholder="Back patio"
+              value={plan.spot}
+              onChange={(e) => update({ spot: e.target.value })}
+            />
+          </label>
+        </section>
+      )}
+      {step === 2 && (
+        <section>
+          <h2>{guide.sections[2]}</h2>
+          <p>Pick 3 or 4. Start with Workhorse. Tap a layer to see its crops.</p>
+          <p className="count" aria-live="polite">
+            <b>{selected.length} of 4 picked</b>
+            {limit && ' · 4 is plenty for your first season. Remove one to swap it.'}
+          </p>
+          {!county && (
+            <p className="hint">
+              Add your county to see when each one goes in.{' '}
+              <button onClick={() => go(0)}>Add my county</button>
+            </p>
+          )}
+          {selected.length > 0 && (
+            <div className="picked">
+              {selected.map((c) => (
+                <button key={c.id} aria-label={'Remove ' + c.name} onClick={() => pick(c.id)}>
+                  {c.name} <span aria-hidden="true">×</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="pyramid" role="group" aria-label="Garden pyramid layers">
+            {layers.map(([id, name, what], i) => {
+              const count = selected.filter((c) => c.layer === id).length;
+              return (
+                <button
+                  key={id}
+                  data-layer={id}
+                  className={count ? 'covered' : undefined}
+                  aria-pressed={layer === id}
+                  aria-label={'Layer ' + (5 - i) + ', ' + name + ': ' + (count ? count + ' picked' : 'nothing picked yet')}
+                  onClick={() => setLayer(id)}
+                >
+                  <b>
+                    {name}
+                    {count > 0 && ' ✓'}
+                  </b>
+                  {i > 0 && <small>{what}</small>}
+                </button>
+              );
+            })}
+          </div>
+          {layers
+            .filter(([id]) => id === layer)
+            .map(([id, name, what, why]) => (
+              <div key={id} className="tier" data-layer={id} aria-live="polite">
+                <strong>
+                  {name} · {what}
+                  {id === 'workhorse' && <em>Start here</em>}
+                </strong>
+                <p>{why}</p>
+                {crops
+                  .filter((c) => c.layer === id)
+                  .map((c) => (
+                    <button key={c.id} aria-pressed={plan.ids.includes(c.id)} onClick={() => pick(c.id)}>
+                      {cropIcon(c.id)}
+                      <span>
+                        {c.name}
+                        <small>
+                          {buying[c.buy]} · {c.containerGallons} gal pot
+                        </small>
+                        {frost && <small className="when">{timing(c)}</small>}
+                      </span>
+                    </button>
+                  ))}
               </div>
-            );
-          })}
-        </div>
-        <label>
-          My first harvest
-          <input type="date" value={plan.picked} onChange={(e) => update({ picked: e.target.value })} />
-        </label>
-      </section>
-      <section id="my-plan">
+            ))}
+          <p className="fine">A garden to grow into. Add a layer each season.</p>
+          <a href="/good-roots">Ready for more layers? Plan them in Good Roots.</a>
+        </section>
+      )}
+      {step === 3 && (
+        <section>
+          <h2>{guide.sections[3]}</h2>
+          <p>Buckets or a garden bed? Either works. Pick what you have room for.</p>
+          <div className="pair">
+            {['Bucket', 'Bed'].map((name, i) => (
+              <button
+                key={name}
+                aria-pressed={i ? plan.bed : plan.placed && !plan.bed}
+                onClick={() => update({ bed: !!i, placed: true })}
+              >
+                {picture(name.toLowerCase() + '-cutaway')}
+                {name}
+                <small>
+                  {i
+                    ? 'For a patch of ground. Mix compost into your soil.'
+                    : 'For patios and renters. Use potting mix and drainage holes.'}
+                </small>
+              </button>
+            ))}
+          </div>
+          {!plan.bed && <p>Use a separate pot for each crop.</p>}
+          <h3>How deep?</h3>
+          {!selected.length && (
+            <p className="hint">
+              Pick your crops to see how deep each one goes. <button onClick={() => go(2)}>Pick crops</button>
+            </p>
+          )}
+          {selected.map((c) => (
+            <p key={c.id} className="depth">
+              {cropIcon(c.id)}
+              <span>
+                <b>{c.name}</b> · {c.seedDepthInches ? c.seedDepthInches + ' in deep' : 'Same depth as their pot'}
+              </span>
+            </p>
+          ))}
+        </section>
+      )}
+      <section id="my-plan" hidden={step !== last}>
         <div className="plan-brand">
           <img src="/images/icons/logo.svg" alt="" width="45" height="45" />
           Olivia’s Garden Foundation
         </div>
         <h2>My garden plan</h2>
-        <p>
-          {county
-            ? county.county + ' County · Last frost ' + frostDates.join(' and ')
-            : 'Choose a county for planting dates.'}
-        </p>
-        <p>
-          <b>My spot</b> {plan.spot || <span className="write-in" />} · {plan.bed ? 'Bed' : 'Buckets'}
-          {plan.sun.length > 0 && ' · ' + plan.sun.join(' · ')}
-        </p>
+        <div className="plan-row">
+          <p>
+            {county
+              ? county.county + ' County · Last frost ' + frostDates.join(' and ')
+              : 'Choose a county for planting dates.'}
+          </p>
+          {edit(0, county ? 'Change' : 'Add my county')}
+        </div>
+        <div className="plan-row">
+          <p>
+            <b>My spot</b> {plan.spot || <span className="write-in" />}
+            {plan.spot && ' · '}
+            <span className="where">{plan.bed ? 'Bed' : 'Buckets'}</span>
+            {plan.sun.length > 0 && ' · ' + plan.sun.join(' · ')}
+          </p>
+          {edit(1, 'Change')}
+        </div>
         {selected.map((c) => (
           <div className="plan-crop" key={c.id}>
             {cropIcon(c.id)}
             <div>
-              <b>{c.name}</b> · {timing(c)}
+              <b>{c.name}</b>
+              {frost && ' · ' + timing(c)}
               <div>
                 {c.seedDepthInches
                   ? 'Sow ' + c.seedDepthInches + ' in deep'
                   : 'Plant at the same depth as the pot'}{' '}
-                · {c.containerGallons} gal bucket
+                {!plan.bed && ' · ' + c.containerGallons + ' gal bucket'}
               </div>
               <div>
                 <b>Pick it</b> · {harvest[c.id]}
+                {frost && schedule(c, frost, today).harvest && (
+                  <span> · first harvest around {date(schedule(c, frost, today).harvest as string)}</span>
+                )}
               </div>
             </div>
           </div>
         ))}
+        <div className="plan-row">
+          {!selected.length && <p>No crops yet. Pick 3 or 4 to fill in your plan.</p>}
+          {edit(2, selected.length ? 'Change crops' : 'Pick crops')}
+        </div>
         <h3>Shopping list</h3>
         <div className="shopping">
           {supplies.map((s) => (
@@ -545,9 +656,10 @@ function Planner() {
           {download()}
           <button
             onClick={() => {
+              const before = plan;
               set(initial);
-              setWeek(0);
-              warn(false);
+              go(0);
+              setUndo(before);
             }}
           >
             Start over
@@ -555,13 +667,68 @@ function Planner() {
         </div>
         <p className="privacy">Your choices stay in this browser. No sign-up needed.</p>
       </section>
-      <footer>
-        <h2>Good Roots Network</h2>
-        <p>Keep track of planting dates and plan your next season.</p>
-        <a className="garden-action" href="/good-roots">
-          Plan the whole garden in Good Roots
-        </a>
-      </footer>
+      {step === last && (
+        <>
+          <section>
+            <h2>{guide.sections[4]}</h2>
+            <div className="care">
+              {picture('soil-check', 'Dry soil compared with damp soil')}
+              <p>
+                <b>Poke a finger 1 in into the soil each day.</b> Dry? Water. Damp? Wait.
+              </p>
+            </div>
+            <p>{guide.heat}</p>
+            <h3>As it grows</h3>
+            <div className="stages">
+              {stages.map(([id, title, job]) => (
+                <div key={id}>
+                  {picture('study-' + id)}
+                  <b>{title}</b>
+                  {job}
+                </div>
+              ))}
+            </div>
+            <h3>If something looks wrong</h3>
+            <div className="fixes">
+              {problems.map(([id, title, fix]) => (
+                <div key={id}>
+                  {picture('uhoh-' + id)}
+                  <b>{title}</b>
+                  {fix}
+                </div>
+              ))}
+            </div>
+          </section>
+          <section>
+            <h2>{guide.sections[5]}</h2>
+            <p>How to tell it’s ready.</p>
+            <div className="stages">
+              {(selected.length ? selected : crops).map((c) => (
+                <div key={c.id}>
+                  {cropIcon(c.id)}
+                  <b>{c.name}</b>
+                  {harvest[c.id]}
+                </div>
+              ))}
+            </div>
+          </section>
+          <footer>
+            <h2>Good Roots Network</h2>
+            <p>Keep track of planting dates and plan your next season.</p>
+            <a className="garden-action" href="/good-roots">
+              Plan the whole garden in Good Roots
+            </a>
+          </footer>
+        </>
+      )}
+      {step < last && (
+        <div className="wizard-nav">
+          {step > 0 && <button onClick={() => go(step - 1)}>Back</button>}
+          <button className="next" onClick={() => go(step + 1)}>
+            {step === last - 1 ? 'See my plan' : 'Next: ' + steps[step + 1][1]}
+          </button>
+        </div>
+      )}
     </article>
   );
 }
