@@ -278,7 +278,7 @@ ${renderGuideListHtml(okraGuides)}`,
       <h2>What we do</h2>
       <ul>
         <li>Teach from real, ongoing work on the land &mdash; not classroom theory.</li>
-        <li>Make starting feel possible for first-time growers.</li>
+        <li>Make starting feel possible for first-time growers. <a href="${garden.path}">Plan your first Texas garden</a>.</li>
         <li>Stay honest about the messy reality of food-growing.</li>
         <li>Share what we learn so more people can start where they are.</li>
       </ul>
