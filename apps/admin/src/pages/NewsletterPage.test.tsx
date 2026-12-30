@@ -16,12 +16,6 @@ vi.mock('../api', () => ({
   getNewsletterSubscriber: vi.fn(),
 }));
 
-// Recharts measures its container; jsdom has no layout.
-vi.mock('recharts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('recharts')>();
-  return { ...actual, ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div> };
-});
-
 const session = { accessToken: 'token', email: 'admin@example.com', displayName: 'Admin', isAdmin: true };
 
 const overview: NewsletterOverview = {
@@ -57,41 +51,31 @@ beforeEach(() => {
 });
 
 describe('NewsletterPage', () => {
-  it('shows list size, growth, engagement, and recent issues', async () => {
+  it('shows one summary line and recent issues, without tiles or charts', async () => {
     vi.mocked(listNewsletterSubscribers).mockResolvedValue({ subscribers: [], total: 0 });
     render(<NewsletterPage session={session} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Newsletter' })).toBeTruthy();
-    expect(await screen.findByText('42')).toBeTruthy();
-    expect(screen.getByText('+11')).toBeTruthy();
-    expect(screen.getAllByText('52.5%').length).toBeGreaterThan(0);
-    expect(screen.getByText('Highly engaged')).toBeTruthy();
+    expect(await screen.findByText('42 subscribers · 52.5% average open rate · 8.0% average click rate')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Recent issues' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'New subscribers' })).toBeTruthy();
+    expect(screen.queryByText('List size by issue')).toBeNull();
+    expect(screen.queryByText('Audience engagement')).toBeNull();
+    expect(screen.queryByText('Highly engaged')).toBeNull();
     expect(await screen.findByRole('heading', { name: 'No subscribers yet' })).toBeTruthy();
   });
 
   it('marks failed sections unavailable instead of empty', async () => {
-    vi.mocked(getNewsletterOverview).mockResolvedValue({
-      ...overview,
-      growth: null,
-      engagement: null,
-      health: null,
-      latestIssueNumber: null,
-      unavailable: ['growth', 'engagement', 'health'],
-    });
+    vi.mocked(getNewsletterOverview).mockResolvedValue({ ...overview, engagement: null, unavailable: ['engagement'] });
     vi.mocked(listNewsletterSubscribers).mockResolvedValue({ subscribers: [], total: 0 });
     render(<NewsletterPage session={session} />);
-    expect(await screen.findByText('42')).toBeTruthy();
-    expect(screen.getAllByText('Unavailable')).toHaveLength(3);
-    expect(screen.getByRole('heading', { name: 'List size is unavailable' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Engagement is unavailable' })).toBeTruthy();
+    expect(await screen.findByText('42 subscribers · open and click rates unavailable')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Issue stats are unavailable' })).toBeTruthy();
-    expect(screen.queryByText('Not enough issues yet')).toBeNull();
-    expect(screen.queryByText('No engagement yet')).toBeNull();
+    expect(screen.queryByText('No issues sent yet')).toBeNull();
 
     vi.mocked(getNewsletterOverview).mockResolvedValue(overview);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
-    expect(await screen.findByText('+11')).toBeTruthy();
-    expect(screen.queryByText('List size is unavailable')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('rowheader', { name: '#5' })).toBeTruthy();
+    expect(screen.queryByText('Issue stats are unavailable')).toBeNull();
   });
 
   it('keeps a verified empty history as empty, not unavailable', async () => {
@@ -105,9 +89,9 @@ describe('NewsletterPage', () => {
     });
     vi.mocked(listNewsletterSubscribers).mockResolvedValue({ subscribers: [], total: 0 });
     render(<NewsletterPage session={session} />);
-    expect(await screen.findByRole('heading', { name: 'Not enough issues yet' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'No engagement yet' })).toBeTruthy();
-    expect(screen.queryByText('Unavailable')).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'No issues sent yet' })).toBeTruthy();
+    expect(screen.getByText('3 subscribers')).toBeTruthy();
+    expect(screen.queryByText(/unavailable/i)).toBeNull();
   });
 
   it('says the integration is not connected instead of showing errors', async () => {

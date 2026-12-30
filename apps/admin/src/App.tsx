@@ -4,14 +4,18 @@ import { Button, Card } from '@olivias/ui';
 import { loadAdminSession, type AdminSession } from './auth/session';
 import { AppShell } from './shell/AppShell';
 import { SectionLayout } from './shell/SectionTabs';
-import { SectionPlaceholder } from './shell/SectionPlaceholder';
 import { COMMUNITY, MONEY, SEEDS, SITE, STORE } from './shell/sections';
 import { PendingContext, usePendingLoader } from './services/pending';
 import { TodayPage } from './pages/TodayPage';
 import { SeedSettingsPage } from './pages/SeedSettingsPage';
-import { FinancePage } from './pages/FinancePage';
+import { MoneyLayout } from './pages/MoneyShell';
+import { MoneyOverviewPage } from './pages/MoneyOverviewPage';
+import { ExpensesPage } from './pages/ExpensesPage';
+import { InKindPage } from './pages/InKindPage';
+import { SeedProgramPage } from './pages/SeedProgramPage';
 import { NewsletterPage } from './pages/NewsletterPage';
 import { ApiAccessPage } from './pages/ApiAccessPage';
+import { SeedBatchesPage } from './pages/SeedBatchesPage';
 import { SeedRequestsPage } from './pages/SeedRequestsPage';
 import { OkraQueuePage } from './pages/OkraQueuePage';
 import { StorePage } from './pages/StorePage';
@@ -19,6 +23,7 @@ import { StoreOrdersPage } from './pages/StoreOrdersPage';
 import { PartnersPage } from './pages/PartnersPage';
 import { PartnerDetailPage } from './pages/PartnerDetailPage';
 import { WorkshopsPage } from './pages/WorkshopsPage';
+import { DonorBeesPage } from './pages/DonorBeesPage';
 import { ImpactPage } from './pages/ImpactPage';
 import { McpKeysPage } from './pages/McpKeysPage';
 
@@ -58,25 +63,17 @@ function AdminConsole({ session }: { session: AdminSession }) {
           <Route path={SEEDS.path} element={<SectionLayout label={SEEDS.label} tabs={SEEDS.tabs} />}>
             <Route index element={<Navigate to="/seeds/requests" replace />} />
             <Route path="requests" element={<SeedRequestsPage session={session} />} />
-            <Route path="batches" element={(
-              <SectionPlaceholder title="Mailing batches">Until then, run mailing batches through your AI assistant.</SectionPlaceholder>
-            )} />
+            <Route path="batches" element={<SeedBatchesPage session={session} />} />
             <Route path="map-review" element={<OkraQueuePage session={session} />} />
             <Route path="settings" element={<SeedSettingsPage session={session} />} />
           </Route>
 
-          <Route path={MONEY.path} element={<SectionLayout label={MONEY.label} tabs={MONEY.tabs} />}>
+          <Route path={MONEY.path} element={<MoneyLayout />}>
             <Route index element={<Navigate to="/money/overview" replace />} />
-            <Route path="overview" element={<FinancePage session={session} />} />
-            <Route path="expenses" element={(
-              <SectionPlaceholder title="Expenses">Until then, expenses are on the Overview tab.</SectionPlaceholder>
-            )} />
-            <Route path="in-kind" element={(
-              <SectionPlaceholder title="In-kind contributions">Until then, in-kind contributions are on the Overview tab.</SectionPlaceholder>
-            )} />
-            <Route path="seed-program" element={(
-              <SectionPlaceholder title="Seed program">Until then, the seed program reports are on the Overview tab.</SectionPlaceholder>
-            )} />
+            <Route path="overview" element={<MoneyOverviewPage session={session} />} />
+            <Route path="expenses" element={<ExpensesPage session={session} />} />
+            <Route path="in-kind" element={<InKindPage session={session} />} />
+            <Route path="seed-program" element={<SeedProgramPage session={session} />} />
           </Route>
 
           <Route path={COMMUNITY.path} element={<SectionLayout label={COMMUNITY.label} tabs={COMMUNITY.tabs} />}>
@@ -85,6 +82,7 @@ function AdminConsole({ session }: { session: AdminSession }) {
             <Route path="partners/:id" element={<PartnerDetailPage session={session} />} />
             <Route path="workshops" element={<WorkshopsPage session={session} />} />
             <Route path="newsletter" element={<NewsletterPage session={session} />} />
+            <Route path="donor-bees" element={<DonorBeesPage session={session} />} />
           </Route>
 
           <Route path={STORE.path} element={<SectionLayout label={STORE.label} tabs={STORE.tabs} />}>

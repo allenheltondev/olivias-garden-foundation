@@ -9,8 +9,8 @@ import { usePending, type PendingEntry, type PendingId } from '../services/pendi
 interface Queue {
   id: PendingId;
   label: string;
-  /** Where the work is done. Donor bee signs have no page in the console yet. */
-  to?: string;
+  /** Where the work is done. */
+  to: string;
   hint?: string;
 }
 
@@ -19,7 +19,7 @@ const QUEUES: Queue[] = [
   { id: 'mail-batches', label: 'Mailing batches in progress', to: '/seeds/batches' },
   { id: 'okra-photos', label: 'Okra photos to review', to: '/seeds/map-review' },
   { id: 'store-orders', label: 'Store orders to fulfill', to: '/store/orders' },
-  { id: 'donor-bees', label: 'Donor bee signs to cut', hint: 'Mark them cut through your AI assistant.' },
+  { id: 'donor-bees', label: 'Donor bee signs to cut', to: '/community/donor-bees' },
   { id: 'in-kind', label: 'In-kind donors to acknowledge in writing', to: '/money/in-kind', hint: 'Gifts of $250 or more.' },
   { id: 'partner-follow-ups', label: 'Partner follow-ups due', to: '/community/partners?followUp=week' },
   { id: 'api-requests', label: 'API access requests', to: '/site/api-requests' },
@@ -62,9 +62,7 @@ function QueueRow({ queue, entry }: { queue: Queue; entry: Exclude<PendingEntry,
   );
   return (
     <li className={failed ? 'is-unavailable' : undefined}>
-      {queue.to
-        ? <Link className="admin-queue__row" to={queue.to}>{content}</Link>
-        : <div className="admin-queue__row">{content}</div>}
+      <Link className="admin-queue__row" to={queue.to}>{content}</Link>
     </li>
   );
 }

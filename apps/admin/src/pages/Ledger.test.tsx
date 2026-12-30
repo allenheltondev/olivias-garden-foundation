@@ -7,9 +7,9 @@ import { Ledger } from './Ledger';
 
 vi.mock('../api', () => ({ attachReceipt: vi.fn(), listEntries: vi.fn(), saveEntry: vi.fn(), voidEntry: vi.fn(), getReceipt: vi.fn() }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
-const props = { token: 'admin', from: '2026-01-01', to: '2026-12-01', revenue: 1000 };
+const props = { token: 'admin', from: '2026-01-01', to: '2026-12-01' };
 
-it('combines income, subtracts spending and loads the receipt on demand', async () => {
+it('summarizes expenses and other income and loads the receipt on demand', async () => {
   const row = { id: 'a', entryDate: props.to, description: 'Seeds', amountCents: 375 };
   vi.mocked(listEntries).mockResolvedValue({ entries: [
     { ...row, kind: 'expense', hasReceipt: true },
@@ -17,8 +17,7 @@ it('combines income, subtracts spending and loads the receipt on demand', async 
   ] });
   vi.mocked(getReceipt).mockResolvedValue({ receipt: 'abc' });
   render(<Ledger {...props} />);
-  expect(await screen.findByText('$8.25')).toBeTruthy();
-  expect(screen.getByText('$12.00')).toBeTruthy();
+  expect((await screen.findByText(/Expenses in this range/)).textContent).toBe('Expenses in this range: $3.75 · Other income: $2.00');
   expect(getReceipt).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('View receipt'));
   expect((await screen.findByAltText('Expense receipt')).getAttribute('src')).toBe('data:image/jpeg;base64,abc');
@@ -124,8 +123,7 @@ it('excludes voided expenses and income while retaining original receipts', asyn
     fireEvent.click(await screen.findByText('Void entry'));
     expect(await screen.findAllByText(/Excluded from totals/)).toHaveLength(2);
     expect(voidEntry).toHaveBeenCalledWith('admin', 'a');
-    expect(screen.getAllByText('$10.00')).toHaveLength(2);
-    expect(screen.getByText('$0.00')).toBeTruthy();
+    expect(screen.getByText(/Expenses in this range/).textContent).toBe('Expenses in this range: $0.00');
     expect(screen.getByText('View receipt')).toBeTruthy();
   } finally {
     confirm.mockRestore();

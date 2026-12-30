@@ -152,6 +152,14 @@ describe('Today', () => {
     expect(screen.queryByText(/registered users|4,321/i)).toBeNull();
   });
 
+  it('links donor bee signs to their page', async () => {
+    replies = { ...BUSY, 'okra/donor-bees': { total: 2, data: [] } };
+    open();
+    const link = await (await needsYou()).findByRole('link', { name: /Donor bee signs to cut/ });
+    expect(link.getAttribute('href')).toBe('/community/donor-bees');
+    expect(screen.queryByText(/AI assistant/)).toBeNull();
+  });
+
   it('marks only the failing source unavailable, and recovers on refresh', async () => {
     replies = { ...BUSY, 'store/admin/orders': 'fail' };
     open();

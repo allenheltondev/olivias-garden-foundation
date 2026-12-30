@@ -59,8 +59,9 @@ export const COMMUNITY: AdminSection = {
     { to: '/community/partners', label: 'Partners' },
     { to: '/community/workshops', label: 'Workshops' },
     { to: '/community/newsletter', label: 'Newsletter' },
+    { to: '/community/donor-bees', label: 'Donor bees' },
   ],
-  pending: ['partner-follow-ups'],
+  pending: ['partner-follow-ups', 'donor-bees'],
 };
 
 export const STORE: AdminSection = {

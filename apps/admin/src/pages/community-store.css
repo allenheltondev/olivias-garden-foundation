@@ -1,0 +1,188 @@
+/* Styles for the Store orders, Workshops, Newsletter and Donor bees pages. */
+
+.admin-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── Store orders ─────────────────────────────────────────────────── */
+
+.admin-orders__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.admin-orders__bar p { margin: 0; }
+
+.admin-orders {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--og-color-paper);
+  border: 1px solid rgba(79, 56, 37, 0.12);
+  font-size: 0.92rem;
+}
+
+.admin-orders th,
+.admin-orders td {
+  padding: 0.6rem 0.7rem;
+  border-bottom: 1px solid rgba(79, 56, 37, 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-orders th {
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: rgba(79, 56, 37, 0.7);
+}
+
+.admin-orders__row { cursor: pointer; }
+.admin-orders__row:hover,
+.admin-orders__row.is-open { background: rgba(66, 107, 63, 0.08); }
+
+.admin-orders__id button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--og-color-moss);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.admin-orders__date,
+.admin-orders__total { white-space: nowrap; }
+
+.admin-orders__customer,
+.admin-orders__items { overflow-wrap: anywhere; }
+
+.admin-orders__customer small {
+  white-space: nowrap;
+  display: block;
+  color: var(--og-color-soil);
+}
+
+.admin-orders__details { display: grid; gap: 0.85rem; padding: 0.35rem 0; }
+
+.admin-orders__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.85rem 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-orders__facts h2 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+.admin-orders__facts p { margin: 0; }
+.admin-orders__facts address { font-style: normal; }
+.admin-orders__facts address span { display: block; }
+.admin-orders__facts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.admin-orders__facts li { display: flex; justify-content: space-between; gap: 1rem; }
+.admin-orders__facts li span:last-child { flex: none; }
+
+.admin-orders__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.admin-orders__reason { margin: 0; color: var(--og-color-soil); }
+
+/* Phones: each order is a small block instead of seven squeezed columns. */
+@media (max-width: 700px) {
+  .admin-orders,
+  .admin-orders tbody,
+  .admin-orders tr,
+  .admin-orders td { display: block; }
+
+  .admin-orders thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .admin-orders__row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.2rem 0.75rem;
+    padding: 0.75rem;
+    border-bottom: 1px solid rgba(79, 56, 37, 0.14);
+  }
+
+  .admin-orders__row td { padding: 0; border: 0; }
+  .admin-orders__id { grid-area: 1 / 1; }
+  .admin-orders__total { grid-area: 1 / 2; text-align: right; font-weight: 600; }
+  .admin-orders__customer { grid-area: 2 / 1; }
+  .admin-orders__row .admin-orders__date { grid-area: 2 / 2; text-align: right; }
+  .admin-orders__customer small { display: inline; margin-left: 0.4rem; }
+  .admin-orders__items { grid-area: 3 / 1 / 4 / 3; }
+  .admin-orders__payment { grid-area: 4 / 1; }
+  .admin-orders__fulfillment { grid-area: 4 / 2; text-align: right; }
+  .admin-orders__row td[data-label]::before { content: attr(data-label) ': '; color: var(--og-color-soil); }
+}
+
+/* ── Workshops ────────────────────────────────────────────────────── */
+
+.admin-workshops__item { min-width: 0; }
+
+.admin-workshops__panel {
+  min-width: 0;
+  padding: 0.25rem 0.85rem 0.75rem;
+}
+
+.admin-workshops__panel .admin-workshops__signups-table { margin-top: 0.25rem; }
+.admin-workshops__no-signups { margin: 0.5rem 0 0; }
+
+/* The catalog card must be able to shrink so the sign-up table scrolls inside it. */
+.admin-workshops__list { grid-template-columns: minmax(0, 1fr); }
+
+/* ── Newsletter ───────────────────────────────────────────────────── */
+
+/* Wide tables scroll inside their cards instead of widening the page. */
+.admin-newsletter,
+.admin-newsletter__subscribers { grid-template-columns: minmax(0, 1fr); }
+
+.admin-newsletter__summary {
+  margin: 0 0 1rem;
+  font-weight: 600;
+}
+
+/* ── Donor bee signs ──────────────────────────────────────────────── */
+
+.admin-bees__count { margin: 0 0 0.5rem; color: var(--og-color-soil); }
+
+.admin-bees {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.admin-bees th,
+.admin-bees td {
+  padding: 0.55rem 0.5rem;
+  border-bottom: 1px solid rgba(79, 56, 37, 0.1);
+  text-align: left;
+}
+
+.admin-bees thead th {
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: rgba(79, 56, 37, 0.7);
+}
+
+.admin-bees tbody th { overflow-wrap: anywhere; }
+.admin-bees td:last-child { text-align: right; }
+.admin-bees .og-button { white-space: nowrap; }
+
+.admin-bees__pages {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}

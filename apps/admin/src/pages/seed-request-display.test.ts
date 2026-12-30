@@ -1,3 +1,4 @@
+import { ageOf, flagsOf, needsAttention, placeOf } from './seed-request-display';
 import { describe, expect, it } from 'vitest';
 import type { SeedRequestQueueItem } from '../api';
 import {
@@ -235,5 +236,40 @@ describe('describeHeardAboutUs', () => {
   it('labels known answers', () => {
     expect(describeHeardAboutUs(makeRequest({ heardAboutUs: 'search' }))).toBe('Search');
     expect(describeHeardAboutUs(makeRequest({ heardAboutUs: null }))).toBeNull();
+  });
+});
+
+describe('table cells', () => {
+  const mail = (overrides: object = {}) => ({
+    id: 'r', fulfillmentMethod: 'mail', requestStatus: 'open', mapPin: null,
+    shippingAddress: { line1: '1 Oak St', city: 'Austin', region: 'TX', postalCode: '78701', country: 'US' },
+    ...overrides,
+  }) as unknown as Parameters<typeof flagsOf>[0];
+  const labels = (overrides: object) => flagsOf(mail(overrides)).map((flag) => flag.label);
+  const mismatch = { status: 'mismatch', issues: ['postal_code'], checkedAt: '' };
+
+  it('names the country only outside the US', () => {
+    expect(placeOf(mail())).toBe('Austin, TX');
+    expect(placeOf(mail({ shippingAddress: { city: 'Toronto', region: 'ON', country: 'CA' } }))).toBe('Toronto, ON, CA');
+    expect(placeOf(mail({ fulfillmentMethod: 'in_person', shippingAddress: null }))).toBeNull();
+  });
+
+  it('counts whole days', () => {
+    const now = Date.parse('2026-12-30T12:00:00Z');
+    expect(ageOf('2026-12-30T01:00:00Z', now)).toBe('today');
+    expect(ageOf('2026-12-18T11:00:00Z', now)).toBe('12 d');
+    expect(ageOf(null, now)).toBe('—');
+  });
+
+  it('lets a later address audit override the first check', () => {
+    expect(labels({ addressCheck: mismatch })).toEqual(['Check address']);
+    expect(labels({ addressCheck: mismatch, addressQuality: { status: 'verified' } })).toEqual([]);
+    expect(labels({ addressCheck: mismatch, addressQuality: { status: 'bad' } })).toEqual(['Address audit: bad']);
+  });
+
+  it('flags a missing address and a leftover pin while the request is waiting', () => {
+    expect(labels({ shippingAddress: null, mapPin: { locality: null, country: 'US' } })).toEqual(['Address incomplete', 'Pin still on map']);
+    expect(labels({ shippingAddress: null, requestStatus: 'handled', mapPin: { locality: null, country: 'US' } })).toEqual([]);
+    expect(needsAttention(mail({ bulkMailBatchId: 'b' }))).toBe(false);
   });
 });

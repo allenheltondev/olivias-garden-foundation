@@ -63,9 +63,9 @@ function Receipt({ token, id }: { token: string; id: string }) {
   </>;
 }
 
-interface Props { token: string; from: string; to: string; revenue?: number }
+interface Props { token: string; from: string; to: string }
 
-export function Ledger({ token, from, to, revenue }: Props) {
+export function Ledger({ token, from, to }: Props) {
   const [entries, setEntries] = useState<FinanceEntry[]>();
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -184,20 +184,12 @@ export function Ledger({ token, from, to, revenue }: Props) {
 
   const sum = (type: FinanceEntry['kind']) => entries?.reduce((total, row) =>
     total + (!row.voidedAt && row.kind === type ? row.amountCents : 0), 0) ?? 0;
-  const expenses = sum('expense');
-  const income = revenue === undefined ? undefined : revenue + sum('income');
-  const totals = { Income: income, Expenses: expenses, Net: income === undefined ? undefined : income - expenses };
-
   return <section className="admin-ledger">
-    {entries && <div className="admin-finance__totals">
-      {Object.entries(totals).map(([label, cents]) => <Card key={label} className="admin-finance__tile">
-        <p className="admin-finance__tile-label">{label}</p>
-        <p className="admin-finance__tile-value">{cents === undefined ? '—' : usd.format(cents / 100)}</p>
-      </Card>)}
-    </div>}
+    {entries && <p>Expenses in this range: <strong>{usd.format(sum('expense') / 100)}</strong>
+      {sum('income') > 0 ? <> · Other income: <strong>{usd.format(sum('income') / 100)}</strong></> : null}</p>}
     <Card>
       <h2>Manual entries</h2>
-      <p>Income includes donations and merchandise shown below. Only add other income here. Record expenses once, including shipping and fees.</p>
+      <p>Donations (including cash and cheques) and merchandise are counted automatically, so only add other income here. Record expenses once, including shipping and fees.</p>
       <form key={id} onSubmit={submit}>
         <label>Type<select disabled={saving || !!pending} value={kind} onChange={e => setKind(e.target.value === 'income' ? 'income' : 'expense')}>
           <option value="expense">Expense</option><option value="income">Income</option>

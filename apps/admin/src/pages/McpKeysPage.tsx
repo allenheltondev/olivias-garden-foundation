@@ -233,7 +233,7 @@ export function McpKeysPage({ session, onSignInAgain }: McpKeysPageProps) {
 
   return (
     <section className="admin-section">
-      <PageHeading title="AI assistant">
+      <PageHeading title="Assistant keys">
         <p>
           Connect Claude or another AI assistant to the operator MCP server to run the back office in
           conversation. A key acts as you: everything it changes is recorded under your name, and it stops

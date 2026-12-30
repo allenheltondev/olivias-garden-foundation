@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { listStoreOrders, setOrderFulfillment, type StoreOrder } from '../api';
+import { PendingContext } from '../services/pending';
+import { StoreOrdersPage } from './StoreOrdersPage';
+
+vi.mock('../api', () => ({ listStoreOrders: vi.fn(), setOrderFulfillment: vi.fn() }));
+
+const session = { accessToken: 'token', email: 'admin@example.com', displayName: 'Admin', isAdmin: true };
+const refresh = vi.fn();
+
+function order(id: string, extra: Partial<StoreOrder> = {}): StoreOrder {
+  const item = { id: `${id}-1`, productId: 'p', productSlug: 'tee', productName: 'Okra tee', productKind: 'merch', quantity: 2, unitAmountCents: 2000, totalCents: 4000, selectedVariations: { Size: 'M' } };
+  return {
+    id, userId: null, email: `${id}@example.org`, customerName: id, status: 'paid', fulfillmentStatus: 'unfulfilled',
+    subtotalCents: 4000, shippingCents: 0, taxCents: 0, totalCents: 4000, currency: 'usd',
+    shippingAddress: { line1: '1 Garden Way', city: 'McKinney', state: 'TX', postal_code: '75070', country: 'US' },
+    items: [item, { ...item, id: `${id}-2`, productName: 'Sticker' }] as StoreOrder['items'],
+    createdAt: '2026-12-01T12:00:00Z', paidAt: '2026-12-01T12:00:00Z', ...extra,
+  };
+}
+
+const orders = [
+  order('waiting-order'),
+  order('shipped-order', { fulfillmentStatus: 'shipped', userId: 'u1' }),
+  order('pending-order', { status: 'pending', paidAt: null }),
+];
+
+const open = () => render(
+  <PendingContext value={{ entries: {} as never, loading: false, refresh }}>
+    <StoreOrdersPage session={session} />
+  </PendingContext>
+);
+const disclosure = (id: string) => screen.getByRole('button', { name: `#${id.slice(0, 8)}` });
+
+afterEach(cleanup);
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(listStoreOrders).mockResolvedValue(orders);
+});
+
+describe('StoreOrdersPage', () => {
+  it('lists orders to fulfill by default, and everything under All', async () => {
+    open();
+    expect(await screen.findByText('1 order is waiting to be fulfilled.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'To fulfill' }).getAttribute('aria-pressed')).toBe('true');
+    expect(disclosure('waiting-order')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '#shipped-' })).toBeNull();
+    expect(screen.getByText('2 × Okra tee +1')).toBeTruthy();
+    expect(screen.queryByText(/revenue/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(disclosure('shipped-order')).toBeTruthy();
+    expect(disclosure('pending-order')).toBeTruthy();
+    expect(screen.getByText('account')).toBeTruthy();
+  });
+
+  it('expands a row in place with the email, address and line items', async () => {
+    open();
+    await screen.findByRole('table');
+    expect(disclosure('waiting-order').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByText('2 × Okra tee +1'));
+    expect(disclosure('waiting-order').getAttribute('aria-expanded')).toBe('true');
+    const details = within(document.getElementById(disclosure('waiting-order').getAttribute('aria-controls')!)!);
+    expect(details.getByRole('link', { name: 'waiting-order@example.org' })).toBeTruthy();
+    expect(details.getByText('1 Garden Way')).toBeTruthy();
+    expect(details.getByText('2 × Sticker (Size: M)')).toBeTruthy();
+    fireEvent.click(disclosure('waiting-order'));
+    expect(disclosure('waiting-order').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('marks an order shipped, keeps it open, and refreshes the count', async () => {
+    vi.mocked(setOrderFulfillment).mockResolvedValue({ ...orders[0], fulfillmentStatus: 'shipped' });
+    open();
+    await screen.findByRole('table');
+    fireEvent.click(disclosure('waiting-order'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark shipped' }));
+    expect(await screen.findByText('Saved. This order is now shipped.')).toBeTruthy();
+    expect(setOrderFulfillment).toHaveBeenCalledWith('token', 'waiting-order', 'shipped');
+    expect(refresh).toHaveBeenCalledWith(['store-orders']);
+    expect(screen.getByText('0 orders are waiting to be fulfilled.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to unfulfilled' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mark shipped' })).toBeNull();
+  });
+
+  it('shows a refused change inline and leaves the order as it was', async () => {
+    vi.mocked(setOrderFulfillment).mockRejectedValue(new Error('Only paid orders can be fulfilled (this order is refunded)'));
+    open();
+    await screen.findByRole('table');
+    fireEvent.click(disclosure('waiting-order'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark fulfilled' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Only paid orders can be fulfilled');
+    expect(screen.getByRole('button', { name: 'Mark fulfilled' })).toBeTruthy();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('disables fulfilment for unpaid orders and says why', async () => {
+    open();
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(disclosure('pending-order'));
+    for (const name of ['Mark fulfilled', 'Mark shipped', 'Mark delivered']) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(screen.getByText('Only paid orders can be fulfilled. Payment for this one is pending.')).toBeTruthy();
+  });
+});

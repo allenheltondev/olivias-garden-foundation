@@ -10,6 +10,7 @@ import {
   type InKindContribution,
   type InKindDraft,
 } from '../api';
+import { usePending } from '../services/pending';
 import { accountingRange } from './accounting-range';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -49,6 +50,7 @@ function Acknowledge({ row, saving, onSave }: {
 }
 
 export function InKindContributions({ token, from, to }: Props) {
+  const { refresh: refreshPending } = usePending();
   const [rows, setRows] = useState<InKindContribution[]>();
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -117,6 +119,7 @@ export function InKindContributions({ token, from, to }: Props) {
       if (!navigator.onLine) throw new Error('Offline. Reconnect and save again.');
       await saveContribution(token, attempt);
       resetDraft();
+      refreshPending(['in-kind']);
       setNotice('Contribution saved.');
       setRefresh(value => value + 1);
     } catch (err) {
@@ -146,6 +149,8 @@ export function InKindContributions({ token, from, to }: Props) {
     } catch (err) {
       setRowError(err instanceof Error && err.message ? err.message : failure);
     } finally {
+      // Even an unconfirmed change may have landed, so recount either way.
+      refreshPending(['in-kind']);
       setRefresh(value => value + 1);
       setSaving(false);
     }
@@ -171,17 +176,7 @@ export function InKindContributions({ token, from, to }: Props) {
   const locked = saving || !!pending;
 
   return <section className="admin-ledger admin-in-kind">
-    <h2>In-kind contributions</h2>
-    {rows && <div className="admin-finance__totals">
-      <Card className="admin-finance__tile">
-        <p className="admin-finance__tile-label">In-kind value</p>
-        <p className="admin-finance__tile-value">{usd.format(totalCents / 100)}</p>
-      </Card>
-      <Card className="admin-finance__tile">
-        <p className="admin-finance__tile-label">Owed an acknowledgment ($250+)</p>
-        <p className="admin-finance__tile-value">{awaiting.length}</p>
-      </Card>
-    </div>}
+    {rows && <p>Total value: <strong>{usd.format(totalCents / 100)}</strong> · Owed an acknowledgment ($250+): <strong>{awaiting.length}</strong></p>}
     <Card>
       <p>Donated goods, services and use of facilities, at fair market value. Cash and card donations are counted automatically; don't add them here.</p>
       <form key={id} onSubmit={submit}>

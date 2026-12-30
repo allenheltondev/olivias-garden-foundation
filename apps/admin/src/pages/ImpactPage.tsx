@@ -381,8 +381,8 @@ function TestimonialsEditor({ session }: { session: AdminSession }) {
 export function ImpactPage({ session }: ImpactPageProps) {
   return (
     <>
-      <PageHeading title="Foundation impact">
-        <p>Manage the announcement, numbers and stories shared on the public site.</p>
+      <PageHeading title="Site content">
+        <p>The announcement, impact numbers and testimonials shown on the public site.</p>
       </PageHeading>
       <SiteAnnouncementEditor session={session} />
       <MetricsEditor session={session} />

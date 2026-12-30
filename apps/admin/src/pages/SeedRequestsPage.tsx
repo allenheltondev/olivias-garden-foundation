@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, FormFeedback, PageHeading, EmptyState } from '@olivias/ui';
+import { Button, Card, Checkbox, FormFeedback, PageHeading, EmptyState } from '@olivias/ui';
 import {
   addSeedRequestMapPin,
   cancelSeedRequest,
@@ -18,19 +18,26 @@ import {
   type SeedRequestStatus,
 } from '../api';
 import type { AdminSession } from '../auth/session';
+import { usePending } from '../services/pending';
 import { findSeedPinLocation } from '../services/seed-pin-geocoder';
 import { GrowingConditions } from './GrowingConditions';
 import { PinAddressForm } from './PinAddressForm';
+import { SeedTable, SeedTableRow, type SeedTableColumn } from './SeedTable';
 import {
   addressNeedsAttention,
+  ageOf,
   canAddToMap,
   describeAddressCheck,
   describeCurrentPin,
   describeHeardAboutUs,
+  describeMethod,
   describePlannedPin,
   describeSource,
   firstName,
+  flagsOf,
   formatPinAddress,
+  needsAttention,
+  placeOf,
   wantsMapPin,
 } from './seed-request-display';
 
@@ -38,7 +45,7 @@ export interface SeedRequestsPageProps {
   session: AdminSession;
 }
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 50;
 
 const STATUS_TABS: { id: SeedRequestStatus; label: string }[] = [
   { id: 'open', label: 'Open' },
@@ -47,10 +54,27 @@ const STATUS_TABS: { id: SeedRequestStatus; label: string }[] = [
   { id: 'waitlisted', label: 'Waitlist' },
 ];
 
+const WHEN_LABEL: Record<SeedRequestStatus, string> = {
+  open: 'Age',
+  handled: 'Done',
+  cancelled: 'Cancelled',
+  waitlisted: 'In line',
+};
+
+function columnsFor(status: SeedRequestStatus): SeedTableColumn[] {
+  return [
+    { key: 'name', label: 'Name' },
+    { key: 'place', label: 'Place' },
+    { key: 'method', label: 'Method' },
+    { key: 'when', label: WHEN_LABEL[status] },
+    { key: 'flags', label: 'Flags' },
+  ];
+}
+
 const TAB_COPY: Record<SeedRequestStatus, { title: string; body: string; empty: string }> = {
   open: {
     title: 'Open seed requests',
-    body: 'Mark a request as done once the seeds are on their way or picked up. Mailed requests get a pin on the public okra map at their city, with a first name only if the sender opted in. Requests made when the form said unchecked meant no pin stay off the map. In-person exchanges only get an anonymous pin once you set a map address on their row.',
+    body: 'Mark a request as done once the seeds are on their way or picked up. That puts a pin on the public okra map for mailed requests that allow one, and for in-person exchanges once you set a map address. Open a row to see what its pin will show.',
     empty: 'No open seed requests right now.',
   },
   handled: {
@@ -84,29 +108,25 @@ function describeMailingCost(request: SeedRequestQueueItem): string | null {
 type Notice = { tone: 'success' | 'info'; message: string };
 
 function formatAddress(request: SeedRequestQueueItem): string {
-  if (request.fulfillmentMethod !== 'mail' || !request.shippingAddress) {
-    return 'In-person exchange';
-  }
-  const a = request.shippingAddress;
-  const street = [a.line1, a.line2].filter(Boolean).join(', ');
-  const locality = [a.city, a.region, a.postalCode].filter(Boolean).join(' ');
-  return [street, locality, a.country].filter(Boolean).join(' · ') || 'Mail — address incomplete';
+  return formatPinAddress(request.shippingAddress ?? {}) || 'Mail — address incomplete';
 }
 
 function formatDate(value: string | null | undefined): string {
   return value ? new Date(value).toLocaleString() : '—';
 }
 
-function statusDate(request: SeedRequestQueueItem, status: SeedRequestStatus): string {
-  if (status === 'handled') return `Done ${formatDate(request.handledAt)}`;
-  if (status === 'cancelled') return `Cancelled ${formatDate(request.cancelledAt)}`;
-  if (status === 'waitlisted' && request.waitlistPosition) {
-    return `#${request.waitlistPosition} in line · ${formatDate(request.createdAt)}`;
+function whenOf(request: SeedRequestQueueItem, status: SeedRequestStatus): string {
+  if (status === 'open') return ageOf(request.createdAt);
+  if (status === 'waitlisted') {
+    const age = ageOf(request.createdAt);
+    return request.waitlistPosition ? `#${request.waitlistPosition} in line · ${age}` : age;
   }
-  return formatDate(request.createdAt);
+  const date = status === 'handled' ? request.handledAt : request.cancelledAt;
+  return date ? new Date(date).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—';
 }
 
 export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
+  const pending = usePending();
   const [status, setStatus] = useState<SeedRequestStatus>('open');
   const [requests, setRequests] = useState<SeedRequestQueueItem[]>([]);
   const [readiness, setReadiness] = useState<SeedReadiness>();
@@ -118,6 +138,8 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
+  const [onlyAttention, setOnlyAttention] = useState(false);
   async function changeWaitlist(enabled: boolean) {
     setBusyId('waitlist');
     setError(null);
@@ -139,6 +161,18 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const copy = TAB_COPY[status];
+  const columns = columnsFor(status);
+  const attentionCount = requests.filter(needsAttention).length;
+  const shown = onlyAttention ? requests.filter(needsAttention) : requests;
+
+  const toggleRow = (id: string) => {
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+    if (editingAddressId === id) setEditingAddressId(null);
+  };
 
   const load = useCallback(
     async (targetStatus: SeedRequestStatus, targetPage: number, isActive: () => boolean = () => true) => {
@@ -187,6 +221,7 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
     setNotice(null);
     setError(null);
     setEditingAddressId(null);
+    setOpenIds(new Set());
     setStatus(next);
     setPage(1);
   };
@@ -214,6 +249,7 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
     try {
       setNotice(await action());
       if (leavesTab) {
+        pending.refresh(['seed-requests']);
         await refreshAfterRemoval();
       } else {
         await load(status, page);
@@ -297,6 +333,7 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
     setNotice(null);
     try {
       const result = await releaseSeedWaitlist(session.accessToken, request.id);
+      pending.refresh(['seed-requests']);
       const count = result.released.length;
       const releasedText = `Released ${count} request${count === 1 ? '' : 's'} into the open queue.`;
       setNotice(result.stoppedAt
@@ -462,6 +499,132 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
     );
   };
 
+  const renderFlags = (request: SeedRequestQueueItem) => {
+    const flags = flagsOf(request);
+    return flags.length > 0 ? (
+      <span className="seed-badges">
+        {flags.map((flag) => (
+          <span key={flag.label} className={`seed-badge${flag.attention ? ' seed-badge--attention' : ''}`}>{flag.label}</span>
+        ))}
+      </span>
+    ) : null;
+  };
+
+  const renderDetail = (request: SeedRequestQueueItem) => (
+    <>
+      <dl className="admin-request-card__details">
+        <div>
+          <dt>Email</dt>
+          <dd>{request.email || 'No email provided'}</dd>
+        </div>
+        <div>
+          <dt>Fulfillment</dt>
+          <dd>{request.fulfillmentMethod === 'mail' ? 'Mail' : 'In-person exchange'}</dd>
+        </div>
+        <div>
+          <dt>Address / visit</dt>
+          <dd>
+            {request.fulfillmentMethod === 'mail'
+              ? formatAddress(request)
+              : request.visitDetails?.approximateDate || 'No date provided'}
+          </dd>
+        </div>
+        {request.mailingAddress && status === 'open' && (
+          <div>
+            <dt>Mailing address · {request.batchTier} ({request.mailingAddressSource})</dt>
+            <dd>{formatAddress({ ...request, shippingAddress: request.mailingAddress })}</dd>
+            {request.duplicateOf && <dd><strong>Potential duplicate · Keep {request.duplicateOf}</strong></dd>}
+          </div>
+        )}
+        {describeAddressCheck(request) ? (
+          <div>
+            <dt>Address check</dt>
+            <dd className={addressNeedsAttention(request) ? 'admin-request-card__warning' : undefined}>
+              {describeAddressCheck(request)}
+            </dd>
+          </div>
+        ) : null}
+        {request.addressQuality ? (
+          <div>
+            <dt>Address audit</dt>
+            <dd>{request.addressQuality.status} · {request.addressQuality.source}, {request.addressQuality.date}</dd>
+          </div>
+        ) : null}
+        {describeSource(request) ? (
+          <div>
+            <dt>Came from</dt>
+            <dd>{describeSource(request)}</dd>
+          </div>
+        ) : null}
+        {describeHeardAboutUs(request) ? (
+          <div>
+            <dt>Heard about us</dt>
+            <dd>{describeHeardAboutUs(request)}</dd>
+          </div>
+        ) : null}
+        <GrowingConditions request={request} refreshKey={loadCount} />
+        {request.visitDetails?.notes ? (
+          <div>
+            <dt>Visit notes</dt>
+            <dd>{request.visitDetails.notes}</dd>
+          </div>
+        ) : null}
+        {request.message ? (
+          <div>
+            <dt>Message</dt>
+            <dd>{request.message}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Requested</dt>
+          <dd>{formatDate(request.createdAt)}</dd>
+        </div>
+        {status === 'handled' || status === 'cancelled' ? (
+          <div>
+            <dt>{WHEN_LABEL[status]}</dt>
+            <dd>{formatDate(status === 'handled' ? request.handledAt : request.cancelledAt)}</dd>
+          </div>
+        ) : null}
+        {request.reviewNotes ? (
+          <div>
+            <dt>{status === 'cancelled' ? 'Reason' : 'Notes'}</dt>
+            <dd>{request.reviewNotes}</dd>
+          </div>
+        ) : null}
+        {status === 'handled' && describeMailingCost(request) ? (
+          <div>
+            <dt>Mailing cost</dt>
+            <dd>{describeMailingCost(request)}</dd>
+          </div>
+        ) : null}
+        {request.fulfillmentMethod === 'in_person' && request.pinAddress ? (
+          <div>
+            <dt>Map address (private)</dt>
+            <dd>{formatPinAddress(request.pinAddress)}</dd>
+          </div>
+        ) : null}
+        {status !== 'cancelled' && status !== 'waitlisted' ? (
+          <div>
+            <dt>Okra map</dt>
+            <dd>
+              {status === 'open' && !request.mapPin ? describePlannedPin(request) : describeCurrentPin(request)}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      <div className="admin-request-card__actions">{renderActions(request)}</div>
+      {editingAddressId === request.id ? (
+        <PinAddressForm
+          initial={request.pinAddress ?? null}
+          busy={busyId === request.id}
+          onSave={(address) => void handleSavePinAddress(request, address)}
+          onClear={() => void handleClearPinAddress(request)}
+          onCancel={() => setEditingAddressId(null)}
+        />
+      ) : null}
+    </>
+  );
+
   return (
     <section className="admin-section">
       <div className="admin-section__header">
@@ -513,129 +676,55 @@ export function SeedRequestsPage({ session }: SeedRequestsPageProps) {
         </FormFeedback>
       ) : null}
 
-      {error ? (
-        <FormFeedback tone="error" className="admin-load-error">{error}</FormFeedback>
-      ) : null}
-
-      {notice ? (
-        <FormFeedback tone={notice.tone} className="admin-load-error">{notice.message}</FormFeedback>
+      {error || notice ? (
+        <div className="seed-feedback">
+          {error ? <FormFeedback tone="error">{error}</FormFeedback> : null}
+          {notice ? <FormFeedback tone={notice.tone}>{notice.message}</FormFeedback> : null}
+        </div>
       ) : null}
 
       {loading && requests.length === 0 ? (
         <Card><p>Loading seed requests…</p></Card>
-      ) : !error && requests.length === 0 ? (
+      ) : error && requests.length === 0 ? (
+        <div><Button variant="outline" onClick={() => void load(status, page)}>Try again</Button></div>
+      ) : requests.length === 0 ? (
         <EmptyState compact icon="seeds" title={copy.empty}><p>Use the status filters to review other requests.</p></EmptyState>
       ) : (
         <>
-          <div className="admin-stack">
-            {requests.map((request) => (
-              <Card key={request.id} className="admin-request-card">
-                <div className="admin-request-card__meta">
-                  <div>
-                    <h3>{request.name || 'Unknown contributor'}</h3>
-                    <p>{request.email || 'No email provided'}</p>
-                  </div>
-                  <span>{statusDate(request, status)}</span>
-                </div>
-                <dl className="admin-request-card__details">
-                  <div>
-                    <dt>Fulfillment</dt>
-                    <dd>{request.fulfillmentMethod === 'mail' ? 'Mail' : 'In-person exchange'}</dd>
-                  </div>
-                  <div>
-                    <dt>Address / visit</dt>
-                    <dd>
-                      {request.fulfillmentMethod === 'mail'
-                        ? formatAddress(request)
-                        : request.visitDetails?.approximateDate || 'No date provided'}
-                    </dd>
-                  </div>
-                  {request.mailingAddress && status === 'open' && (
-                    <div>
-                      <dt>Mailing address · {request.batchTier} ({request.mailingAddressSource})</dt>
-                      <dd>{formatAddress({ ...request, shippingAddress: request.mailingAddress })}</dd>
-                      {request.duplicateOf && <dd><strong>Potential duplicate · Keep {request.duplicateOf}</strong></dd>}
-                    </div>
-                  )}
-                  {describeAddressCheck(request) ? (
-                    <div>
-                      <dt>Address check</dt>
-                      <dd className={addressNeedsAttention(request) ? 'admin-request-card__warning' : undefined}>
-                        {describeAddressCheck(request)}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {describeSource(request) ? (
-                    <div>
-                      <dt>Came from</dt>
-                      <dd>{describeSource(request)}</dd>
-                    </div>
-                  ) : null}
-                  {describeHeardAboutUs(request) ? (
-                    <div>
-                      <dt>Heard about us</dt>
-                      <dd>{describeHeardAboutUs(request)}</dd>
-                    </div>
-                  ) : null}
-                  <GrowingConditions request={request} refreshKey={loadCount} />
-                  {request.visitDetails?.notes ? (
-                    <div>
-                      <dt>Visit notes</dt>
-                      <dd>{request.visitDetails.notes}</dd>
-                    </div>
-                  ) : null}
-                  {request.message ? (
-                    <div>
-                      <dt>Message</dt>
-                      <dd>{request.message}</dd>
-                    </div>
-                  ) : null}
-                  {status !== 'open' ? (
-                    <div>
-                      <dt>Requested</dt>
-                      <dd>{formatDate(request.createdAt)}</dd>
-                    </div>
-                  ) : null}
-                  {request.reviewNotes ? (
-                    <div>
-                      <dt>{status === 'cancelled' ? 'Reason' : 'Notes'}</dt>
-                      <dd>{request.reviewNotes}</dd>
-                    </div>
-                  ) : null}
-                  {status === 'handled' && describeMailingCost(request) ? (
-                    <div>
-                      <dt>Mailing cost</dt>
-                      <dd>{describeMailingCost(request)}</dd>
-                    </div>
-                  ) : null}
-                  {request.fulfillmentMethod === 'in_person' && request.pinAddress ? (
-                    <div>
-                      <dt>Map address (private)</dt>
-                      <dd>{formatPinAddress(request.pinAddress)}</dd>
-                    </div>
-                  ) : null}
-                  {status !== 'cancelled' && status !== 'waitlisted' ? (
-                    <div>
-                      <dt>Okra map</dt>
-                      <dd>
-                        {status === 'open' && !request.mapPin ? describePlannedPin(request) : describeCurrentPin(request)}
-                      </dd>
-                    </div>
-                  ) : null}
-                </dl>
-                <div className="admin-request-card__actions">{renderActions(request)}</div>
-                {editingAddressId === request.id ? (
-                  <PinAddressForm
-                    initial={request.pinAddress ?? null}
-                    busy={busyId === request.id}
-                    onSave={(address) => void handleSavePinAddress(request, address)}
-                    onClear={() => void handleClearPinAddress(request)}
-                    onCancel={() => setEditingAddressId(null)}
-                  />
-                ) : null}
-              </Card>
-            ))}
+          <div className="seed-filter">
+            <Checkbox
+              label={`Needs attention (${attentionCount}${pageCount > 1 ? ' on this page' : ''})`}
+              checked={onlyAttention}
+              onChange={(event) => setOnlyAttention(event.target.checked)}
+            />
+            {onlyAttention && pageCount > 1 ? (
+              <p>Only the {requests.length} requests on this page are checked. Other pages may have more.</p>
+            ) : null}
           </div>
+
+          {shown.length > 0 ? (
+            <SeedTable label={copy.title} columns={columns} layout="requests" busy={loading}>
+              {shown.map((request) => (
+                <SeedTableRow
+                  key={request.id}
+                  columns={columns}
+                  open={openIds.has(request.id)}
+                  onToggle={() => toggleRow(request.id)}
+                  cells={{
+                    name: request.name || 'Unknown contributor',
+                    place: placeOf(request) ?? '—',
+                    method: describeMethod(request),
+                    when: whenOf(request, status),
+                    flags: renderFlags(request),
+                  }}
+                >
+                  {() => renderDetail(request)}
+                </SeedTableRow>
+              ))}
+            </SeedTable>
+          ) : (
+            <Card><p>No requests {pageCount > 1 ? 'on this page ' : ''}need attention.</p></Card>
+          )}
 
           {pageCount > 1 ? (
             <nav className="admin-pagination" aria-label="Seed request pages">

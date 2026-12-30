@@ -9,7 +9,7 @@ export const AREA_LABELS: Record<McpArea, string> = {
   content: 'Impact numbers and testimonials',
   queues: 'Seed requests, okra photos, API access',
   reports: 'Dashboard, activity and revenue',
-  expenses: 'Expenses, receipts and in-kind gifts',
+  expenses: 'Expenses, receipts, in-kind gifts and offline (cash and cheque) donations',
   partners: 'Partners, outreach and satellite growers',
 };
 

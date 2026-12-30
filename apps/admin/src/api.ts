@@ -126,6 +126,10 @@ export interface SeedRequestQueueItem {
   heardAboutUs?: string | null;
   /** Whether the mailing address was found; null until checked and for in-person requests. */
   addressCheck?: SeedRequestAddressCheck | null;
+  /** Result of a later address audit (such as NCOA), which overrides the check above. */
+  addressQuality?: { status: 'verified' | 'suspect' | 'bad'; source: string; date: string } | null;
+  /** The bulk mail batch it is set aside for, or was mailed in. */
+  bulkMailBatchId?: string | null;
   /** Where the request came from; null for requests made before this was recorded. */
   source?: SeedRequestSource | null;
   /** When it joined the optional waitlist (#455), if it did. */
@@ -622,6 +626,44 @@ export async function countPendingDonorBees(accessToken: string): Promise<number
   return total;
 }
 
+export type DonorBeeStatus = 'pending' | 'cut';
+
+export interface DonorBee {
+  id: string;
+  /** The text to cut into the sign. */
+  name: string;
+  status: DonorBeeStatus;
+  /** Returned by the list, not by a status change. */
+  firstPaidAt?: string;
+  cutAt: string | null;
+}
+
+export interface DonorBeePage {
+  data: DonorBee[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** One page of donor bee signs, oldest gift first. */
+export async function listDonorBees(
+  accessToken: string,
+  status: DonorBeeStatus,
+  page: number,
+  limit: number
+): Promise<DonorBeePage> {
+  const query = new URLSearchParams({ status, page: String(page), limit: String(limit) });
+  return requestJson<DonorBeePage>(`${getOkraAdminApiBaseUrl()}/donor-bees?${query}`, accessToken);
+}
+
+export async function setDonorBeeStatus(accessToken: string, id: string, status: DonorBeeStatus): Promise<DonorBee> {
+  return requestJson<DonorBee>(
+    `${getOkraAdminApiBaseUrl()}/donor-bees/${encodeURIComponent(id)}/statuses`,
+    accessToken,
+    { method: 'POST', body: JSON.stringify({ status }) }
+  );
+}
+
 export interface BulkMailBatch {
   id: string;
   label: string | null;
@@ -631,6 +673,18 @@ export interface BulkMailBatch {
   requestCount: number;
   /** A cancelled batch still handing its requests back to the open queue. */
   releaseRemaining: number | null;
+  notes: string | null;
+  /** Mail tiers chosen when it closed. */
+  includedTiers: string[] | null;
+  /** How many requests closing set out to take, and how many fewer it found. */
+  targetCount: number | null;
+  shortfall: number | null;
+  sentCount: number | null;
+  openedAt: string | null;
+  readyAt: string | null;
+  sentAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
 }
 
 /** Every bulk mail batch, newest first, finished ones included. */
@@ -642,12 +696,78 @@ export async function listBulkMailBatches(accessToken: string): Promise<BulkMail
   return data;
 }
 
+export interface BulkMailBatchDetail {
+  batch: BulkMailBatch;
+  /** Its requests by status; `leftBatch` were reopened or released since it closed. */
+  counts: Record<'open' | 'handled' | 'cancelled' | 'waitlisted' | 'leftBatch', number>;
+  /** One page of up to 100, oldest first. */
+  requests: Pick<SeedRequestQueueItem, 'id' | 'name' | 'requestStatus' | 'shippingAddress'>[];
+  nextOffset: number | null;
+}
+
+export function getBulkMailBatch(accessToken: string, batchId: string, offset = 0): Promise<BulkMailBatchDetail> {
+  return requestJson(`${getOkraAdminApiBaseUrl()}/requests/bulk-mail/${batchId}?compact=true&offset=${offset}`, accessToken);
+}
+
+export interface MailingListRowIssue {
+  recordId: string;
+  name: string;
+  sequence: number;
+  issues: string[];
+}
+
+export interface MailingList {
+  filename: string;
+  csv: string;
+  /** Addresses in the file. */
+  count: number;
+  issues: MailingListRowIssue[];
+  /** Requests in the batch that are not in the file, and why. */
+  excluded: { id: string; name?: string | null; reason: string }[];
+  notes: string[];
+}
+
+/**
+ * The whole mailing list of a closed batch. The API sends up to 100 at a time,
+ * each page a CSV with its own header, and refuses (409) to continue if the
+ * batch changed since the first page.
+ */
+export async function exportBulkMailAddresses(accessToken: string, batchId: string): Promise<MailingList> {
+  type Page = Omit<MailingList, 'count'> & { rows: unknown[]; revision: string; nextOffset: number | null };
+  const url = `${getOkraAdminApiBaseUrl()}/requests/bulk-mail/${batchId}/addresses`;
+  const first = await requestJson<Page>(url, accessToken);
+  const { filename, notes } = first;
+  const list: MailingList = { filename, notes, csv: first.csv, count: first.rows.length, issues: first.issues, excluded: first.excluded };
+  for (let offset = first.nextOffset; offset !== null;) {
+    const page: Page = await requestJson<Page>(`${url}?offset=${offset}&revision=${first.revision}`, accessToken);
+    list.csv += page.csv.slice(page.csv.indexOf('\n') + 1);
+    list.count += page.rows.length;
+    list.issues = [...list.issues, ...page.issues];
+    list.excluded = [...list.excluded, ...page.excluded];
+    offset = page.nextOffset;
+  }
+  return list;
+}
+
 export async function listStoreOrders(accessToken: string): Promise<StoreOrder[]> {
   const response = await requestJson<{ items: StoreOrder[] }>(
     `${getStoreApiBaseUrl()}/admin/orders`,
     accessToken
   );
   return response.items;
+}
+
+/** Only paid orders can be fulfilled (409); any status can be changed to any other. */
+export async function setOrderFulfillment(
+  accessToken: string,
+  orderId: string,
+  fulfillmentStatus: StoreOrder['fulfillmentStatus']
+): Promise<StoreOrder> {
+  return requestJson<StoreOrder>(
+    `${getStoreApiBaseUrl()}/admin/orders/${encodeURIComponent(orderId)}/fulfillment`,
+    accessToken,
+    { method: 'PUT', body: JSON.stringify({ fulfillmentStatus }) }
+  );
 }
 
 export type ActivityEventType =
@@ -690,6 +810,8 @@ export interface FinanceBucket {
   totalCents: number;
   donationOneTimeCents: number;
   donationRecurringCents: number;
+  /** Cash and cheque gifts recorded offline. Already included in totalCents. */
+  donationOfflineCents: number;
   merchandiseCents: number;
 }
 
@@ -697,6 +819,8 @@ export interface FinanceTotals {
   totalCents: number;
   donationOneTimeCents: number;
   donationRecurringCents: number;
+  /** Cash and cheque gifts recorded offline. Already included in totalCents. */
+  donationOfflineCents: number;
   merchandiseCents: number;
 }
 
@@ -882,6 +1006,10 @@ export interface SeedFulfillmentTotals {
   cancelled: number;
   enteredWaitlist: number;
   releasedFromWaitlist: number;
+  /** Packets given out in person with no seed request. */
+  handedOut?: { handouts: number; packets: number };
+  /** One per fulfilled request plus the packets handed out. */
+  packetsDistributed?: number;
   incurred: SeedFulfillmentCosts;
   netDonationsCents: number | null;
   netDonationsByKind: SeedProgramRevenueByKind | null;
