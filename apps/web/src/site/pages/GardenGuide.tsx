@@ -34,13 +34,14 @@ const date = (iso: string) =>
     day: 'numeric',
     year: 'numeric',
   });
-// Start-here layer first. Each layer says why you would pick from it.
+// The Good Roots garden pyramid, top to bottom. Names, descriptors, colors and
+// the one-line reasons match apps/grn/src/components/CropPlanner/gardenPyramid.ts.
 const layers = [
-  ['workhorse', 'Workhorse', 'Start here. Easy, and lots of food.'],
-  ['fresh', 'Fresh', 'Quick wins in cool weather.'],
-  ['flavor', 'Flavor', 'One pot goes a long way.'],
-  ['foundation', 'Foundation', 'Filling, and it stores well.'],
-  ['joy', 'Joy', 'Just for fun. Needs room and patience.'],
+  ['joy', 'Joy', 'Fruit & treats', 'The crops you grow just for happy. Pure upside.'],
+  ['flavor', 'Flavor', 'Kitchen herbs', 'The seasoning that lifts every meal. A little space goes far.'],
+  ['fresh', 'Fresh', 'Fast-growing greens', 'Salad minutes after picking. Quick wins, sow often.'],
+  ['workhorse', 'Workhorse', 'Everyday vegetables', 'The crops that shrink your grocery bill. Steady pickings all season.'],
+  ['foundation', 'Foundation', 'Staples & storage crops', 'Calories that keep for months. Plant once, harvest big.'],
 ];
 const buying: Record<string, string> = {
   seed: 'Grow from seed',
@@ -169,6 +170,7 @@ function Planner() {
   const [step, setStep] = useState(stepFromHash);
   const [returning] = useState(() => !!plan.county && plan.ids.length > 0 && stepFromHash() === 0);
   const [limit, warn] = useState(false);
+  const [layer, setLayer] = useState('workhorse');
   const [undo, setUndo] = useState<typeof initial | null>(null);
   const map = useRef<HTMLObjectElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -243,6 +245,11 @@ function Planner() {
     if (!frost) return 'Choose a county for dates.';
     const { start, end } = schedule(c, frost, today);
     return (today >= start ? 'Plant now, through ' : 'Plant starting ' + date(start) + ' to ') + date(end);
+  }
+  function pick(id: string) {
+    const ids = toggle(plan.ids, id);
+    warn(ids.length > 4);
+    if (ids.length <= 4) update({ ids });
   }
   const edit = (i: number, label: string) => (
     <button className="edit" onClick={() => go(i)}>
@@ -475,10 +482,10 @@ function Planner() {
       {step === 2 && (
         <section>
           <h2>{guide.sections[2]}</h2>
-          <p>Pick 3 or 4. Start with Workhorse.</p>
+          <p>Pick 3 or 4. Start with Workhorse. Tap a layer to see its crops.</p>
           <p className="count" aria-live="polite">
             <b>{selected.length} of 4 picked</b>
-            {limit && ' · 4 is plenty for your first season. Tap a picked crop to swap it out.'}
+            {limit && ' · 4 is plenty for your first season. Remove one to swap it.'}
           </p>
           {!county && (
             <p className="hint">
@@ -486,35 +493,61 @@ function Planner() {
               <button onClick={() => go(0)}>Add my county</button>
             </p>
           )}
-          {layers.map(([id, name, why]) => (
-            <div key={id} className={'tier ' + id}>
-              <strong>
-                {name} <small>{why}</small>
-              </strong>
-              {crops
-                .filter((c) => c.layer === id)
-                .map((c) => (
-                  <button
-                    key={c.id}
-                    aria-pressed={plan.ids.includes(c.id)}
-                    onClick={() => {
-                      const ids = toggle(plan.ids, c.id);
-                      warn(ids.length > 4);
-                      if (ids.length <= 4) update({ ids });
-                    }}
-                  >
-                    {cropIcon(c.id)}
-                    <span>
-                      {c.name}
-                      <small>
-                        {buying[c.buy]} · {c.containerGallons} gal pot
-                      </small>
-                      {frost && <small className="when">{timing(c)}</small>}
-                    </span>
-                  </button>
-                ))}
+          {selected.length > 0 && (
+            <div className="picked">
+              {selected.map((c) => (
+                <button key={c.id} aria-label={'Remove ' + c.name} onClick={() => pick(c.id)}>
+                  {c.name} <span aria-hidden="true">×</span>
+                </button>
+              ))}
             </div>
-          ))}
+          )}
+          <div className="pyramid" role="group" aria-label="Garden pyramid layers">
+            {layers.map(([id, name, what], i) => {
+              const count = selected.filter((c) => c.layer === id).length;
+              return (
+                <button
+                  key={id}
+                  data-layer={id}
+                  className={count ? 'covered' : undefined}
+                  aria-pressed={layer === id}
+                  aria-label={'Layer ' + (5 - i) + ', ' + name + ': ' + (count ? count + ' picked' : 'nothing picked yet')}
+                  onClick={() => setLayer(id)}
+                >
+                  <b>
+                    {name}
+                    {count > 0 && ' ✓'}
+                  </b>
+                  {i > 0 && <small>{what}</small>}
+                </button>
+              );
+            })}
+          </div>
+          {layers
+            .filter(([id]) => id === layer)
+            .map(([id, name, what, why]) => (
+              <div key={id} className="tier" data-layer={id} aria-live="polite">
+                <strong>
+                  {name} · {what}
+                  {id === 'workhorse' && <em>Start here</em>}
+                </strong>
+                <p>{why}</p>
+                {crops
+                  .filter((c) => c.layer === id)
+                  .map((c) => (
+                    <button key={c.id} aria-pressed={plan.ids.includes(c.id)} onClick={() => pick(c.id)}>
+                      {cropIcon(c.id)}
+                      <span>
+                        {c.name}
+                        <small>
+                          {buying[c.buy]} · {c.containerGallons} gal pot
+                        </small>
+                        {frost && <small className="when">{timing(c)}</small>}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            ))}
           <p className="fine">A garden to grow into. Add a layer each season.</p>
           <a href="/good-roots">Ready for more layers? Plan them in Good Roots.</a>
         </section>

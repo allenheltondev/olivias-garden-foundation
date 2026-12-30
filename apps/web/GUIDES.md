@@ -10,7 +10,7 @@ Register both runtime and build metadata. Verify the title, description, canonic
 
 Paths below are relative to `apps/web` unless marked otherwise.
 
-- The web guide is a five-step wizard: Dates, Sun, Crops, Planting and My plan. Each step has a `#dates`-style hash so the browser's back button works. No step is required. The plan names what is missing and links back to it. Keep each step to one question, one short explainer and its controls. Care and harvest tips sit under the finished plan.
+- The web guide is a five-step wizard: Dates, Sun, Crops, Planting and My plan. Each step has a `#dates`-style hash so the browser's back button works. No step is required. The plan names what is missing and links back to it. Keep each step to one question, one short explainer and its controls. Care and harvest tips sit under the finished plan. The Crops step uses the Good Roots garden pyramid: tap a layer to see its crops. Keep its layer names, descriptors and colors in step with `apps/grn/src/components/CropPlanner/gardenPyramid.ts`.
 - `/guides` lists this guide first, then every published okra guide. New guides need a card there.
 - Edit the interactive guide in `src/site/pages/GardenGuide.tsx` and `src/site/texas-garden.json`. Check the no-JavaScript fallback in `scripts/seo-data.mjs`. The PDF has separate wording and layout in `scripts/print-texas-guide.mjs`. A web copy edit does not update the PDF.
 - Both formats read `crops.json`, `zones.json` and `print-planting-table.json` in `src/site/first-garden/`. The web planner also uses `texas-last-frost-by-county.json`, `zip-counties.json` and `calendar.ts`. If timing changes, check both the regional table and county date tests.

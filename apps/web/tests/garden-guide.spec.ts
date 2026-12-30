@@ -1,10 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import guide from '../src/site/texas-garden.json' with { type: 'json' };
+import crops from '../src/site/first-garden/crops.json' with { type: 'json' };
 import table from '../src/site/first-garden/print-planting-table.json' with { type: 'json' };
 
 const county = (page: Page) => page.getByRole('combobox', { name: 'Or choose your county' });
 const next = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
-const crop = (page: Page, name: string) => page.locator('.tier button').filter({ hasText: name }).click();
+// Crops sit behind their pyramid layer, as in Good Roots.
+async function crop(page: Page, name: string) {
+  const layer = crops.find((c) => c.name === name)!.layer;
+  await page.locator('.pyramid [data-layer="' + layer + '"]').click();
+  await page.locator('.tier button').filter({ hasText: name }).click();
+}
 const fits = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -49,11 +55,15 @@ test('find the guide, walk every step and leave with a saved plan on a phone', a
   for (const name of ['Tomatoes', 'Zucchini', 'Okra', 'Basil', 'Potatoes']) await crop(page, name);
   await expect(article).toContainText('4 of 4 picked');
   await expect(article).toContainText('4 is plenty');
-  await crop(page, 'Basil');
+  await expect(article.locator('.pyramid button').first()).toHaveAccessibleName('Layer 5, Joy: nothing picked yet');
+  await expect(article.locator('.pyramid [data-layer="workhorse"]')).toHaveAccessibleName(
+    'Layer 2, Workhorse: 3 picked',
+  );
+  await article.getByRole('button', { name: 'Remove Basil' }).click();
   await crop(page, 'Potatoes');
+  await article.getByRole('button', { name: 'Remove Potatoes' }).click();
+  await crop(page, 'Basil');
   await expect(article).toContainText('4 of 4 picked');
-  await crop(page, 'Potatoes');
-  await crop(page, 'Basil');
 
   await next(page, 'Next: Planting');
   await expect(article.getByRole('heading', { name: guide.sections[3] })).toBeVisible();

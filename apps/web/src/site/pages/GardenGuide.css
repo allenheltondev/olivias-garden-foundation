@@ -446,20 +446,96 @@
 .planner .count {
   margin-bottom: 0.75rem;
 }
+.planner .picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+.planner .picked button {
+  border-radius: 999px;
+  padding: 0.3rem 0.9rem;
+  background: #e6efdd;
+  border-color: var(--leaf);
+  font-weight: 600;
+}
+/* Stepped like the Good Roots garden pyramid: widest layer at the base. */
+.planner .pyramid {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  margin: 0 0 1rem;
+}
+.planner .pyramid button {
+  --accent: #7a533c;
+  --ink: #fffdf8;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: 0.35rem;
+  line-height: 1.2;
+  color: #231b16;
+  background: color-mix(in srgb, var(--accent) 28%, #fffdf8);
+}
+.planner .pyramid .covered {
+  color: var(--ink);
+  background: var(--accent);
+}
+.planner .pyramid button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 5px #513720;
+  position: relative;
+}
+.planner .pyramid small {
+  font-size: 0.9rem;
+}
+.planner .pyramid [data-layer='joy'] {
+  --accent: #a3527e;
+  width: 34%;
+}
+.planner .pyramid [data-layer='flavor'] {
+  --accent: #d8a741;
+  --ink: #231b16;
+  width: 50%;
+}
+.planner .pyramid [data-layer='fresh'] {
+  --accent: #6f8f5f;
+  --ink: #231b16;
+  width: 67%;
+}
+.planner .pyramid [data-layer='workhorse'] {
+  --accent: #426b3f;
+  width: 84%;
+}
 .planner .tier {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(12.5rem, 100%), 1fr));
   gap: 0.5rem;
-  margin: 0.6rem 0;
-  padding: 0.75rem;
+  margin: 0.6rem 0 1.25rem;
+  padding: 0.9rem;
   border-radius: 0.9rem;
-  background: #ebded3;
+  background: var(--cream);
+  border: 1px solid var(--line);
+}
+.planner .tier :is(strong, p) {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .planner .tier strong {
-  grid-column: 1 / -1;
+  font: 700 1.15rem var(--site-display);
+  color: #513720;
 }
-.planner .tier strong small {
-  display: inline;
+.planner .tier em {
+  font: 600 0.9rem var(--site-body);
+  background: var(--leaf);
+  color: white;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  margin-left: 0.6rem;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 .planner .tier button {
   display: flex;
@@ -472,19 +548,6 @@
 .planner .tier .when {
   color: var(--leaf);
   font-weight: 600;
-}
-.planner .joy {
-  background: #f0dce3;
-}
-.planner .flavor {
-  background: #f6e3b7;
-}
-.planner .fresh {
-  background: #e3e9d7;
-}
-.planner .workhorse {
-  background: #cadcc2;
-  border: 2px solid var(--leaf);
 }
 .planner .depth {
   display: flex;
