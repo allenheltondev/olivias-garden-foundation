@@ -59,7 +59,7 @@ test('mobile readers can continue within a theme and return to it', async ({ pag
   await first.click();
   await page.locator('.grower-next').click();
   await expect(page.locator('h1')).toHaveText(familyStories[1].headline);
-  await page.getByText('← Family tradition stories').click();
+  await page.getByText('← Family tradition stories').first().click();
   await expect(select).toHaveValue('Family tradition');
 });
 
