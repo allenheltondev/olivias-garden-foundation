@@ -159,7 +159,7 @@ function OrderDetails({
 export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
   const [orders, setOrders] = useState<StoreOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [totals, setTotals] = useState({ waiting: 0, all: 0 });
+  const [totals, setTotals] = useState({ waiting: 0, waitingLoaded: 0, all: 0 });
   const [attempt, setAttempt] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -177,7 +177,7 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
         if (!active) return;
         const byId = new Map([...recent.items, ...toFulfill.items].map((order) => [order.id, order]));
         setOrders([...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-        setTotals({ waiting: toFulfill.total, all: recent.total });
+        setTotals({ waiting: toFulfill.total, waitingLoaded: toFulfill.items.length, all: recent.total });
       })
       .catch((err: Error) => {
         if (active) setError(err.message || 'Unable to load orders.');
@@ -188,12 +188,31 @@ export function StoreOrdersPage({ session }: StoreOrdersPageProps) {
   }, [session.accessToken, attempt]);
 
   const loadedWaiting = orders?.filter(needsFulfilling).length ?? 0;
-  // Past 500 waiting orders only the newest are loaded; the server's count says how many there are.
-  const waiting = totals.waiting > 500 ? totals.waiting : loadedWaiting;
+  // With more waiting than one request returns, only the newest are loaded; the
+  // server's count says how many there are.
+  const truncated = totals.waiting > totals.waitingLoaded;
+  const waiting = truncated ? totals.waiting : loadedWaiting;
   // The open order stays listed after it is marked, so the result can be read or undone.
   const visible = (orders ?? []).filter((order) => showAll || needsFulfilling(order) || order.id === openId);
-  const update = (next: StoreOrder) =>
-    setOrders((current) => current?.map((order) => (order.id === next.id ? next : order)) ?? null);
+  const update = (next: StoreOrder) => {
+    const keep = (current: StoreOrder[] | null) => current?.map((order) => (order.id === next.id ? next : order)) ?? null;
+    setOrders(keep);
+    if (!truncated) return;
+    // Some waiting orders were not loaded. Ask again, so the count is right and
+    // the next one comes into reach. The order just changed keeps its place.
+    void listStoreOrders(session.accessToken, { status: 'paid', fulfillmentStatus: 'unfulfilled' })
+      .then((toFulfill) => {
+        setOrders((current) => {
+          const byId = new Map((current ?? []).map((order) => [order.id, order]));
+          for (const order of toFulfill.items) if (order.id !== next.id) byId.set(order.id, order);
+          return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        });
+        setTotals((current) => ({ ...current, waiting: toFulfill.total, waitingLoaded: toFulfill.items.length }));
+      })
+      .catch(() => {
+        // The change itself was saved. Keep the last known count; Try again reloads.
+      });
+  };
 
   return (
     <section className="admin-section">

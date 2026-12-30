@@ -100,6 +100,36 @@ describe('StoreOrdersPage', () => {
     expect(screen.queryByRole('button', { name: 'Mark shipped' })).toBeNull();
   });
 
+  it('recounts and brings the next order into reach when more are waiting than were loaded', async () => {
+    // 501 waiting, of which the API returns only its newest page (three here, to
+    // keep the render small); "oldest" is the first one left out.
+    const loaded = Array.from({ length: 3 }, (_, i) => order(`w${String(i).padStart(3, '0')}-order`, { createdAt: `2026-11-01T00:00:${String(i % 60).padStart(2, '0')}Z` }));
+    const oldest = order('oldest-order', { createdAt: '2020-01-01T00:00:00Z' });
+    let shipped: string | null = null;
+    vi.mocked(listStoreOrders).mockImplementation(async (_token, filter) => {
+      if (!filter?.fulfillmentStatus) return { items: [], total: 0 };
+      return shipped
+        ? { items: [...loaded.filter((item) => item.id !== shipped), oldest], total: 500 }
+        : { items: loaded, total: 501 };
+    });
+    vi.mocked(setOrderFulfillment).mockImplementation(async (_token, id, fulfillmentStatus) => {
+      shipped = id;
+      return { ...loaded.find((item) => item.id === id)!, fulfillmentStatus };
+    });
+
+    open();
+    expect(await screen.findByText('501 orders are waiting to be fulfilled.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '#oldest-o' })).toBeNull();
+
+    fireEvent.click(disclosure('w000-order'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark shipped' }));
+    expect(await screen.findByText('500 orders are waiting to be fulfilled.')).toBeTruthy();
+    expect(disclosure('oldest-order')).toBeTruthy();
+    // The order just shipped stays open so it can be undone.
+    expect(screen.getByText('Saved. This order is now shipped.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to unfulfilled' })).toBeTruthy();
+  });
+
   it('shows a refused change inline and leaves the order as it was', async () => {
     vi.mocked(setOrderFulfillment).mockRejectedValue(new Error('Only paid orders can be fulfilled (this order is refunded)'));
     open();
