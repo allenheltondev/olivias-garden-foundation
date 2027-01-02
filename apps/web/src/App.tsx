@@ -497,10 +497,18 @@ function App() {
           />
           <Route path="/contact" element={<ContactPage />} />
           <Route
+            path="/partners/satellite-growers"
+            element={
+              <Suspense fallback={routeFallback}>
+                <PartnersPage grower />
+              </Suspense>
+            }
+          />
+          <Route
             path="/partners"
             element={
               <Suspense fallback={routeFallback}>
-                <PartnersPage onNavigate={navigate} />
+                <PartnersPage />
               </Suspense>
             }
           />

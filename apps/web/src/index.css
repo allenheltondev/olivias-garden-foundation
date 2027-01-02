@@ -5041,3 +5041,67 @@ html {
     font-size: 0.8125rem;
   }
 }
+
+.partner-paths, .grower-intro, .grower-impact {
+  display: grid;
+  gap: 1.25rem;
+  margin: 2rem 0;
+}
+.partner-paths article {
+  display: flex;
+  flex-direction: column;
+  padding: 1.5rem;
+  background: #fffdf8;
+  color: #231b16;
+  border: 1px solid #4f382533;
+  border-radius: 24px;
+  box-shadow: 0 5px 15px #4f38250a;
+}
+.partner-paths h2, .growers h2 {
+  font: bold 1.45rem Georgia, serif;
+  margin: 0 0 .75rem;
+}
+.partner-paths article > a, .grower-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: auto;
+  font-weight: bold;
+}
+.partner-paths a { color: #426b3f; }
+.growers {
+  max-width: 60rem;
+  margin: auto;
+  font: 1rem/1.6 'Trebuchet MS', 'Segoe UI', sans-serif;
+  overflow-wrap: anywhere;
+}
+.growers h1 { font: bold clamp(2rem, 5vw, 3.5rem)/1.1 Georgia, serif; margin: 0; }
+.growers p, .partner-paths p { margin: 0 0 1.25rem; line-height: 1.6; }
+.grower-intro { align-items: center; }
+.grower-intro p { margin-top: 1rem; }
+.grower-intro img { width: 100%; height: 12rem; object-fit: cover; border-radius: 24px; }
+.grower-actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.grower-actions a:first-child { background: #426b3f; color: white; padding: .65rem 1rem; border-radius: 24px; text-decoration: none; }
+.grower-impact {
+  grid-template-columns: repeat(3, 1fr);
+  background: #f7f2e7;
+  color: #4f3825;
+  text-align: center;
+  padding: 1.25rem 0;
+  border-radius: 24px;
+  gap: 0;
+  font-size: clamp(.8rem, 2vw, 1rem);
+}
+.grower-impact div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0 .3rem; }
+.grower-impact div + div { border-left: 1px solid #6f8f5f; }
+.grower-impact dd { margin: 0; color: #426b3f; font: bold clamp(1.4rem, 5vw, 2.6rem) Georgia, serif; }
+.grower-impact div:last-child dd { color: #4f3825; }
+.growers ol { padding-left: 1.5rem; margin-bottom: 2rem; }
+.growers li { padding-left: .5rem; margin-bottom: 1rem; }
+.growers li::marker { font: bold 1.25rem Georgia, serif; }
+#grower-form, #inquiry { scroll-margin-top: 7rem; }
+@media (min-width: 800px) {
+  .partner-paths { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grower-intro { grid-template-columns: 2fr 1fr; gap: 2rem; }
+  .grower-intro img { height: 21rem; border-radius: 10rem 10rem 24px 24px; }
+}

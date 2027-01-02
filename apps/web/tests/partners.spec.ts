@@ -8,11 +8,9 @@ test.describe('partners page', () => {
     await gotoAndWait(page, '/partners');
 
     await expect(page.getByRole('heading', { level: 1, name: 'Partner with us' })).toBeVisible();
-    await expect(page.locator('main')).toContainText("We don't have any partners yet.");
-    await expect(page.getByRole('heading', { level: 3, name: 'Extension and Master Gardener programs' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Ways to sponsor' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3, name: 'Bulk growing' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3, name: 'Satellite sharing' })).toBeVisible();
+    for (const name of ["Satellite grower", "Seed sharing partner", "Community partner"]) {
+      await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    }
     await expect(page.locator('footer').getByRole('link', { name: 'Partner with us' })).toBeVisible();
 
     await gotoAndWait(page, '/get-involved');
@@ -84,4 +82,33 @@ test.describe('partners page mobile', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Partner with us' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
+});
+
+test('growers can inquire directly on mobile and retry after a failure', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const messages: string[] = [];
+  await page.route(/\/contact$/, async (route) => {
+    messages.push(route.request().postDataJSON().message);
+    await route.fulfill({ status: messages.length === 1 ? 503 : 202, json: {} });
+  });
+  await gotoAndWait(page, '/partners');
+  await page.getByText('Explore the grower program', { exact: false }).click();
+  await expect(page).toHaveURL(/\/partners\/satellite-growers$/);
+  await expect(page.getByText('Download the one-page PDF')).toHaveAttribute('href', '/satellite-growers.pdf');
+  await expectNoHorizontalOverflow(page);
+  await page.getByText('Tell us about your garden', { exact: true }).first().click();
+  await page.getByLabel('Organization').fill('School garden');
+  await page.getByLabel('City and state').fill('Austin, TX');
+  await page.getByLabel('Your name').fill('Pat');
+  await page.getByRole('textbox', { name: /^Email/ }).fill('pat@example.org');
+  const send = page.getByRole('button', { name: 'Send grower inquiry' });
+  const count = page.getByLabel(/Extra plants/);
+  await count.fill('21');
+  await expect(send).toBeDisabled();
+  await count.fill('8');
+  await send.click();
+  await expect(page.getByText(/couldn't send your note/)).toBeVisible();
+  await send.click();
+  await expect(page.getByText("Thank you. We'll read this closely")).toBeVisible();
+  expect(messages[1]).toContain('Location: Austin, TX\nExtra plants: 8');
 });

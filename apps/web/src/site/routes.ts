@@ -155,10 +155,17 @@ export const routes: AppRoute[] = [
     label: 'Partner with us',
     showInFooter: true,
     title: 'Partner with us',
-    description: "Partner with Olivia's Garden Foundation: sponsor free okra seeds through bulk growing or satellite seed sharing. For extension programs, colleges, nonprofits, and local businesses.",
+    description: "Grow okra, share free seed packets, or work with Olivia's Garden Foundation on a community project.",
     seoImage: '/images/social/partners.png',
     seoImageAlt: "A pile of hundreds of saved okra seeds on cream linen, with the headline: Help Olivia's okra spread.",
     prerender: true,
+  },
+  {
+    path: '/partners/satellite-growers',
+    title: 'Satellite growers',
+    description: 'Grow 5–10 extra okra plants and save seeds for free packets. Learn how to join as a US garden partner.',
+    prerender: true,
+    label: 'Satellite growers',
   },
   {
     path: '/sponsor-seeds',

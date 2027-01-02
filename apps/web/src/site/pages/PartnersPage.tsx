@@ -28,43 +28,10 @@ const PARTNER_TYPE_OPTIONS = [
   { value: 'other', label: 'Something else' },
 ];
 
-const PARTNER_AUDIENCES = [
-  {
-    title: 'Extension and Master Gardener programs',
-    body: 'Groups like Texas A&M AgriLife Extension and county Master Gardener associations already help Texans grow food with research-based guidance. We would love to point our growers to that expertise and help put it in more hands.',
-  },
-  {
-    title: 'Colleges and universities',
-    body: 'Agriculture, horticulture, and nutrition programs at Texas A&M and other schools could work with us on student service projects, growing guides, and helping new gardeners get started.',
-  },
-  {
-    title: 'Nonprofits and food access groups',
-    body: 'Food pantries, community gardens, and faith communities can become local sharing spots for free okra seeds, and can use the Good Roots garden planner to organize shared gardens.',
-  },
-  {
-    title: 'Local businesses',
-    body: 'Garden centers, feed stores, and other local businesses can grow okra for seed, give seed packets a home on their counter, or donate supplies that keep the garden going.',
-  },
-];
-
-const SPONSOR_WAYS = [
-  {
-    title: 'Bulk growing',
-    body: "Grow a plot of Clemson Spineless okra from Olivia's line and save the seed. Every plant you let go to seed becomes packets we can send out for free, so more people can grow her okra without the foundation having to grow it all.",
-  },
-  {
-    title: 'Satellite sharing',
-    body: 'Become a local sharing spot. We send you okra seed packets, and you hand them out to people in your community, at your pantry, plant sale, classroom, or front counter. It gets seeds into hands faster than the mail and saves postage.',
-  },
-];
-
-const OTHER_WAYS = [
-  'Share growing expertise for our guides and FAQ',
-  'Donate seeds, tools, or supplies',
-  'Plan future hands-on programs with us once we open the gate',
-];
-
-function PartnerInquiryForm() {
+function PartnerInquiryForm({ grower = false, interest = '' }) {
+  const [location, setLocation] = useState('');
+  const [plants, setPlants] = useState('');
+  const validCount = Number.isInteger(Number(plants)) && Number(plants) >= 5 && Number(plants) <= 20;
   const [orgName, setOrgName] = useState('');
   const [partnerType, setPartnerType] = useState('extension');
   const [contactName, setContactName] = useState('');
@@ -77,7 +44,7 @@ function PartnerInquiryForm() {
     orgName.trim().length > 0
     && contactName.trim().length > 0
     && EMAIL_PATTERN.test(email.trim())
-    && message.trim().length > 0;
+    && (grower ? location.trim().length > 0 && validCount : message.trim().length > 0);
 
   const clearFeedback = () => {
     if (feedback) setFeedback(null);
@@ -88,7 +55,7 @@ function PartnerInquiryForm() {
     if (!canSubmit || submitting) {
       setFeedback({
         type: 'error',
-        message: 'Add your organization, your name, a valid email, and a short note before sending.',
+        message: grower ? 'Complete the contact fields and enter 5 to 20 extra plants.' : 'Add your organization, your name, a valid email, and a short note before sending.',
       });
       return;
     }
@@ -108,8 +75,10 @@ function PartnerInquiryForm() {
           kind: 'general_inquiry',
           contactName: contactName.trim(),
           email: email.trim(),
-          message: `Partnership inquiry\nOrganization: ${orgName.trim()}\nType: ${typeLabel}\n\n${message.trim()}`,
-          referral: 'Partners page',
+          message: grower
+            ? `Satellite grower inquiry\nOrganization: ${orgName.trim()}\nLocation: ${location.trim()}\nExtra plants: ${plants}`
+            : `Partnership inquiry${interest ? ' — ' + interest : ''}\nOrganization: ${orgName.trim()}\nType: ${typeLabel}\n\n${message.trim()}`,
+          referral: grower ? 'Satellite growers' : 'Partners page',
         }),
       });
 
@@ -117,7 +86,7 @@ function PartnerInquiryForm() {
         throw new Error(`Submission failed (${response.status})`);
       }
 
-      trackEvent('partner_inquiry_submitted', { partner_type: partnerType });
+      trackEvent('partner_inquiry_submitted', { partner_type: grower ? 'satellite_grower' : partnerType });
       setFeedback({
         type: 'success',
         message: "Thank you. We'll read this closely and get back to you by email.",
@@ -126,6 +95,8 @@ function PartnerInquiryForm() {
       setContactName('');
       setEmail('');
       setMessage('');
+      setLocation('');
+      setPlants('');
     } catch {
       setFeedback({
         type: 'error',
@@ -147,13 +118,16 @@ function PartnerInquiryForm() {
           maxLength={ORG_NAME_MAX}
           autoComplete="organization"
         />
-        <Select
+        {grower ? (
+          <Input label="City and state" required maxLength={150} value={location}
+            onChange={(event) => { clearFeedback(); setLocation(event.target.value); }} />
+        ) : <Select
           label="Type of organization"
           value={partnerType}
           onChange={(value) => { clearFeedback(); setPartnerType(value); }}
           options={PARTNER_TYPE_OPTIONS}
           required
-        />
+        />}
       </div>
       <div className="partners-form__row">
         <Input
@@ -174,6 +148,10 @@ function PartnerInquiryForm() {
           autoComplete="email"
         />
       </div>
+      {grower ? (
+        <Input label="Extra plants for seed saving (5–20)" type="number" min={5} max={20}
+          required value={plants} onChange={(event) => { clearFeedback(); setPlants(event.target.value); }} />
+      ) : <>
       <Textarea
         label="What do you have in mind?"
         rows={5}
@@ -186,8 +164,9 @@ function PartnerInquiryForm() {
       <p id="partners-message-count" className="partners-form__count" aria-live="polite">
         {message.length.toLocaleString('en-US')} / {MESSAGE_MAX.toLocaleString('en-US')} characters
       </p>
+      </>}
       <Button type="submit" disabled={!canSubmit} loading={submitting}>
-        {submitting ? 'Sending...' : 'Start the conversation'}
+        {submitting ? 'Sending...' : grower ? 'Send grower inquiry' : 'Start the conversation'}
       </Button>
       {feedback ? <FormFeedback tone={feedback.type}>{feedback.message}</FormFeedback> : null}
     </form>
@@ -244,7 +223,12 @@ function CurrentPartners({ partners }: { partners: PublicPartner[] }) {
   );
 }
 
-export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => void } = {}) {
+export function PartnersPage({ grower = false }) {
+  return grower ? <Growers /> : <PartnerOverview />;
+}
+
+function PartnerOverview() {
+  const [interest, setInterest] = useState('');
   // Undefined until we know, so the page never claims there are no partners by mistake.
   const [partners, setPartners] = useState<PublicPartner[]>();
 
@@ -263,8 +247,7 @@ export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => vo
       <PageHero
         title="Partner with us"
         titleClassName="partners-hero__title"
-        body={"We're a young, family-run foundation, and we'd like to grow alongside organizations that share the work of helping people grow their own food."
-          + (partners?.length === 0 ? " We don't have any partners yet. You could be the first." : '')}
+        body="Help more people grow their own food. Choose the role that fits your organization."
         aside={(
           <div className="page-photo partners-hero__photo">
             <ResponsiveImage
@@ -278,58 +261,29 @@ export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => vo
         )}
       />
 
+      <div className="partner-paths">
+        <article>
+          <h2>Satellite grower</h2>
+          <p>Grow extra okra and save seeds for next year’s free packets.</p>
+          <a href="/partners/satellite-growers">Explore the grower program →</a>
+        </article>
+        <article>
+          <h2>Seed sharing partner</h2>
+          <p>Hand out free packets at your pantry, school, or shop. We supply the seeds.</p>
+          <a href="#inquiry" onClick={() => setInterest('Seed sharing')}>Request packets →</a>
+        </article>
+        <article>
+          <h2>Community partner</h2>
+          <p>Teach a workshop, donate supplies, or <a href="/sponsor-seeds">sponsor free seeds</a>.</p>
+          <a href="#inquiry" onClick={() => setInterest('Community partnership')}>Propose a project →</a>
+        </article>
+      </div>
       {partners?.length ? <CurrentPartners partners={partners} /> : null}
-
-      <Section
-        title="Who we'd love to work with"
-        intro="If your organization helps people grow, cook, or share food, there's probably a way to work together."
-      >
-        <div className="partners-audiences">
-          {PARTNER_AUDIENCES.map((audience) => (
-            <article key={audience.title} className="partners-audience">
-              <h3>{audience.title}</h3>
-              <p>{audience.body}</p>
-            </article>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title="Ways to sponsor"
-        intro="The best way to help right now is to help Olivia's okra spread. There's no formal program or tier list yet, and we're open to ideas we haven't thought of."
-      >
-        <div className="partners-sponsor-ways">
-          {SPONSOR_WAYS.map((way) => (
-            <article key={way.title} className="partners-audience partners-sponsor-way">
-              <h3>{way.title}</h3>
-              <p>{way.body}</p>
-            </article>
-          ))}
-        </div>
-        <p className="page-text partners-sponsor-link">
-          Want to fund free seed packets directly? Individuals and businesses can{' '}
-          <a
-            href="/sponsor-seeds"
-            onClick={(event) => {
-              if (!onNavigate) return;
-              event.preventDefault();
-              onNavigate('/sponsor-seeds');
-            }}
-          >
-            sponsor free seeds
-          </a>
-          .
-        </p>
-        <h3 className="partners-other-ways__title">Other ways to help</h3>
-        <ul className="site-list partners-ways">
-          {OTHER_WAYS.map((way) => <li key={way}>{way}</li>)}
-        </ul>
-      </Section>
-
+      <div id="inquiry" tabIndex={-1}>
       <Section title="Start a conversation" className="partners-contact-section">
         <div className="partners-contact">
-          <Card title="Tell us about your organization" className="partners-contact__form">
-            <PartnerInquiryForm />
+          <Card title={interest || "Tell us about your organization"} className="partners-contact__form">
+            <PartnerInquiryForm interest={interest} />
           </Card>
           <div className="partners-contact__aside">
             <p className="page-text">
@@ -343,6 +297,52 @@ export function PartnersPage({ onNavigate }: { onNavigate?: (path: string) => vo
           </div>
         </div>
       </Section>
+      </div>
+    </div>
+  );
+}
+
+function Growers() {
+  return (
+    <div className="partners-page growers">
+      <a href="/partners">← All partnerships</a>
+      <div className="grower-intro">
+        <div>
+          <h1>Become a satellite grower</h1>
+          <p>Okra was Olivia’s favorite thing to grow. Her family saved the seeds, and now we share them for free. Your garden can help us fill more requests next season.</p>
+          <p>We welcome community gardens, schools, farms, nonprofits, and other organizations across the U.S.</p>
+          <div className="grower-actions">
+            <a href="#grower-form">Tell us about your garden</a>
+            <a href="/satellite-growers.pdf" download>Download the one-page PDF</a>
+          </div>
+        </div>
+        <img src="/images/okra/guides/saving-okra-seeds/dried-okra-pods-with-seeds.jpg" alt="Three dried okra pods ready for seed saving" />
+      </div>
+      <dl className="grower-impact">
+        <div><dt>First-year requests</dt><dd>5,500</dd></div>
+        <div><dt>Requests filled</dt><dd>3,500</dd></div>
+        <div><dt>Requests unfilled</dt><dd>2,000</dd></div>
+      </dl>
+      <p>We reached all 50 states, D.C., Puerto Rico, and seven countries worldwide before we ran out of seeds. <strong>Every 100 seeds you return can fill 10 more packets.</strong></p>
+      <h2>A season in your garden</h2>
+      <p>No participation fees. No minimum seed return. No obligation to renew.</p>
+      <ol>
+        <li><strong>Plant 5–10 extra okra plants.</strong> We’ll mail 30–50 Clemson Spineless seeds based on your garden’s size. Grow some for yourselves and set aside at least five extra plants for seed saving, up to 20 if you have the space and time.</li>
+        <li><strong>Enjoy the harvest.</strong> Pick tender pods as usual. Near season’s end, leave pods on the extra plants until they turn brown and dry. Then <a href="/okra/saving-okra-seeds">collect and dry the seeds</a>. We estimate 2,000–3,000 seeds per plant, but yields vary.</li>
+        <li><strong>Keep some and mail us the surplus.</strong> Save seeds for next year and for any local sharing. We’ll reimburse return postage. If your crop fails, you’re welcome back next year.</li>
+      </ol>
+      <div className="partners-contact" id="grower-form" tabIndex={-1}>
+        <Card title="Tell us about your garden">
+          <PartnerInquiryForm grower />
+          <p>Questions? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
+        </Card>
+        <div>
+          <h2>How we’ll thank you</h2>
+          <p>Your garden gets a special pin on our <a href="/okra">okra map</a>, a partner listing, and a dedicated thank-you post on social media. You can also request a free garden sign.</p>
+          <h2>Renewal and local sharing</h2>
+          <p>At year’s end, we’ll email to ask if you’d like to grow again. When you renew, you can request branded packets for local sharing. Tell us how many packets you share and where they go so we can credit your garden online.</p>
+        </div>
+      </div>
     </div>
   );
 }
