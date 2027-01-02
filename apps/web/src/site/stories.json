@@ -303,5 +303,67 @@
     "approvedDate": "2026-12-29",
     "publishedDate": "2026-12-30",
     "consentNotesPublic": "Shared with permission."
+  },
+  {
+    "slug": "lane",
+    "headline": "Grandmaw Duncan's Clemson Spineless",
+    "displayName": "Lane",
+    "location": "Alabama",
+    "themes": [
+      "Family tradition",
+      "Paying it forward"
+    ],
+    "excerpt": "My Grandmaw Duncan was very particular about what she planted each year and it was ALWAYS Clemson Spineless.",
+    "body": [
+      "My Grandmaw Duncan was very particular about what she planted each year and it was ALWAYS Clemson Spineless. I've never forgotten that. She passed in 1985 when I was 18, and I can almost taste her fried okra, okry as we call it here in Alabama.",
+      "Thank you Olivia's Garden Foundation for sending Grandmaw's variety my way. Knowing it will grow in a garden where Grandmaw's variety grew means a lot to me. When my okra comes in I would love to share seeds from it with other gardeners here too, the way she would have wanted it kept going.",
+      "What a wonderful thing you are doing to honor Olivia and her memory. May God Bless and Keep you both always."
+    ],
+    "featured": false,
+    "status": "published",
+    "approvedDate": "2026-12-30",
+    "publishedDate": "2027-01-02",
+    "consentNotesPublic": "Shared with permission."
+  },
+  {
+    "slug": "toney",
+    "headline": "Extra okra for the community garden",
+    "displayName": "Toney",
+    "location": "West Virginia",
+    "themes": [
+      "Neighbors helping",
+      "Paying it forward"
+    ],
+    "excerpt": "I am planting these in our local community garden here in West Virginia.",
+    "body": [
+      "I am planting these in our local community garden here in West Virginia.",
+      "Olivia's Garden is sending me seeds and I look forward to getting the seeds in January and getting them into the community garden. Okra makes more than one family can eat, so the extra can go to people who need it, and when the plants grow we can save seeds from them to share with more gardeners next year.",
+      "I am truly honored that you would like to share my story on your website. Thanks again for all the work you and your wife are doing."
+    ],
+    "featured": false,
+    "status": "published",
+    "approvedDate": "2027-01-02",
+    "publishedDate": "2027-01-02",
+    "consentNotesPublic": "Shared with permission."
+  },
+  {
+    "slug": "valerie",
+    "headline": "Three generations in one garden",
+    "displayName": "Valerie",
+    "location": "Ohio",
+    "themes": [
+      "Family tradition",
+      "Planting in memory"
+    ],
+    "excerpt": "I am planting with my 15 year old at my dad's house, three generations in one garden.",
+    "body": [
+      "I am planting with my 15 year old at my dad's house, three generations in one garden.",
+      "Thank you so much for the message and for the seeds. It means a lot to me that we can share in Olivia's memory this summer. I hope we have a big summer out there together. When our okra grows we can save seeds from it and share those with other families too, so it keeps going from one garden to the next."
+    ],
+    "featured": false,
+    "status": "published",
+    "approvedDate": "2027-01-02",
+    "publishedDate": "2027-01-02",
+    "consentNotesPublic": "Shared with permission."
   }
 ]
