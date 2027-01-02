@@ -4179,26 +4179,6 @@ html {
 }
 
 /* Partners page */
-/* The seed photo is portrait; crop it to landscape so the header stays compact. */
-.partners-hero__photo {
-  min-height: 0;
-}
-
-.partners-hero__photo img {
-  aspect-ratio: 4 / 3;
-  height: auto;
-}
-
-.og-page-hero__title.partners-hero__title {
-  font-size: clamp(2rem, 4vw, 2.75rem);
-  line-height: 1.1;
-}
-
-.partners-audiences {
-  display: grid;
-  gap: 1rem;
-}
-
 .partners-audience {
   display: grid;
   align-content: start;
@@ -4225,22 +4205,6 @@ html {
 
 .partners-page .page-section {
   margin-top: clamp(1.75rem, 3.5vw, 2.5rem);
-}
-
-.partners-sponsor-ways {
-  display: grid;
-  gap: 1rem;
-}
-
-.partners-other-ways__title {
-  margin: 1.5rem 0 0.5rem;
-  color: var(--site-branch);
-  font-family: var(--site-display);
-  font-size: 1.15rem;
-}
-
-.partners-ways {
-  max-width: 44rem;
 }
 
 .partners-contact {
@@ -4293,14 +4257,10 @@ html {
 }
 
 @media (min-width: 760px) {
-  .partners-list,
-  .partners-sponsor-ways {
+  .partners-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .partners-audiences {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .partners-form__row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5047,7 +5007,8 @@ html {
   gap: 1.25rem;
   margin: 2rem 0;
 }
-.partner-paths article {
+.partner-paths { padding: 0; list-style: none; }
+.partner-paths > * {
   display: flex;
   flex-direction: column;
   padding: 1.5rem;
@@ -5057,7 +5018,7 @@ html {
   border-radius: 24px;
   box-shadow: 0 5px 15px #4f38250a;
 }
-.partner-paths h2, .growers h2 {
+.partner-paths h3, .partners-page h2 {
   font: bold 1.45rem Georgia, serif;
   margin: 0 0 .75rem;
 }
@@ -5069,14 +5030,14 @@ html {
   font-weight: bold;
 }
 .partner-paths a { color: #426b3f; }
-.growers {
+.partners-page {
   max-width: 60rem;
   margin: auto;
   font: 1rem/1.6 'Trebuchet MS', 'Segoe UI', sans-serif;
   overflow-wrap: anywhere;
 }
-.growers h1 { font: bold clamp(2rem, 5vw, 3.5rem)/1.1 Georgia, serif; margin: 0; }
-.growers p, .partner-paths p { margin: 0 0 1.25rem; line-height: 1.6; }
+.partners-page h1 { color: var(--site-branch); font: bold clamp(2rem, 5vw, 3.5rem)/1.1 Georgia, serif; margin: 0; }
+.partners-page p, .partner-paths p { margin: 0 0 1.25rem; line-height: 1.6; }
 .grower-intro { align-items: center; }
 .grower-intro p { margin-top: 1rem; }
 .grower-intro img { width: 100%; height: 12rem; object-fit: cover; border-radius: 24px; }
@@ -5096,10 +5057,19 @@ html {
 .grower-impact div + div { border-left: 1px solid #6f8f5f; }
 .grower-impact dd { margin: 0; color: #426b3f; font: bold clamp(1.4rem, 5vw, 2.6rem) Georgia, serif; }
 .grower-impact div:last-child dd { color: #4f3825; }
-.growers ol { padding-left: 1.5rem; margin-bottom: 2rem; }
-.growers li { padding-left: .5rem; margin-bottom: 1rem; }
-.growers li::marker { font: bold 1.25rem Georgia, serif; }
-#grower-form, #inquiry { scroll-margin-top: 7rem; }
+.partner-kicker {
+  font: bold .8rem 'Trebuchet MS', sans-serif;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+}
+.partner-art { margin: 0 0 1rem; object-fit: contain; }
+.partner-paths p:last-child { margin-bottom: 0; }
+.grower-intro picture { display: block; min-width: 0; }
+@media (max-width: 799px) {
+  .partner-art { width: 76px; height: 76px; }
+}
+#opportunities, #grower-form, #inquiry { scroll-margin-top: 7rem; }
 @media (min-width: 800px) {
   .partner-paths { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grower-intro { grid-template-columns: 2fr 1fr; gap: 2rem; }

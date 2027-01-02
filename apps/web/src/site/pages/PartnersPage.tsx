@@ -1,7 +1,7 @@
 import { Button, Card, FormFeedback, Input, Select, Textarea } from '@olivias/ui';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ReactNode, type FormEvent } from 'react';
 import { trackEvent } from '../../observability/analytics';
-import { PageHero, Section } from '../chrome';
+import { Section } from '../chrome';
 import { PARTNER_TYPES, fetchPartners, partnerLink, partnerPlace, type PublicPartner, type PublicPartnerType } from '../partners';
 import { foundationOrganization } from '../organization';
 import { ResponsiveImage } from '../responsive-images';
@@ -227,6 +227,31 @@ export function PartnersPage({ grower = false }) {
   return grower ? <Growers /> : <PartnerOverview />;
 }
 
+function PartnerHero({ title, photo, alt, children, grower }: {
+  title: string;
+  photo: string;
+  alt: string;
+  children: ReactNode;
+  grower?: boolean;
+}) {
+  return (
+    <div className="grower-intro">
+      <div>
+        <div className="partner-kicker">
+          {grower ? <a href="/partners">← All partnerships</a> : 'Community partnerships'}
+        </div>
+        <h1>{title}</h1>
+        {children}
+      </div>
+      <ResponsiveImage src={photo} alt={alt} sizes="(max-width: 799px) 100vw, 21rem" loading="eager" fetchPriority="high" />
+    </div>
+  );
+}
+
+function PartnerArt({ name }: { name: string }) {
+  return <img className="partner-art" src={`/images/partners/${name}.webp`} alt="" width="100" height="100" />;
+}
+
 function PartnerOverview() {
   const [interest, setInterest] = useState('');
   // Undefined until we know, so the page never claims there are no partners by mistake.
@@ -244,35 +269,29 @@ function PartnerOverview() {
 
   return (
     <div className="partners-page">
-      <PageHero
-        title="Partner with us"
-        titleClassName="partners-hero__title"
-        body="Help more people grow their own food. Choose the role that fits your organization."
-        aside={(
-          <div className="page-photo partners-hero__photo">
-            <ResponsiveImage
-              src="/images/partners/okra-seed-pile.jpg"
-              alt="A pile of hundreds of saved okra seeds on cream linen."
-              sizes="(max-width: 900px) 100vw, 28rem"
-              loading="eager"
-              fetchPriority="high"
-            />
-          </div>
-        )}
-      />
-
-      <div className="partner-paths">
+      <PartnerHero title="Partner with us" photo="/images/partners/okra-seed-pile.jpg"
+        alt="A pile of saved okra seeds on cream linen">
+        <p>Help more people grow their own food. Your organization can grow Olivia’s okra, share free seed packets, or bring a garden project to your community.</p>
+        <div className="grower-actions">
+          <a href="#opportunities">Find your role</a>
+          <a href="#inquiry" onClick={() => setInterest('')}>Start a conversation</a>
+        </div>
+      </PartnerHero>
+      <div className="partner-paths" id="opportunities">
         <article>
+          <PartnerArt name="okra" />
           <h2>Satellite grower</h2>
           <p>Grow extra okra and save seeds for next year’s free packets.</p>
           <a href="/partners/satellite-growers">Explore the grower program →</a>
         </article>
         <article>
+          <PartnerArt name="packet" />
           <h2>Seed sharing partner</h2>
           <p>Hand out free packets at your pantry, school, or shop. We supply the seeds.</p>
           <a href="#inquiry" onClick={() => setInterest('Seed sharing')}>Request packets →</a>
         </article>
         <article>
+          <PartnerArt name="basket" />
           <h2>Community partner</h2>
           <p>Teach a workshop, donate supplies, or <a href="/sponsor-seeds">sponsor free seeds</a>.</p>
           <a href="#inquiry" onClick={() => setInterest('Community partnership')}>Propose a project →</a>
@@ -304,20 +323,17 @@ function PartnerOverview() {
 
 function Growers() {
   return (
-    <div className="partners-page growers">
-      <a href="/partners">← All partnerships</a>
-      <div className="grower-intro">
-        <div>
-          <h1>Become a satellite grower</h1>
+    <div className="partners-page">
+      <PartnerHero title="Become a satellite grower"
+        photo="/images/okra/guides/saving-okra-seeds/dried-okra-pods-with-seeds.jpg"
+        alt="Three dried okra pods ready for seed saving" grower>
           <p>Okra was Olivia’s favorite thing to grow. Her family saved the seeds, and now we share them for free. Your garden can help us fill more requests next season.</p>
           <p>We welcome community gardens, schools, farms, nonprofits, and other organizations across the U.S.</p>
           <div className="grower-actions">
             <a href="#grower-form">Tell us about your garden</a>
             <a href="/satellite-growers.pdf" download>Download the one-page PDF</a>
           </div>
-        </div>
-        <img src="/images/okra/guides/saving-okra-seeds/dried-okra-pods-with-seeds.jpg" alt="Three dried okra pods ready for seed saving" />
-      </div>
+      </PartnerHero>
       <dl className="grower-impact">
         <div><dt>First-year requests</dt><dd>5,500</dd></div>
         <div><dt>Requests filled</dt><dd>3,500</dd></div>
@@ -326,10 +342,22 @@ function Growers() {
       <p>We reached all 50 states, D.C., Puerto Rico, and seven countries worldwide before we ran out of seeds. <strong>Every 100 seeds you return can fill 10 more packets.</strong></p>
       <h2>A season in your garden</h2>
       <p>No participation fees. No minimum seed return. No obligation to renew.</p>
-      <ol>
-        <li><strong>Plant 5–10 extra okra plants.</strong> We’ll mail 30–50 Clemson Spineless seeds based on your garden’s size. Grow some for yourselves and set aside at least five extra plants for seed saving, up to 20 if you have the space and time.</li>
-        <li><strong>Enjoy the harvest.</strong> Pick tender pods as usual. Near season’s end, leave pods on the extra plants until they turn brown and dry. Then <a href="/okra/saving-okra-seeds">collect and dry the seeds</a>. We estimate 2,000–3,000 seeds per plant, but yields vary.</li>
-        <li><strong>Keep some and mail us the surplus.</strong> Save seeds for next year and for any local sharing. We’ll reimburse return postage. If your crop fails, you’re welcome back next year.</li>
+      <ol className="partner-paths">
+        <li>
+          <PartnerArt name="plant" />
+          <h3>1. Plant 5–10 extra okra plants</h3>
+          <p>We’ll mail 30–50 Clemson Spineless seeds based on your garden’s size. Grow some for yourselves and set aside at least five extra plants for seed saving, up to 20 if you have the space and time.</p>
+        </li>
+        <li>
+          <PartnerArt name="seeds" />
+          <h3>2. Enjoy the harvest</h3>
+          <p>Pick tender pods as usual. Near season’s end, leave pods on the extra plants until they turn brown and dry. Then <a href="/okra/saving-okra-seeds">collect and dry the seeds</a>. We estimate 2,000–3,000 seeds per plant, but yields vary.</p>
+        </li>
+        <li>
+          <PartnerArt name="mail" />
+          <h3>3. Keep some and mail us the surplus</h3>
+          <p>Save seeds for next year and for any local sharing. We’ll reimburse return postage. If your crop fails, you’re welcome back next year.</p>
+        </li>
       </ol>
       <div className="partners-contact" id="grower-form" tabIndex={-1}>
         <Card title="Tell us about your garden">
