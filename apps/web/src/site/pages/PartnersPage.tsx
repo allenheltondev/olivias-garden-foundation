@@ -243,7 +243,7 @@ function PartnerHero({ title, photo, alt, children, grower }: {
         <h1>{title}</h1>
         {children}
       </div>
-      <ResponsiveImage src={photo} alt={alt} sizes="(max-width: 799px) 100vw, 21rem" loading="eager" fetchPriority="high" />
+      <ResponsiveImage src={photo} alt={alt} sizes="(max-width: 799px) 30vw, 21rem" loading="eager" fetchPriority="high" />
     </div>
   );
 }

@@ -112,3 +112,20 @@ test('growers can inquire directly on mobile and retry after a failure', async (
   await expect(page.getByText("Thank you. We'll read this closely")).toBeVisible();
   expect(messages[1]).toContain('Location: Austin, TX\nExtra plants: 8');
 });
+
+for (const path of ['/partners', '/partners/satellite-growers']) {
+  test(`mobile introduction keeps the photo beside the copy on ${path}`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoAndWait(page, path);
+    const intro = page.locator('.grower-intro');
+    await expect(intro.locator('img')).toBeVisible();
+    const photo = await intro.locator('img').boundingBox();
+    const text = await intro.locator('p').first().boundingBox();
+    if (!photo || !text) throw new Error('Missing introduction');
+    expect(photo.x).toBeGreaterThanOrEqual(text.x + text.width);
+    expect(photo.y).toBeLessThan(text.y + text.height);
+    expect(text.y).toBeLessThan(photo.y + photo.height);
+    await expect(intro.locator('.grower-actions a').first()).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+  });
+}

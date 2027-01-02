@@ -5067,6 +5067,26 @@ html {
 .partner-paths p:last-child { margin-bottom: 0; }
 .grower-intro picture { display: block; min-width: 0; }
 @media (max-width: 799px) {
+  .grower-intro {
+    grid-template-columns: 1fr min(30vw, 10rem);
+    gap: 1rem;
+    margin: 1.25rem 0;
+  }
+  .grower-intro > div { display: contents; }
+  .grower-intro :is(.partner-kicker, h1, p, .grower-actions) {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .grower-intro h1 { text-wrap: balance; }
+  .grower-intro p:first-of-type { grid-column: 1; }
+  .grower-intro picture { grid-area: 3 / 2; }
+  .grower-intro img {
+    display: block;
+    height: auto;
+    aspect-ratio: 3 / 4;
+    border-radius: 6rem 6rem 12px 12px;
+  }
+  .grower-actions { gap: .25rem 1rem; }
   .partner-art { width: 76px; height: 76px; }
 }
 #opportunities, #grower-form, #inquiry { scroll-margin-top: 7rem; }
